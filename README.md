@@ -240,6 +240,11 @@ dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
   -batchmode -nographics -projectPath game `
   -executeMethod ChaosDoom.Editor.BuildScript.BuildWindows -logFile build.log
 
+# Build the mobile-browser WebGL player into docs/play (served by GitHub Pages)
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -buildTarget WebGL -projectPath game `
+  -executeMethod ChaosDoom.Editor.BuildScript.BuildWebGL -logFile unity-webgl-build.log
+
 # Regenerate the balance report from the catalogs
 dotnet run --project tools/BalanceReport
 
@@ -309,6 +314,33 @@ rewinds, decoys, marks). Seven area abilities — Caldera, Plague Bloom, Dawn,
 Healing Spring, Oasis, Sanctuary, and Arrow Storm — run as persistent zones that
 pulse damage, healing, and statuses on the server's tick.
 
+### Play on your phone (WebGL)
+
+The mobile-playable demo is published from `docs/play/` with GitHub Pages:
+
+**https://swarnashanka.github.io/Chaos-Doom/play/**
+
+- **Phone / tablet:** open the link, rotate to landscape, tap **TAP TO PLAY**
+  (asks the browser for fullscreen and landscape lock), then move with the
+  floating left stick, drag the right side to aim, and use **FIRE**, **JUMP**,
+  **JET**, **RELOAD**, **A1**, **A2** and **ULT**. No install, no permissions.
+- **Desktop browser:** open the same link and use WASD + mouse + Q/E/F/R; a
+  Fullscreen button sits in the bottom-right corner.
+- The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
+  excluded from WebGL because Photon Fusion does not run in browsers; native
+  Android APKs need the Unity Android Build Support module, which is not
+  installed on the build machine. PlayFab login is attempted in the background
+  and never blocks play.
+- Add `?touch=1` to the URL (or `-chaosTouch` to a desktop player) to force the
+  touch HUD and buttons on a non-touch screen for testing.
+
+The build uses the custom template `Assets/WebGLTemplates/ChaosDoomMobile`
+(full-viewport canvas, loading screen, mobile "Tap to play" gate) and writes
+gzip-compressed files plus a JavaScript decompressor fallback
+(`PlayerSettings.WebGL.decompressionFallback = true`) so the static GitHub Pages
+host needs no special headers. `BuildScript.BuildWebGL` owns the WebGL player
+settings and output path.
+
 ### Play it in Unity
 
 Open `game/` in Unity 6.6, open any scene, and press Play. `MatchBootstrap`
@@ -320,16 +352,23 @@ player-controlled; the other seven are bots.
 - Q / E / F cast Ability 1 / Ability 2 / Ultimate
 - R reload, Enter rematch after the match ends
 
+On phones and tablets (or with `-chaosTouch` / `?touch=1`) the same match is
+driven by `TouchControls`: a floating left stick, drag-anywhere-else to aim, and
+the right-hand button cluster. `TouchControls.cs` holds the touch state machine;
+`MatchBootstrap` merges it with the keyboard/mouse path and draws the HUD and
+controls in 720-unit logical space so they keep their physical proportions from
+a phone to a desktop monitor.
+
 Player builds read the same catalogs from StreamingAssets. The
 `ContentBuildSync` editor preprocessor copies `Assets/_Project/Data/*.json` into
 `Assets/StreamingAssets/Data` before a build; the menu item
 **Chaos Doom → Sync Content to StreamingAssets** runs the same copy manually.
-On Android and WebGL, StreamingAssets lives inside an archive, so
-`ContentCatalog.Prepare()` downloads the catalogs with `UnityWebRequest` into
-`persistentDataPath` once at boot before the synchronous loader runs. Desktop
-and iOS read the files directly. The primitive capsule views and follow camera
-are placeholders for the authored levels; the simulation, input loop, and
-catalog loading are the real systems.
+On Android and WebGL, StreamingAssets lives inside an archive or is served over
+HTTP, so `ContentCatalog.Prepare()` fetches the catalogs with `UnityWebRequest`
+and keeps their text in memory once at boot before the synchronous loader runs.
+Desktop and the editor read the files directly. The primitive capsule views and
+over-the-shoulder aim camera are placeholders for the authored levels; the
+simulation, input loop, and catalog loading are the real systems.
 
 Opening `game/` in Unity resolves the local core package automatically. The
 project has been verified with **Unity 6.6 (6000.6.12f1)**; the manifest pins the

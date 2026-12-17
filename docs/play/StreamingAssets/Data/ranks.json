@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "seasonReset": {
+    "floorMmr": 1000,
+    "softResetFactor": 0.65
+  },
+  "tiers": [
+    { "id": "bronze",   "name": "Bronze",   "minMmr": 0,    "maxMmrExclusive": 800,        "divisions": 3 },
+    { "id": "silver",   "name": "Silver",   "minMmr": 800,  "maxMmrExclusive": 1400,       "divisions": 3 },
+    { "id": "gold",     "name": "Gold",     "minMmr": 1400, "maxMmrExclusive": 2000,       "divisions": 3 },
+    { "id": "platinum", "name": "Platinum", "minMmr": 2000, "maxMmrExclusive": 2600,       "divisions": 3 },
+    { "id": "diamond",  "name": "Diamond",  "minMmr": 2600, "maxMmrExclusive": 3200,       "divisions": 3 },
+    { "id": "chaos",    "name": "Chaos",    "minMmr": 3200, "maxMmrExclusive": 3700,       "divisions": 3 },
+    { "id": "doom",     "name": "Doom",     "minMmr": 3700, "maxMmrExclusive": null,       "divisions": 0 }
+  ]
+}

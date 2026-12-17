@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "heroes": [
+    { "id": "hero.rook",     "name": "Rook",     "role": "Tank",     "health": 280, "speed": 5.6, "difficulty": 1, "unlock": "starter" },
+    { "id": "hero.magmara",  "name": "Magmara",  "role": "Tank",     "health": 260, "speed": 5.9, "difficulty": 2, "unlock": "unlockable" },
+    { "id": "hero.tusk",     "name": "Tusk",     "role": "Tank",     "health": 300, "speed": 5.4, "difficulty": 2, "unlock": "unlockable" },
+    { "id": "hero.aegis",    "name": "Aegis",    "role": "Tank",     "health": 250, "speed": 6.0, "difficulty": 3, "unlock": "unlockable" },
+
+    { "id": "hero.kestrel",  "name": "Kestrel",  "role": "Fighter",  "health": 190, "speed": 6.6, "difficulty": 4, "unlock": "starter" },
+    { "id": "hero.volt",     "name": "Volt",     "role": "Fighter",  "health": 200, "speed": 6.5, "difficulty": 3, "unlock": "unlockable" },
+    { "id": "hero.sable",    "name": "Sable",    "role": "Fighter",  "health": 210, "speed": 6.4, "difficulty": 4, "unlock": "unlockable" },
+    { "id": "hero.crash",    "name": "Crash",    "role": "Fighter",  "health": 220, "speed": 6.5, "difficulty": 3, "unlock": "unlockable" },
+
+    { "id": "hero.wisp",     "name": "Wisp",     "role": "Assassin", "health": 175, "speed": 6.8, "difficulty": 4, "unlock": "starter" },
+    { "id": "hero.shade",    "name": "Shade",    "role": "Assassin", "health": 180, "speed": 6.7, "difficulty": 4, "unlock": "unlockable" },
+    { "id": "hero.nix",      "name": "Nix",      "role": "Assassin", "health": 185, "speed": 6.6, "difficulty": 3, "unlock": "unlockable" },
+    { "id": "hero.rift",     "name": "Rift",     "role": "Assassin", "health": 195, "speed": 6.6, "difficulty": 5, "unlock": "unlockable" },
+
+    { "id": "hero.lumen",    "name": "Lumen",    "role": "Support",  "health": 190, "speed": 6.4, "difficulty": 3, "unlock": "starter" },
+    { "id": "hero.gear",     "name": "Gear",     "role": "Support",  "health": 200, "speed": 6.2, "difficulty": 3, "unlock": "unlockable" },
+    { "id": "hero.ballad",   "name": "Ballad",   "role": "Support",  "health": 215, "speed": 6.1, "difficulty": 4, "unlock": "unlockable" },
+    { "id": "hero.oasis",    "name": "Oasis",    "role": "Support",  "health": 200, "speed": 6.3, "difficulty": 2, "unlock": "unlockable" },
+
+    { "id": "hero.talon",    "name": "Talon",    "role": "Marksman", "health": 180, "speed": 6.4, "difficulty": 4, "unlock": "unlockable" },
+    { "id": "hero.static",   "name": "Static",   "role": "Marksman", "health": 175, "speed": 6.5, "difficulty": 4, "unlock": "unlockable" },
+    { "id": "hero.mara",     "name": "Mara",     "role": "Marksman", "health": 185, "speed": 6.3, "difficulty": 3, "unlock": "unlockable" },
+    { "id": "hero.vector",   "name": "Vector",   "role": "Marksman", "health": 185, "speed": 6.4, "difficulty": 4, "unlock": "unlockable" }
+  ]
+}

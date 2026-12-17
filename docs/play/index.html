@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#07080c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Chaos Doom | game</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2307080c'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%23ff7a1a' stroke-width='8'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%233ad8ea'/%3E%3C/svg%3E">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #07080c; color: #f4efe6;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      touch-action: none; overscroll-behavior: none;
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+      position: fixed; inset: 0;
+    }
+    #unity-canvas {
+      position: fixed; inset: 0; display: block;
+      width: 100vw; height: 100vh; height: 100dvh;
+      background: #07080c; outline: none; touch-action: none;
+    }
+    .overlay {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      background: radial-gradient(120% 90% at 50% 40%, #161a27 0%, #07080c 70%);
+    }
+    .hidden { display: none !important; }
+    .brand { width: min(86vw, 460px); padding: 12px; }
+    .logo {
+      font-size: clamp(34px, 9vw, 58px); font-weight: 900; letter-spacing: 0.06em; line-height: 1;
+    }
+    .logo span { color: #ff7a1a; }
+    .tagline {
+      margin-top: 10px; font-size: clamp(12px, 3vw, 15px); letter-spacing: 0.08em;
+      text-transform: uppercase; color: #9fb2c4;
+    }
+    .bar {
+      margin: 26px auto 10px; width: 100%; height: 10px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09); overflow: hidden;
+    }
+    #bar-fill {
+      width: 0%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #ff7a1a, #3ad8ea);
+      transition: width 0.15s ease-out;
+    }
+    #status { font-size: clamp(12px, 3vw, 15px); color: #c9d3df; min-height: 20px; }
+    #reload-button {
+      margin-top: 14px; padding: 10px 22px; border-radius: 999px; border: 0;
+      background: #ff7a1a; color: #120a04; font-weight: 800; font-size: 15px; cursor: pointer;
+    }
+    #start-button {
+      margin-top: 26px; padding: 18px 36px; border-radius: 999px; border: 0;
+      background: linear-gradient(90deg, #ff7a1a, #ffb03a); color: #140b04;
+      font-weight: 900; font-size: clamp(18px, 5vw, 24px); letter-spacing: 0.08em;
+      box-shadow: 0 10px 40px rgba(255, 122, 26, 0.4); cursor: pointer;
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    @keyframes pulse { 50% { transform: scale(1.045); } }
+    #start-overlay .hint {
+      margin-top: 18px; font-size: clamp(12px, 3.2vw, 14px); line-height: 1.5; color: #a9b6c6;
+    }
+    #fs-button {
+      position: fixed; right: 10px; bottom: 8px; z-index: 15;
+      padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(7, 8, 12, 0.55); color: #dfe7ef; font-size: 12px; cursor: pointer;
+      opacity: 0.55;
+    }
+    #fs-button:hover { opacity: 1; }
+    body.mobile #fs-button { display: none; }
+    #rotate-overlay {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      align-items: center; justify-content: center; text-align: center;
+      background: #07080c; padding: 24px;
+    }
+    #rotate-overlay .phone {
+      width: 46px; height: 78px; border: 4px solid #ff7a1a; border-radius: 10px;
+      margin: 0 auto 18px; animation: tilt 1.8s ease-in-out infinite;
+    }
+    @keyframes tilt { 0%, 20% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
+    #rotate-overlay p { font-size: 17px; letter-spacing: 0.05em; color: #f4efe6; margin: 0; }
+    #rotate-overlay small { display: block; margin-top: 8px; color: #93a2b3; font-size: 13px; }
+    @media (orientation: portrait) and (pointer: coarse) {
+      #rotate-overlay { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+
+  <div id="loading" class="overlay">
+    <div class="brand">
+      <div class="logo">CHAOS<span>DOOM</span></div>
+      <div class="tagline">The world ended. The party started.</div>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <div id="status">Loading&hellip;</div>
+      <button id="reload-button" class="hidden" type="button">Reload</button>
+    </div>
+  </div>
+
+  <div id="start-overlay" class="overlay hidden">
+    <div class="brand">
+      <div class="logo">CHAOS<span>DOOM</span></div>
+      <div class="tagline">Riftyard &middot; 4v4 Team Deathmatch</div>
+      <button id="start-button" type="button">TAP TO PLAY</button>
+      <div class="hint">
+        Left thumb moves &middot; drag the right side to aim<br>
+        Native fullscreen on phones &middot; plays best in landscape
+      </div>
+    </div>
+  </div>
+
+  <div id="rotate-overlay">
+    <div>
+      <div class="phone"></div>
+      <p>Rotate your device to landscape</p>
+      <small>Chaos Doom is played in landscape.</small>
+    </div>
+  </div>
+
+  <button id="fs-button" type="button">Fullscreen</button>
+
+  <script>
+    (function () {
+      var canvas = document.querySelector("#unity-canvas");
+      var loading = document.querySelector("#loading");
+      var status = document.querySelector("#status");
+      var barFill = document.querySelector("#bar-fill");
+      var reloadButton = document.querySelector("#reload-button");
+      var startOverlay = document.querySelector("#start-overlay");
+      var startButton = document.querySelector("#start-button");
+      var fsButton = document.querySelector("#fs-button");
+
+      var userAgent = navigator.userAgent || "";
+      var isMobileLike = /iPhone|iPad|iPod|Android|Mobile/i.test(userAgent) ||
+        (navigator.maxTouchPoints > 1 && /Macintosh/.test(userAgent)) ||
+        (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+      if (isMobileLike) document.body.classList.add("mobile");
+
+      // Stop the browser from scrolling, zooming or showing menus on the canvas.
+      document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+      document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
+      document.addEventListener("touchmove", function (e) {
+        if (e.target === canvas || e.target === document.body) e.preventDefault();
+      }, { passive: false });
+
+      reloadButton.addEventListener("click", function () { location.reload(); });
+
+      function showError(message) {
+        loading.classList.remove("hidden");
+        status.textContent = message;
+        barFill.style.background = "#ff4a3a";
+        barFill.style.width = "100%";
+        reloadButton.classList.remove("hidden");
+      }
+
+      var buildUrl = "Build";
+      var loaderUrl = buildUrl + "/play.loader.js";
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/play.data.unityweb",
+        frameworkUrl: buildUrl + "/play.framework.js.unityweb",
+        codeUrl: buildUrl + "/play.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "game",
+        productVersion: "1.0",
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+        showBanner: function (message, type) {
+          if (type === "error") showError(message);
+          else console.warn("[Chaos Doom] " + message);
+        }
+      };
+
+      var unityInstance = null;
+
+      function enterImmersiveMode() {
+        try {
+          if (isMobileLike && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(function () {});
+          }
+          if (isMobileLike && screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock("landscape").catch(function () {});
+          }
+        } catch (e) { /* fullscreen and orientation lock are best-effort */ }
+        try {
+          if (unityInstance && unityInstance.Module && unityInstance.Module.ctx &&
+              unityInstance.Module.ctx.state === "suspended") {
+            unityInstance.Module.ctx.resume();
+          }
+        } catch (e) { /* audio unlock is best-effort */ }
+      }
+
+      startButton.addEventListener("click", function () {
+        startOverlay.classList.add("hidden");
+        enterImmersiveMode();
+      });
+
+      fsButton.addEventListener("click", function () {
+        if (unityInstance) unityInstance.SetFullscreen(1);
+      });
+
+      var script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (progress) {
+          barFill.style.width = Math.round(progress * 100) + "%";
+          status.textContent = progress < 1 ? "Loading\u2026 " + Math.round(progress * 100) + "%" : "Starting\u2026";
+        }).then(function (instance) {
+          unityInstance = instance;
+          loading.classList.add("hidden");
+          window.chaosDoomInstance = instance;
+
+          if (isMobileLike) {
+            // Wait for a tap so the browser allows fullscreen and landscape lock.
+            startOverlay.classList.remove("hidden");
+          }
+        }).catch(function (message) {
+          showError("Could not start Chaos Doom: " + message);
+        });
+      };
+      script.onerror = function () {
+        showError("Could not load the game files. Check your connection and press Reload.");
+      };
+      document.body.appendChild(script);
+    })();
+  </script>
+</body>
+</html>

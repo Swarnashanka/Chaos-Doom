@@ -14,7 +14,17 @@ namespace ChaosDoom.Runtime
         {
             if (string.IsNullOrWhiteSpace(name)) return null;
 
-            string[] args = Environment.GetCommandLineArgs();
+            string[] args;
+            try
+            {
+                args = Environment.GetCommandLineArgs();
+            }
+            catch (Exception)
+            {
+                // WebGL and other embedded players may not expose process arguments.
+                return null;
+            }
+
             for (int i = 0; i < args.Length; i++)
             {
                 if (!string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase)) continue;

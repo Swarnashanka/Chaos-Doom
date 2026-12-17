@@ -1,0 +1,1025 @@
+{
+  "version": 1,
+  "abilities": [
+    {
+      "id": "ability.rook.bulwark_bash",
+      "heroId": "hero.rook",
+      "name": "Bulwark Bash",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Enemy",
+      "cooldownSeconds": 8,
+      "range": 3.5,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Damage", "amount": 35 },
+        { "kind": "Knockback", "amount": 6 },
+        { "kind": "ApplyStatus", "status": "Stun", "amount": 0.4, "durationSeconds": 0.4 }
+      ]
+    },
+    {
+      "id": "ability.rook.deploy_cover",
+      "heroId": "hero.rook",
+      "name": "Deploy Cover",
+      "slot": "Ability2",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 18,
+      "range": 10,
+      "radius": 2.5,
+      "durationSeconds": 14,
+      "runtimeReady": false,
+      "notes": "Needs a deployable barricade entity (400 HP, 14 s, one-way firing).",
+      "effects": [
+        { "kind": "Shield", "target": "AreaAllies", "amount": 120 }
+      ]
+    },
+    {
+      "id": "ability.rook.hold_the_line",
+      "heroId": "hero.rook",
+      "name": "Hold the Line",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 1,
+      "radius": 7,
+      "durationSeconds": 6,
+      "ultimateCost": 200,
+      "runtimeReady": true,
+      "notes": "Aura and CC immunity approximated as timed Fortify on self and nearby allies.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "Self", "status": "Fortify", "amount": 0.4, "durationSeconds": 6 },
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Fortify", "amount": 0.2, "durationSeconds": 6 }
+      ]
+    },
+
+    {
+      "id": "ability.magmara.molten_slam",
+      "heroId": "hero.magmara",
+      "name": "Molten Slam",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Area",
+      "cooldownSeconds": 9,
+      "radius": 5,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 50 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.3, "durationSeconds": 2 }
+      ]
+    },
+    {
+      "id": "ability.magmara.magma_shell",
+      "heroId": "hero.magmara",
+      "name": "Magma Shell",
+      "slot": "Ability2",
+      "castType": "Instant",
+      "targetType": "Self",
+      "cooldownSeconds": 12,
+      "radius": 3,
+      "durationSeconds": 3,
+      "runtimeReady": true,
+      "notes": "Attacker burn is approximated as an immediate aura burn.",
+      "effects": [
+        { "kind": "Shield", "target": "Self", "amount": 120 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Burn", "amount": 8, "durationSeconds": 2 }
+      ]
+    },
+    {
+      "id": "ability.magmara.caldera",
+      "heroId": "hero.magmara",
+      "name": "Caldera",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 8,
+      "durationSeconds": 10,
+      "ultimateCost": 220,
+      "createsZone": true,
+      "zonePulseSeconds": 1,
+      "runtimeReady": true,
+      "notes": "Persistent 10 s hazard; damage, slow, and heal block tick every second.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 25 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.3, "durationSeconds": 1.5 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "HealBlock", "amount": 1, "durationSeconds": 1.5 }
+      ]
+    },
+
+    {
+      "id": "ability.tusk.charge",
+      "heroId": "hero.tusk",
+      "name": "Charge",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Enemy",
+      "cooldownSeconds": 10,
+      "range": 10,
+      "runtimeReady": true,
+      "notes": "Wall-collision stun is not distinguished from a normal hit.",
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 10 },
+        { "kind": "Damage", "amount": 60 },
+        { "kind": "ApplyStatus", "status": "Stun", "amount": 1, "durationSeconds": 1 }
+      ]
+    },
+    {
+      "id": "ability.tusk.grapple_hook",
+      "heroId": "hero.tusk",
+      "name": "Grapple Hook",
+      "slot": "Ability2",
+      "castType": "Projectile",
+      "targetType": "Enemy",
+      "cooldownSeconds": 12,
+      "range": 12,
+      "runtimeReady": false,
+      "notes": "Needs terrain anchoring and a pull-toward-caster effect.",
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 6 },
+        { "kind": "Damage", "amount": 20 }
+      ]
+    },
+    {
+      "id": "ability.tusk.ground_pound",
+      "heroId": "hero.tusk",
+      "name": "Ground Pound",
+      "slot": "Ultimate",
+      "castType": "AirDive",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 8,
+      "ultimateCost": 200,
+      "runtimeReady": true,
+      "notes": "Damage falloff from center to edge is not modeled.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 90 },
+        { "kind": "Knockback", "target": "AreaEnemies", "amount": 8 }
+      ]
+    },
+
+    {
+      "id": "ability.aegis.shield_projection",
+      "heroId": "hero.aegis",
+      "name": "Shield Projection",
+      "slot": "Ability1",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 10,
+      "durationSeconds": 3,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Shield", "target": "Self", "amount": 120 }
+      ]
+    },
+    {
+      "id": "ability.aegis.tether",
+      "heroId": "hero.aegis",
+      "name": "Tether",
+      "slot": "Ability2",
+      "castType": "AllyTarget",
+      "targetType": "Ally",
+      "cooldownSeconds": 15,
+      "range": 8,
+      "durationSeconds": 5,
+      "runtimeReady": false,
+      "notes": "Needs a persistent ally link that redirects a share of incoming damage.",
+      "effects": [
+        { "kind": "Shield", "target": "Primary", "amount": 60 }
+      ]
+    },
+    {
+      "id": "ability.aegis.sanctuary",
+      "heroId": "hero.aegis",
+      "name": "Sanctuary",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 6,
+      "durationSeconds": 5,
+      "ultimateCost": 220,
+      "createsZone": true,
+      "zonePulseSeconds": 1,
+      "runtimeReady": true,
+      "notes": "Projectile blocking is not modeled; 20 HP/s healing and 10% fortify are.",
+      "effects": [
+        { "kind": "Heal", "target": "AreaAllies", "amount": 20 },
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Fortify", "amount": 0.1, "durationSeconds": 1.5 }
+      ]
+    },
+
+    {
+      "id": "ability.kestrel.skyhook",
+      "heroId": "hero.kestrel",
+      "name": "Skyhook",
+      "slot": "Ability1",
+      "castType": "Projectile",
+      "targetType": "Self",
+      "cooldownSeconds": 10,
+      "range": 18,
+      "runtimeReady": true,
+      "notes": "Terrain and enemy anchors are not distinguished; modeled as a dash.",
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 12 }
+      ]
+    },
+    {
+      "id": "ability.kestrel.dive_bomb",
+      "heroId": "hero.kestrel",
+      "name": "Dive Bomb",
+      "slot": "Ability2",
+      "castType": "AirDive",
+      "targetType": "Area",
+      "cooldownSeconds": 9,
+      "radius": 4,
+      "requiresAirborne": true,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 55 },
+        { "kind": "RestoreFuel", "target": "Self", "amount": 30 }
+      ]
+    },
+    {
+      "id": "ability.kestrel.strafe_run",
+      "heroId": "hero.kestrel",
+      "name": "Strafe Run",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 1,
+      "durationSeconds": 6,
+      "ultimateCost": 200,
+      "runtimeReady": true,
+      "notes": "Unlimited fuel and auto-fire are approximated as speed and a fuel refill.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "Self", "status": "Haste", "amount": 0.2, "durationSeconds": 6 },
+        { "kind": "RestoreFuel", "target": "Self", "amount": 100 }
+      ]
+    },
+
+    {
+      "id": "ability.volt.arc_dash",
+      "heroId": "hero.volt",
+      "name": "Arc Dash",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Area",
+      "cooldownSeconds": 8,
+      "radius": 3,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 6 },
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 35 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.2, "durationSeconds": 1 }
+      ]
+    },
+    {
+      "id": "ability.volt.tesla_pylon",
+      "heroId": "hero.volt",
+      "name": "Tesla Pylon",
+      "slot": "Ability2",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 14,
+      "radius": 6,
+      "durationSeconds": 6,
+      "runtimeReady": false,
+      "notes": "Needs a destroyable deployable that zaps two enemies on a cadence.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 12 }
+      ]
+    },
+    {
+      "id": "ability.volt.overload",
+      "heroId": "hero.volt",
+      "name": "Overload",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 8,
+      "durationSeconds": 6,
+      "ultimateCost": 200,
+      "runtimeReady": true,
+      "notes": "Shield drain and ability lock are not modeled; damage and slow are.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Burn", "amount": 15, "durationSeconds": 6 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.25, "durationSeconds": 6 }
+      ]
+    },
+
+    {
+      "id": "ability.sable.lunge",
+      "heroId": "hero.sable",
+      "name": "Lunge",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Enemy",
+      "cooldownSeconds": 7,
+      "range": 6,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 6 },
+        { "kind": "Damage", "amount": 45 }
+      ]
+    },
+    {
+      "id": "ability.sable.parry_stance",
+      "heroId": "hero.sable",
+      "name": "Parry Stance",
+      "slot": "Ability2",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 12,
+      "durationSeconds": 0.8,
+      "runtimeReady": true,
+      "notes": "Damage negation and reflection are approximated as a short shield.",
+      "effects": [
+        { "kind": "Shield", "target": "Self", "amount": 60 }
+      ]
+    },
+    {
+      "id": "ability.sable.blade_tempest",
+      "heroId": "hero.sable",
+      "name": "Blade Tempest",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 3,
+      "durationSeconds": 3,
+      "ultimateCost": 190,
+      "runtimeReady": true,
+      "notes": "Repeated per-target ticks are approximated as one area burst.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 90 },
+        { "kind": "ApplyStatus", "target": "Self", "status": "Fortify", "amount": 0.2, "durationSeconds": 3 }
+      ]
+    },
+
+    {
+      "id": "ability.crash.shoulder_rush",
+      "heroId": "hero.crash",
+      "name": "Shoulder Rush",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Enemy",
+      "cooldownSeconds": 8,
+      "range": 8,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 8 },
+        { "kind": "Damage", "amount": 45 },
+        { "kind": "Knockback", "amount": 7 }
+      ]
+    },
+    {
+      "id": "ability.crash.kinetic_absorb",
+      "heroId": "hero.crash",
+      "name": "Kinetic Absorb",
+      "slot": "Ability2",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 13,
+      "durationSeconds": 1.5,
+      "runtimeReady": true,
+      "notes": "Absorbed damage is not converted into a bonus strike; modeled as a shield.",
+      "effects": [
+        { "kind": "Shield", "target": "Self", "amount": 60 }
+      ]
+    },
+    {
+      "id": "ability.crash.wrecking_ball",
+      "heroId": "hero.crash",
+      "name": "Wrecking Ball",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 4,
+      "durationSeconds": 5,
+      "ultimateCost": 190,
+      "runtimeReady": true,
+      "notes": "Per-target cooldown is approximated as one area burst.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 140 },
+        { "kind": "Knockback", "target": "AreaEnemies", "amount": 8 },
+        { "kind": "ApplyStatus", "target": "Self", "status": "Fortify", "amount": 0.1, "durationSeconds": 5 }
+      ]
+    },
+
+    {
+      "id": "ability.wisp.blink",
+      "heroId": "hero.wisp",
+      "name": "Blink",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Self",
+      "cooldownSeconds": 8,
+      "range": 7,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 7 }
+      ]
+    },
+    {
+      "id": "ability.wisp.void_daggers",
+      "heroId": "hero.wisp",
+      "name": "Void Daggers",
+      "slot": "Ability2",
+      "castType": "Projectile",
+      "targetType": "Enemy",
+      "cooldownSeconds": 9,
+      "range": 12,
+      "runtimeReady": true,
+      "notes": "Marks are not modeled; each dagger is a separate damage effect.",
+      "effects": [
+        { "kind": "Damage", "amount": 25 },
+        { "kind": "Damage", "amount": 25 },
+        { "kind": "Damage", "amount": 25 }
+      ]
+    },
+    {
+      "id": "ability.wisp.umbral_hunt",
+      "heroId": "hero.wisp",
+      "name": "Umbral Hunt",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 1,
+      "durationSeconds": 6,
+      "ultimateCost": 200,
+      "runtimeReady": true,
+      "notes": "Invisibility and the double-damage opener are not modeled.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "Self", "status": "Haste", "amount": 0.25, "durationSeconds": 6 },
+        { "kind": "ApplyStatus", "target": "Self", "status": "Fortify", "amount": 0.15, "durationSeconds": 6 }
+      ]
+    },
+
+    {
+      "id": "ability.shade.smoke_bomb",
+      "heroId": "hero.shade",
+      "name": "Smoke Bomb",
+      "slot": "Ability1",
+      "castType": "Projectile",
+      "targetType": "Area",
+      "cooldownSeconds": 10,
+      "radius": 4,
+      "durationSeconds": 4,
+      "runtimeReady": true,
+      "notes": "Line-of-sight blocking is not modeled; slows and ally speed are.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.1, "durationSeconds": 4 },
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Haste", "amount": 0.15, "durationSeconds": 4 }
+      ]
+    },
+    {
+      "id": "ability.shade.backstab",
+      "heroId": "hero.shade",
+      "name": "Backstab",
+      "slot": "Ability2",
+      "castType": "Instant",
+      "targetType": "Enemy",
+      "cooldownSeconds": 12,
+      "range": 8,
+      "runtimeReady": true,
+      "notes": "Rear-arc requirement is not modeled.",
+      "effects": [
+        { "kind": "Damage", "amount": 60 },
+        { "kind": "ApplyStatus", "status": "Silence", "amount": 1, "durationSeconds": 1 }
+      ]
+    },
+    {
+      "id": "ability.shade.nightfall",
+      "heroId": "hero.shade",
+      "name": "Nightfall",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 8,
+      "durationSeconds": 6,
+      "ultimateCost": 190,
+      "runtimeReady": true,
+      "notes": "Semi-transparency and vision blocking are not modeled.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Fortify", "amount": 0.2, "durationSeconds": 6 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.1, "durationSeconds": 6 }
+      ]
+    },
+
+    {
+      "id": "ability.nix.venom_flask",
+      "heroId": "hero.nix",
+      "name": "Venom Flask",
+      "slot": "Ability1",
+      "castType": "Projectile",
+      "targetType": "Area",
+      "cooldownSeconds": 10,
+      "radius": 4,
+      "durationSeconds": 8,
+      "runtimeReady": true,
+      "notes": "Heal reduction is not modeled; burn and slow are.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Burn", "amount": 15, "durationSeconds": 8 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.1, "durationSeconds": 8 }
+      ]
+    },
+    {
+      "id": "ability.nix.antidote",
+      "heroId": "hero.nix",
+      "name": "Antidote",
+      "slot": "Ability2",
+      "castType": "Instant",
+      "targetType": "Self",
+      "cooldownSeconds": 14,
+      "runtimeReady": true,
+      "notes": "The decoy is not modeled.",
+      "effects": [
+        { "kind": "Cleanse", "target": "Self" },
+        { "kind": "Heal", "target": "Self", "amount": 40 }
+      ]
+    },
+    {
+      "id": "ability.nix.plague_bloom",
+      "heroId": "hero.nix",
+      "name": "Plague Bloom",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 10,
+      "durationSeconds": 8,
+      "ultimateCost": 210,
+      "createsZone": true,
+      "zonePulseSeconds": 1,
+      "runtimeReady": true,
+      "notes": "Spore clouds carried by enemies who leave the bloom are not modeled.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 20 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "HealBlock", "amount": 1, "durationSeconds": 1.5 }
+      ]
+    },
+
+    {
+      "id": "ability.rift.rift_gate",
+      "heroId": "hero.rift",
+      "name": "Rift Gate",
+      "slot": "Ability1",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 18,
+      "range": 15,
+      "durationSeconds": 6,
+      "runtimeReady": false,
+      "notes": "Needs two linked portal entities usable by both teams.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Haste", "amount": 0.1, "durationSeconds": 6 }
+      ]
+    },
+    {
+      "id": "ability.rift.rewind",
+      "heroId": "hero.rift",
+      "name": "Rewind",
+      "slot": "Ability2",
+      "castType": "Instant",
+      "targetType": "Self",
+      "cooldownSeconds": 20,
+      "runtimeReady": false,
+      "notes": "Needs a position/health history buffer with a failed-rewind death check.",
+      "effects": [
+        { "kind": "Heal", "target": "Self", "amount": 100 }
+      ]
+    },
+    {
+      "id": "ability.rift.singularity",
+      "heroId": "hero.rift",
+      "name": "Singularity",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 5,
+      "durationSeconds": 2.5,
+      "ultimateCost": 220,
+      "runtimeReady": false,
+      "notes": "Needs a persistent pull field plus a collapse burst.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Burn", "amount": 15, "durationSeconds": 2.5 },
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 70 },
+        { "kind": "Knockback", "target": "AreaEnemies", "amount": 5 }
+      ]
+    },
+
+    {
+      "id": "ability.lumen.beam",
+      "heroId": "hero.lumen",
+      "name": "Beam",
+      "slot": "Ability1",
+      "castType": "Channel",
+      "targetType": "Ally",
+      "cooldownSeconds": 10,
+      "range": 12,
+      "durationSeconds": 4,
+      "runtimeReady": true,
+      "notes": "Damage mode and the movement slow while channeling are not modeled.",
+      "effects": [
+        { "kind": "Heal", "target": "Primary", "amount": 140 }
+      ]
+    },
+    {
+      "id": "ability.lumen.flash",
+      "heroId": "hero.lumen",
+      "name": "Flash",
+      "slot": "Ability2",
+      "castType": "Cone",
+      "targetType": "Area",
+      "cooldownSeconds": 12,
+      "radius": 6,
+      "runtimeReady": true,
+      "notes": "Blind and wall reveal are not modeled; damage is.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 15 }
+      ]
+    },
+    {
+      "id": "ability.lumen.dawn",
+      "heroId": "hero.lumen",
+      "name": "Dawn",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 8,
+      "durationSeconds": 6,
+      "ultimateCost": 200,
+      "createsZone": true,
+      "zonePulseSeconds": 1,
+      "runtimeReady": true,
+      "notes": "Zone pulses 25 HP/s, 20% haste, 10 DPS, and 30% heal block.",
+      "effects": [
+        { "kind": "Heal", "target": "AreaAllies", "amount": 25 },
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Haste", "amount": 0.2, "durationSeconds": 1.5 },
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 10 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "HealBlock", "amount": 0.3, "durationSeconds": 1.5 }
+      ]
+    },
+
+    {
+      "id": "ability.gear.repair_drone",
+      "heroId": "hero.gear",
+      "name": "Repair Drone",
+      "slot": "Ability1",
+      "castType": "AllyTarget",
+      "targetType": "Ally",
+      "cooldownSeconds": 12,
+      "range": 10,
+      "durationSeconds": 4,
+      "runtimeReady": true,
+      "notes": "Shootable drone and full-health shield conversion are not modeled.",
+      "effects": [
+        { "kind": "Heal", "target": "Primary", "amount": 60 }
+      ]
+    },
+    {
+      "id": "ability.gear.sentry",
+      "heroId": "hero.gear",
+      "name": "Sentry",
+      "slot": "Ability2",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 16,
+      "radius": 10,
+      "durationSeconds": 10,
+      "runtimeReady": false,
+      "notes": "Needs a destroyable turret with target priority and a fire cadence.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 10 }
+      ]
+    },
+    {
+      "id": "ability.gear.mega_mech",
+      "heroId": "hero.gear",
+      "name": "Mega Mech",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 1,
+      "durationSeconds": 8,
+      "ultimateCost": 240,
+      "runtimeReady": true,
+      "notes": "Transformation, movement penalty, and shoulder cannon are not modeled.",
+      "effects": [
+        { "kind": "Shield", "target": "Self", "amount": 200 },
+        { "kind": "ApplyStatus", "target": "Self", "status": "Fortify", "amount": 0.3, "durationSeconds": 8 }
+      ]
+    },
+
+    {
+      "id": "ability.ballad.sonic_wave",
+      "heroId": "hero.ballad",
+      "name": "Sonic Wave",
+      "slot": "Ability1",
+      "castType": "Cone",
+      "targetType": "Area",
+      "cooldownSeconds": 8,
+      "radius": 8,
+      "runtimeReady": true,
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 30 },
+        { "kind": "Knockback", "target": "AreaEnemies", "amount": 6 }
+      ]
+    },
+    {
+      "id": "ability.ballad.harmony",
+      "heroId": "hero.ballad",
+      "name": "Harmony",
+      "slot": "Ability2",
+      "castType": "AllyTarget",
+      "targetType": "Ally",
+      "cooldownSeconds": 15,
+      "range": 10,
+      "durationSeconds": 6,
+      "runtimeReady": false,
+      "notes": "Needs a two-ally link that shares healing and grants resistance.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Fortify", "amount": 0.1, "durationSeconds": 6 }
+      ]
+    },
+    {
+      "id": "ability.ballad.crescendo",
+      "heroId": "hero.ballad",
+      "name": "Crescendo",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 10,
+      "durationSeconds": 5,
+      "ultimateCost": 210,
+      "runtimeReady": true,
+      "notes": "CC immunity and the inward pull are not modeled.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Haste", "amount": 0.1, "durationSeconds": 5 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.2, "durationSeconds": 5 }
+      ]
+    },
+
+    {
+      "id": "ability.oasis.healing_spring",
+      "heroId": "hero.oasis",
+      "name": "Healing Spring",
+      "slot": "Ability1",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 14,
+      "radius": 4,
+      "durationSeconds": 8,
+      "createsZone": true,
+      "zonePulseSeconds": 1,
+      "runtimeReady": true,
+      "notes": "Persistent 8 s spring: 20 HP/s to allies, 15% slow to enemies.",
+      "effects": [
+        { "kind": "Heal", "target": "AreaAllies", "amount": 20 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.15, "durationSeconds": 1.5 }
+      ]
+    },
+    {
+      "id": "ability.oasis.mirage",
+      "heroId": "hero.oasis",
+      "name": "Mirage",
+      "slot": "Ability2",
+      "castType": "Instant",
+      "targetType": "Self",
+      "cooldownSeconds": 12,
+      "durationSeconds": 6,
+      "runtimeReady": false,
+      "notes": "Needs a decoy entity with health and an on-death explosion.",
+      "effects": [
+        { "kind": "Shield", "target": "Self", "amount": 150 }
+      ]
+    },
+    {
+      "id": "ability.oasis.oasis",
+      "heroId": "hero.oasis",
+      "name": "Oasis",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 7,
+      "durationSeconds": 6,
+      "ultimateCost": 210,
+      "createsZone": true,
+      "zonePulseSeconds": 1,
+      "runtimeReady": true,
+      "notes": "Cleanse is applied on every pulse rather than only on entry.",
+      "effects": [
+        { "kind": "Cleanse", "target": "AreaAllies" },
+        { "kind": "Heal", "target": "AreaAllies", "amount": 15 },
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Fortify", "amount": 0.4, "durationSeconds": 1.5 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.2, "durationSeconds": 1.5 }
+      ]
+    },
+
+    {
+      "id": "ability.talon.recon_bolt",
+      "heroId": "hero.talon",
+      "name": "Recon Bolt",
+      "slot": "Ability1",
+      "castType": "Projectile",
+      "targetType": "Enemy",
+      "cooldownSeconds": 10,
+      "range": 20,
+      "runtimeReady": true,
+      "notes": "The team-visible mark is not modeled; damage is.",
+      "effects": [
+        { "kind": "Damage", "amount": 10 }
+      ]
+    },
+    {
+      "id": "ability.talon.tripwire",
+      "heroId": "hero.talon",
+      "name": "Tripwire",
+      "slot": "Ability2",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 14,
+      "radius": 6,
+      "runtimeReady": false,
+      "notes": "Needs two destroyable proximity mines.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 40 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.4, "durationSeconds": 1.5 }
+      ]
+    },
+    {
+      "id": "ability.talon.deadeye",
+      "heroId": "hero.talon",
+      "name": "Deadeye",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 1,
+      "durationSeconds": 5,
+      "ultimateCost": 200,
+      "runtimeReady": false,
+      "notes": "Needs three charged piercing shots with no falloff.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "Self", "status": "Haste", "amount": 0.1, "durationSeconds": 5 }
+      ]
+    },
+
+    {
+      "id": "ability.static.rail_line",
+      "heroId": "hero.static",
+      "name": "Rail Line",
+      "slot": "Ability1",
+      "castType": "Instant",
+      "targetType": "Enemy",
+      "cooldownSeconds": 9,
+      "range": 20,
+      "runtimeReady": true,
+      "notes": "Piercing up to two enemies is not modeled.",
+      "effects": [
+        { "kind": "Damage", "amount": 80 }
+      ]
+    },
+    {
+      "id": "ability.static.jump_pad",
+      "heroId": "hero.static",
+      "name": "Jump Pad",
+      "slot": "Ability2",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 12,
+      "radius": 2,
+      "durationSeconds": 10,
+      "runtimeReady": false,
+      "notes": "Needs a deployable pad that applies an upward and forward launch.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "AreaAllies", "status": "Haste", "amount": 0.1, "durationSeconds": 10 }
+      ]
+    },
+    {
+      "id": "ability.static.thunder_rail",
+      "heroId": "hero.static",
+      "name": "Thunder Rail",
+      "slot": "Ultimate",
+      "castType": "Channel",
+      "targetType": "Enemy",
+      "cooldownSeconds": 1,
+      "range": 40,
+      "ultimateCost": 220,
+      "runtimeReady": true,
+      "notes": "Charge-up, piercing, and cover penetration are not modeled.",
+      "effects": [
+        { "kind": "Damage", "amount": 140 }
+      ]
+    },
+
+    {
+      "id": "ability.mara.blast_arrow",
+      "heroId": "hero.mara",
+      "name": "Blast Arrow",
+      "slot": "Ability1",
+      "castType": "Projectile",
+      "targetType": "Area",
+      "cooldownSeconds": 9,
+      "radius": 4,
+      "runtimeReady": true,
+      "notes": "The arrow arc and shoot-down window are not modeled.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 70 }
+      ]
+    },
+    {
+      "id": "ability.mara.grapple_arrow",
+      "heroId": "hero.mara",
+      "name": "Grapple Arrow",
+      "slot": "Ability2",
+      "castType": "Projectile",
+      "targetType": "Self",
+      "cooldownSeconds": 12,
+      "range": 15,
+      "runtimeReady": false,
+      "notes": "Needs terrain anchoring and an enemy-pull variant.",
+      "effects": [
+        { "kind": "Dash", "target": "Self", "amount": 15 },
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 20 }
+      ]
+    },
+    {
+      "id": "ability.mara.arrow_storm",
+      "heroId": "hero.mara",
+      "name": "Arrow Storm",
+      "slot": "Ultimate",
+      "castType": "GroundTarget",
+      "targetType": "Area",
+      "cooldownSeconds": 1,
+      "radius": 8,
+      "durationSeconds": 8,
+      "ultimateCost": 210,
+      "createsZone": true,
+      "zonePulseSeconds": 0.8,
+      "runtimeReady": true,
+      "notes": "Fires ten 30-damage arrow pulses over 8 s; allies are unaffected.",
+      "effects": [
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 30 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Slow", "amount": 0.1, "durationSeconds": 1.2 }
+      ]
+    },
+
+    {
+      "id": "ability.vector.seeker_drone",
+      "heroId": "hero.vector",
+      "name": "Seeker Drone",
+      "slot": "Ability1",
+      "castType": "Projectile",
+      "targetType": "Enemy",
+      "cooldownSeconds": 10,
+      "range": 20,
+      "durationSeconds": 3,
+      "runtimeReady": false,
+      "notes": "Needs a shootable recon drone and a private reveal channel.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "Primary", "status": "Slow", "amount": 0.1, "durationSeconds": 3 }
+      ]
+    },
+    {
+      "id": "ability.vector.sticky_tracker",
+      "heroId": "hero.vector",
+      "name": "Sticky Tracker",
+      "slot": "Ability2",
+      "castType": "Projectile",
+      "targetType": "Enemy",
+      "cooldownSeconds": 12,
+      "range": 20,
+      "durationSeconds": 4,
+      "runtimeReady": true,
+      "notes": "The team-visible mark is not modeled; damage is.",
+      "effects": [
+        { "kind": "Damage", "amount": 20 },
+        { "kind": "ApplyStatus", "target": "Primary", "status": "Slow", "amount": 0.1, "durationSeconds": 4 }
+      ]
+    },
+    {
+      "id": "ability.vector.overwatch",
+      "heroId": "hero.vector",
+      "name": "Overwatch",
+      "slot": "Ultimate",
+      "castType": "Toggle",
+      "targetType": "Self",
+      "cooldownSeconds": 1,
+      "durationSeconds": 6,
+      "ultimateCost": 210,
+      "runtimeReady": false,
+      "notes": "Needs a shootable shoulder drone that auto-fires at marked enemies.",
+      "effects": [
+        { "kind": "ApplyStatus", "target": "Self", "status": "Haste", "amount": 0.1, "durationSeconds": 6 }
+      ]
+    }
+  ]
+}

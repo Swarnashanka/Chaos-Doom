@@ -1,4 +1,5 @@
-﻿using System;
+﻿#nullable enable
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using ChaosDoom.Core.Abilities;
@@ -17,9 +18,10 @@ namespace ChaosDoom.Runtime
     /// player-controlled; everyone else is driven by the shared
     /// <see cref="SimpleBot"/>.
     ///
-    /// This exists so the project is playable from an empty scene without any
-    /// authored assets. A real level will replace the primitive views and camera
-    /// while keeping the same simulation and input loop.
+    /// Desktop players use WASD + mouse; phones and tablets get the on-screen
+    /// <see cref="TouchControls"/> (left stick, drag to aim, button cluster).
+    /// The HUD is laid out in 720-unit logical space so it is the same size on
+    /// a phone and a desktop monitor.
     /// </summary>
     [DefaultExecutionOrder(-1000)]
     public sealed class MatchBootstrap : MonoBehaviour
@@ -35,11 +37,11 @@ namespace ChaosDoom.Runtime
         public float cameraDistance = 9f;
         public float cameraHeight = 5f;
 
-        private MatchSimulation _simulation;
-        private HeroCatalogData _heroes;
-        private WeaponCatalogData _weapons;
-        private AbilityCatalogData _abilities;
-        private string _loadError;
+        private MatchSimulation _simulation = null!;
+        private HeroCatalogData _heroes = null!;
+        private WeaponCatalogData _weapons = null!;
+        private AbilityCatalogData _abilities = null!;
+        private string? _loadError;
         private bool _ready;
         private bool _networkSessionActive;
 
@@ -50,9 +52,13 @@ namespace ChaosDoom.Runtime
         private float _yaw = 90f;
         private float _pitch;
         private float _accumulator;
-        private Camera _camera;
-        private GUIStyle _label;
-        private GUIStyle _small;
+        private bool _cameraSnapped;
+        private Camera _camera = null!;
+        private TouchControls _touch = null!;
+        private GUIStyle? _label;
+        private GUIStyle? _small;
+        private GUIStyle? _centerLabel;
+        private GUIStyle? _centerSmall;
 
         public MatchSimulation Simulation => _simulation;
 
@@ -67,6 +73,9 @@ namespace ChaosDoom.Runtime
 
         private void Awake()
         {
+            Input.multiTouchEnabled = true;
+            Application.targetFrameRate = 60;
+            _touch = new TouchControls();
             BuildWorld();
             StartCoroutine(Boot());
         }
@@ -182,32 +191,59 @@ namespace ChaosDoom.Runtime
 
         private void Start()
         {
-            if (lockCursor)
+            if (lockCursor && !TouchMode)
             {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                SetCursorLocked(true);
             }
         }
 
+        private void SetCursorLocked(bool locked)
+        {
+#if !UNITY_WEBGL
+            if (!lockCursor) return;
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !locked;
+#endif
+        }
+
+        private bool TouchMode => _touch is not null && _touch.UiVisible;
+
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape))
+            _touch.Update();
+
+            if (!TouchMode)
             {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-            else if (lockCursor && Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked)
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    SetCursorLocked(false);
+                }
+                else if (lockCursor && Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked)
+                {
+                    SetCursorLocked(true);
+                }
             }
 
             if (!_ready || _simulation is null) return;
 
-            if (_simulation.IsOver)
+            bool over = _simulation.IsOver;
+            _touch.ShowRematch = over && _touch.UiVisible;
+
+            if (over)
             {
-                if (Input.GetKeyDown(KeyCode.Return)) StartMatch(seed + 1);
+                if (Input.GetKeyDown(KeyCode.Return) || _touch.ConsumeRematch())
+                {
+                    StartMatch(seed + 1);
+                }
                 return;
+            }
+
+            UpdateAim();
+
+            CombatantState player = _simulation.Find(_playerId);
+            if (player is not null && !player.IsAlive)
+            {
+                _touch.DiscardPresses();
             }
 
             _accumulator += Mathf.Min(Time.deltaTime, 0.25f) * timeScale;
@@ -226,6 +262,22 @@ namespace ChaosDoom.Runtime
             UpdateCamera();
         }
 
+        private void UpdateAim()
+        {
+            if (TouchMode)
+            {
+                _touch.ConsumeLook(out float lookYaw, out float lookPitch);
+                _yaw = InputCommand.NormalizeYaw(_yaw + lookYaw);
+                _pitch = Mathf.Clamp(_pitch + lookPitch, -80f, 80f);
+                return;
+            }
+
+            float mouseX = Input.GetAxisRaw("Mouse X") * mouseSensitivity;
+            float mouseY = Input.GetAxisRaw("Mouse Y") * mouseSensitivity;
+            _yaw = InputCommand.NormalizeYaw(_yaw + mouseX);
+            _pitch = Mathf.Clamp(_pitch + mouseY, -80f, 80f);
+        }
+
         private void StartMatch(int newSeed)
         {
             seed = newSeed;
@@ -235,6 +287,8 @@ namespace ChaosDoom.Runtime
             _yaw = 90f;
             _pitch = 0f;
             _accumulator = 0f;
+            _cameraSnapped = false;
+            _touch.ShowRematch = false;
 
             RebuildViews();
         }
@@ -261,13 +315,18 @@ namespace ChaosDoom.Runtime
 
         private InputCommand ReadPlayerInput(CombatantState player)
         {
-            float mouseX = Input.GetAxisRaw("Mouse X") * mouseSensitivity;
-            float mouseY = Input.GetAxisRaw("Mouse Y") * mouseSensitivity;
-            _yaw = InputCommand.NormalizeYaw(_yaw + mouseX);
-            _pitch = Mathf.Clamp(_pitch - mouseY, -80f, 80f);
+            float moveX = Mathf.Clamp(Input.GetAxisRaw("Horizontal") + _touch.MoveX, -1f, 1f);
+            float moveZ = Mathf.Clamp(Input.GetAxisRaw("Vertical") + _touch.MoveY, -1f, 1f);
 
-            float moveX = Input.GetAxisRaw("Horizontal");
-            float moveZ = Input.GetAxisRaw("Vertical");
+            // Non-short-circuit | so touch presses are always drained in the
+            // same tick even when the keyboard equivalent is also held.
+            bool jump = Input.GetKey(KeyCode.Space) | _touch.JumpHeld;
+            bool jetpack = Input.GetKey(KeyCode.LeftShift) | _touch.JetHeld;
+            bool fire = (!TouchMode && Input.GetMouseButton(0)) | _touch.FireHeld;
+            bool reload = Input.GetKeyDown(KeyCode.R) | _touch.ConsumeReload();
+            bool ability1 = Input.GetKeyDown(KeyCode.Q) | _touch.ConsumeAbility1();
+            bool ability2 = Input.GetKeyDown(KeyCode.E) | _touch.ConsumeAbility2();
+            bool ultimate = Input.GetKeyDown(KeyCode.F) | _touch.ConsumeUltimate();
 
             return new InputCommand(
                 player.Id,
@@ -275,13 +334,13 @@ namespace ChaosDoom.Runtime
                 moveZ,
                 _yaw,
                 _pitch,
-                jump: Input.GetKey(KeyCode.Space),
-                jetpack: Input.GetKey(KeyCode.LeftShift),
-                fire: Input.GetMouseButton(0),
-                reload: Input.GetKey(KeyCode.R),
-                ability1: Input.GetKey(KeyCode.Q),
-                ability2: Input.GetKey(KeyCode.E),
-                ultimate: Input.GetKey(KeyCode.F));
+                jump: jump,
+                jetpack: jetpack,
+                fire: fire,
+                reload: reload,
+                ability1: ability1,
+                ability2: ability2,
+                ultimate: ultimate);
         }
 
         private void UpdateCamera()
@@ -297,15 +356,34 @@ namespace ChaosDoom.Runtime
             }
 
             float yawRadians = _yaw * Mathf.Deg2Rad;
-            var forward = new Vector3(Mathf.Sin(yawRadians), 0f, Mathf.Cos(yawRadians));
-            Vector3 focus = new(player.Position.X, player.Position.Y + 1.3f, player.Position.Z);
-            Vector3 desired = focus - forward * cameraDistance + Vector3.up * cameraHeight;
+            float pitchRadians = _pitch * Mathf.Deg2Rad;
+            var aim = new Vector3(
+                Mathf.Sin(yawRadians) * Mathf.Cos(pitchRadians),
+                Mathf.Sin(pitchRadians),
+                Mathf.Cos(yawRadians) * Mathf.Cos(pitchRadians));
+            var flatRight = new Vector3(Mathf.Cos(yawRadians), 0f, -Mathf.Sin(yawRadians));
 
-            _camera.transform.position = Vector3.Lerp(
-                _camera.transform.position,
-                desired,
-                1f - Mathf.Exp(-12f * Time.deltaTime));
-            _camera.transform.rotation = Quaternion.LookRotation(focus - _camera.transform.position);
+            Vector3 pivot = new(player.Position.X, player.Position.Y + 1.55f, player.Position.Z);
+            Vector3 desired = pivot - aim * cameraDistance + Vector3.up * 1.6f + flatRight * 0.9f;
+            if (desired.y < 0.5f) desired.y = 0.5f;
+
+            if (!_cameraSnapped)
+            {
+                _cameraSnapped = true;
+                _camera.transform.position = desired;
+            }
+            else
+            {
+                _camera.transform.position = Vector3.Lerp(
+                    _camera.transform.position,
+                    desired,
+                    1f - Mathf.Exp(-16f * Time.deltaTime));
+            }
+
+            // Converge the camera on the player's aim ray so the centre
+            // crosshair sits on the line shots actually travel.
+            Vector3 lookTarget = pivot + aim * 30f;
+            _camera.transform.rotation = Quaternion.LookRotation(lookTarget - _camera.transform.position, Vector3.up);
         }
 
         private void BuildWorld()
@@ -406,11 +484,17 @@ namespace ChaosDoom.Runtime
             Renderer renderer = target.GetComponent<Renderer>();
             if (renderer is null) return;
 
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit")
-                            ?? Shader.Find("Unlit/Color")
-                            ?? Shader.Find("Sprites/Default");
+            // Legacy Shaders/Diffuse is in the project's always-included shaders
+            // so it survives player stripping on WebGL and desktop. Unlit/Color
+            // and Sprites/Default are fallbacks.
+            Shader? shader = Shader.Find("Universal Render Pipeline/Lit")
+                             ?? Shader.Find("Legacy Shaders/Diffuse")
+                             ?? Shader.Find("Unlit/Color")
+                             ?? Shader.Find("Sprites/Default");
+            if (shader is null) return;
 
             var material = new Material(shader) { color = color };
+            if (material.HasProperty("_Color")) material.SetColor("_Color", color);
             renderer.material = material;
         }
 
@@ -419,87 +503,165 @@ namespace ChaosDoom.Runtime
             if (_networkSessionActive) return;
             EnsureStyles();
 
+            float ui = TouchControls.UiScale;
+            Matrix4x4 previousMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
+            float viewW = Screen.width / ui;
+            float viewH = Screen.height / ui;
+
             if (!_ready || _simulation is null)
             {
                 GUI.Box(new Rect(12f, 12f, 460f, 60f), GUIContent.none);
                 GUI.Label(new Rect(24f, 24f, 440f, 36f),
                     _loadError is null ? "Loading Chaos Doom content..." : $"Content error: {_loadError}",
                     _small);
+                GUI.matrix = previousMatrix;
                 return;
             }
 
-            float width = 360f;
-            GUI.Box(new Rect(12f, 12f, width, 146f), GUIContent.none);
-
-            GUI.Label(new Rect(24f, 18f, width - 24f, 28f),
-                $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B",
-                _label);
-
-            GUI.Label(new Rect(24f, 48f, width - 24f, 20f),
-                $"Time {FormatClock(_simulation.Match.RemainingSeconds)}   Tick {_simulation.TickCount:N0}   Seed {seed}",
-                _small);
-
-            CombatantState player = _simulation.Find(_playerId);
-            if (player is not null)
-            {
-                GUI.Label(new Rect(24f, 70f, width - 24f, 20f),
-                    $"{player.Name}  HP {player.Health.CurrentHealth:0}/{player.Health.MaxHealth:0}  " +
-                    $"SH {player.TotalShield:0}  Fuel {player.Jetpack.Fuel:0}  Ult {player.NormalizedUltimate * 100f:0}%",
-                    _small);
-
-                GUI.Label(new Rect(24f, 92f, width - 24f, 20f),
-                    $"A1 {Cooldown(player, AbilitySlot.Ability1)}  " +
-                    $"A2 {Cooldown(player, AbilitySlot.Ability2)}  " +
-                    $"ULT {Cooldown(player, AbilitySlot.Ultimate)}",
-                    _small);
-            }
-
-            GUI.Label(new Rect(24f, 112f, width - 24f, 20f),
-                "WASD move  Space jump  Shift jet  Mouse aim/fire  Q/E/F abilities  R reload",
-                _small);
-
-            GUI.Label(new Rect(24f, 132f, width - 24f, 20f), PlayFabSession.Status, _small);
+            DrawHud(viewW, viewH);
+            DrawScoreboard(viewW);
+            DrawCrosshair(viewW, viewH);
 
             if (_simulation.IsOver)
             {
-                string result = _simulation.Match.WinningTeam switch
-                {
-                    TdmMatch.TeamA => "TEAM A WINS",
-                    TdmMatch.TeamB => "TEAM B WINS",
-                    _ => "DRAW"
-                };
-
-                GUI.Box(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.5f - 55f, 360f, 110f),
-                    GUIContent.none);
-                GUI.Label(new Rect(Screen.width * 0.5f - 170f, Screen.height * 0.5f - 42f, 340f, 32f),
-                    result, _label);
-                GUI.Label(new Rect(Screen.width * 0.5f - 170f, Screen.height * 0.5f, 340f, 24f),
-                    "Press Enter for a rematch", _small);
+                DrawResult(viewW, viewH);
             }
 
-            DrawScoreboard();
+            if (_touch.UiVisible)
+            {
+                _touch.Draw();
+            }
+
+            GUI.matrix = previousMatrix;
         }
 
-        private void DrawScoreboard()
+        private void DrawHud(float viewW, float viewH)
         {
-            const float width = 330f;
-            float x = Screen.width - width - 12f;
+            bool touch = _touch.UiVisible;
+            float width = Mathf.Min(420f, viewW - 24f);
+            float x = 12f;
             float y = 12f;
-            float lineHeight = 19f;
+            float textX = x + 14f;
+            float textW = width - 24f;
 
-            GUI.Box(new Rect(x, y, width, 32f + lineHeight * (_simulation.Combatants.Count + 1)), GUIContent.none);
-            GUI.Label(new Rect(x + 10f, y + 6f, width - 20f, 22f), "SCOREBOARD  K / D / DMG", _small);
+            GUI.Box(new Rect(x, y, width, 152f), GUIContent.none);
 
-            y += 30f;
-            for (int i = 0; i < _simulation.Combatants.Count; i++)
+            GUI.Label(new Rect(textX, y + 6f, textW, 32f),
+                $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B",
+                _label);
+
+            GUI.Label(new Rect(textX, y + 40f, textW, 22f),
+                $"Time {FormatClock(_simulation.Match.RemainingSeconds)}   Tick {_simulation.TickCount:N0}   Seed {seed}",
+                _small);
+
+            CombatantState? player = _simulation.Find(_playerId);
+            if (player is not null)
+            {
+                GUI.Label(new Rect(textX, y + 64f, textW, 22f),
+                    $"{player.Name}   HP {player.Health.CurrentHealth:0}/{player.Health.MaxHealth:0}   SH {player.TotalShield:0}",
+                    _small);
+
+                GUI.Label(new Rect(textX, y + 88f, textW, 22f),
+                    $"Fuel {player.Jetpack.Fuel:0}   A1 {Cooldown(player, AbilitySlot.Ability1)}   " +
+                    $"A2 {Cooldown(player, AbilitySlot.Ability2)}   ULT {Cooldown(player, AbilitySlot.Ultimate)}",
+                    _small);
+            }
+
+            GUI.Label(new Rect(textX, y + 112f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
+
+            if (player is not null && !player.IsAlive && !_simulation.IsOver)
+            {
+                string respawn = player.RespawnRemaining > 0f
+                    ? $"RESPAWNING IN {player.RespawnRemaining:0.0}s"
+                    : "RESPAWNING";
+                Color previous = GUI.color;
+                GUI.color = new Color(1f, 0.85f, 0.7f, 1f);
+                GUI.Label(new Rect(viewW * 0.5f - 220f, viewH * 0.40f, 440f, 36f), respawn, _centerLabel);
+                GUI.color = previous;
+            }
+
+            if (!touch)
+            {
+                GUI.Label(new Rect(viewW * 0.5f - 420f, viewH - 30f, 840f, 24f),
+                    "WASD move  ·  Space jump  ·  Shift jet  ·  Mouse aim & fire  ·  Q / E / F abilities  ·  R reload",
+                    _centerSmall);
+            }
+        }
+
+        private void DrawCrosshair(float viewW, float viewH)
+        {
+            CombatantState? player = _simulation.Find(_playerId);
+            if (player is null || !player.IsAlive) return;
+
+            float cx = viewW * 0.5f;
+            float cy = viewH * 0.5f;
+            Color previous = GUI.color;
+            GUI.color = new Color(1f, 0.95f, 0.86f, 0.88f);
+            GUI.DrawTexture(new Rect(cx - 10f, cy - 1.5f, 7f, 3f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(cx + 3f, cy - 1.5f, 7f, 3f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(cx - 1.5f, cy - 10f, 3f, 7f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(cx - 1.5f, cy + 3f, 3f, 7f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(cx - 1.5f, cy - 1.5f, 3f, 3f), Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        private void DrawResult(float viewW, float viewH)
+        {
+            string result = _simulation.Match.WinningTeam switch
+            {
+                TdmMatch.TeamA => "TEAM A WINS",
+                TdmMatch.TeamB => "TEAM B WINS",
+                _ => "DRAW"
+            };
+
+            float cx = viewW * 0.5f;
+            float cy = viewH * 0.5f;
+            GUI.Box(new Rect(cx - 190f, cy - 72f, 380f, 124f), GUIContent.none);
+            GUI.Label(new Rect(cx - 180f, cy - 62f, 360f, 36f), result, _centerLabel);
+            GUI.Label(new Rect(cx - 180f, cy - 20f, 360f, 26f),
+                _touch.UiVisible ? "Tap REMATCH to play again" : "Press Enter for a rematch",
+                _centerSmall);
+        }
+
+        private void DrawScoreboard(float viewW)
+        {
+            if (viewW < 820f) return;
+
+            const float width = 340f;
+            float x = viewW - width - 12f;
+            float y = 12f;
+            const float lineHeight = 22f;
+            int count = _simulation.Combatants.Count;
+
+            GUI.Box(new Rect(x, y, width, 34f + lineHeight * count), GUIContent.none);
+            GUI.Label(new Rect(x + 10f, y + 7f, width - 20f, 24f), "TEAM   HERO          K / D / DMG", _small);
+
+            float rowY = y + 32f;
+            for (int i = 0; i < count; i++)
             {
                 CombatantState c = _simulation.Combatants[i];
                 string team = c.Team == TdmMatch.TeamA ? "A" : "B";
-                GUI.Label(new Rect(x + 10f, y, width - 20f, lineHeight),
-                    $"{team}  {c.Name,-8}  {c.Kills,2} / {c.Deaths,2} / {c.DamageDealt,5:0}",
+                GUI.Label(new Rect(x + 10f, rowY, width - 20f, lineHeight),
+                    $"{team}   {c.Name,-8}  {c.Kills,2} / {c.Deaths,2} / {c.DamageDealt,5:0}",
                     _small);
-                y += lineHeight;
+                rowY += lineHeight;
             }
+        }
+
+        private static string Fit(string text, GUIStyle style, float maxWidth)
+        {
+            if (string.IsNullOrEmpty(text) || style.CalcSize(new GUIContent(text)).x <= maxWidth) return text;
+
+            const string ellipsis = "...";
+            int length = text.Length;
+            while (length > 0)
+            {
+                string candidate = text.Substring(0, length).TrimEnd() + ellipsis;
+                if (style.CalcSize(new GUIContent(candidate)).x <= maxWidth) return candidate;
+                length--;
+            }
+            return ellipsis;
         }
 
         private static string Cooldown(CombatantState combatant, AbilitySlot slot)
@@ -516,15 +678,26 @@ namespace ChaosDoom.Runtime
 
             _label = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 20,
+                fontSize = 26,
                 fontStyle = FontStyle.Bold,
                 normal = { textColor = new Color(1f, 0.88f, 0.72f) }
             };
 
             _small = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 13,
-                normal = { textColor = new Color(0.86f, 0.9f, 0.96f) }
+                fontSize = 17,
+                normal = { textColor = new Color(0.88f, 0.91f, 0.96f) }
+            };
+
+            _centerLabel = new GUIStyle(_label)
+            {
+                alignment = TextAnchor.MiddleCenter
+            };
+
+            _centerSmall = new GUIStyle(_small)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false
             };
         }
 
@@ -535,5 +708,3 @@ namespace ChaosDoom.Runtime
         }
     }
 }
-
-

@@ -63,3 +63,5 @@ unity-*.xml
 game/ArtSource/work/
 *.blend1
 __pycache__/
+
+game/Data/

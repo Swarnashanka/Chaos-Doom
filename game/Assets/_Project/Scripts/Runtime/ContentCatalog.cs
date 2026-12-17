@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using ChaosDoom.Core.Content;
 using Newtonsoft.Json;
@@ -16,10 +17,10 @@ namespace ChaosDoom.Runtime
     ///
     /// Platforms that package StreamingAssets inside an archive (Android, WebGL)
     /// cannot use <see cref="File"/> on that path. Call <see cref="Prepare"/> as a
-    /// coroutine once at boot; it copies the catalogs into
-    /// <see cref="Application.persistentDataPath"/> with <see cref="UnityWebRequest"/>,
-    /// after which the synchronous <see cref="Load{T}"/> API works everywhere.
-    /// Desktop and iOS read StreamingAssets directly and skip the copy.
+    /// coroutine once at boot; it fetches the catalogs with
+    /// <see cref="UnityWebRequest"/> and keeps their text in memory, after which
+    /// the synchronous <see cref="Load{T}"/> API works everywhere.
+    /// Desktop and the editor read StreamingAssets directly and skip the fetch.
     /// </summary>
     public static class ContentCatalog
     {
@@ -41,14 +42,16 @@ namespace ChaosDoom.Runtime
             NullValueHandling = NullValueHandling.Ignore
         };
 
-        private static string? _cacheRoot;
+        private static readonly Dictionary<string, string> MemoryFiles = new(StringComparer.OrdinalIgnoreCase);
         private static bool _prepared;
 
         /// <summary>
         /// True when StreamingAssets is a URL/archive path rather than a real
-        /// directory (Android, WebGL). Desktop and iOS return false.
+        /// directory (Android, WebGL). Desktop and the editor return false.
         /// </summary>
         public static bool NeedsDownload =>
+            Application.platform == RuntimePlatform.WebGLPlayer ||
+            Application.platform == RuntimePlatform.Android ||
             Application.streamingAssetsPath.IndexOf("://", StringComparison.Ordinal) >= 0;
 
         public static HeroCatalogData LoadHeroes() => Load<HeroCatalogData>("heroes.json");
@@ -58,35 +61,45 @@ namespace ChaosDoom.Runtime
 
         public static T Load<T>(string fileName) where T : class
         {
-            string path = ResolvePath(fileName);
-            if (!File.Exists(path))
+            if (!MemoryFiles.TryGetValue(fileName, out string? text))
             {
-                string hint = NeedsDownload && !_prepared
-                    ? " Call ContentCatalog.Prepare() (coroutine) before loading on this platform."
-                    : string.Empty;
-                throw new FileNotFoundException(
-                    $"Content catalog '{fileName}' was not found. Expected at {path}.{hint}", path);
+                string path = ResolvePath(fileName);
+                if (!File.Exists(path))
+                {
+                    string hint = NeedsDownload && !_prepared
+                        ? " Call ContentCatalog.Prepare() (coroutine) before loading on this platform."
+                        : string.Empty;
+                    throw new FileNotFoundException(
+                        $"Content catalog '{fileName}' was not found. Expected at {path}.{hint}", path);
+                }
+
+                text = File.ReadAllText(path);
             }
 
-            T? value = JsonConvert.DeserializeObject<T>(File.ReadAllText(path), Settings);
+            T? value = JsonConvert.DeserializeObject<T>(text, Settings);
             return value ?? throw new InvalidOperationException($"Could not parse content catalog '{fileName}'.");
         }
 
         /// <summary>
-        /// Prepares catalog access on platforms where StreamingAssets is archived.
-        /// Safe to call on every platform; it is a no-op when files are readable.
+        /// Loads the catalogs into memory on platforms where StreamingAssets is
+        /// archived or served over HTTP. Safe to call on every platform; it is a
+        /// no-op when files are readable directly.
         /// </summary>
         /// <param name="onError">Receives a message if a catalog cannot be fetched.</param>
         public static IEnumerator Prepare(Action<string>? onError = null)
         {
-            if (_prepared || !NeedsDownload) yield break;
+            if (_prepared) yield break;
 
-            string cacheRoot = Path.Combine(Application.persistentDataPath, "ChaosDoomContent");
-            Directory.CreateDirectory(cacheRoot);
+            if (!NeedsDownload)
+            {
+                _prepared = true;
+                yield break;
+            }
 
+            string baseUrl = Application.streamingAssetsPath.TrimEnd('/');
             foreach (string file in CatalogFiles)
             {
-                string url = $"{Application.streamingAssetsPath}/Data/{file}";
+                string url = $"{baseUrl}/Data/{file}";
                 using UnityWebRequest request = UnityWebRequest.Get(url);
                 yield return request.SendWebRequest();
 
@@ -97,10 +110,9 @@ namespace ChaosDoom.Runtime
                     yield break;
                 }
 
-                File.WriteAllBytes(Path.Combine(cacheRoot, file), request.downloadHandler.data);
+                MemoryFiles[file] = request.downloadHandler.text;
             }
 
-            _cacheRoot = cacheRoot;
             _prepared = true;
         }
 
@@ -110,7 +122,6 @@ namespace ChaosDoom.Runtime
             string editorPath = Path.Combine(Application.dataPath, "_Project", "Data", fileName);
             if (File.Exists(editorPath)) return editorPath;
 #endif
-            if (_cacheRoot is not null) return Path.Combine(_cacheRoot, fileName);
             return Path.Combine(Application.streamingAssetsPath, "Data", fileName);
         }
     }
