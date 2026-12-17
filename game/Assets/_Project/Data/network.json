@@ -1,0 +1,10 @@
+{
+  "appIdFusion": "1751e3b6-4460-4f5c-a7d4-70767aedf07a",
+  "playFabTitleId": "1D1E91",
+  "appVersion": "0.1.0",
+  "fixedRegion": "",
+  "tickRate": 30,
+  "mode": "offline",
+  "sessionName": "chaos-doom-dev",
+  "maxPlayers": 8
+}

@@ -1,0 +1,30 @@
+{
+  "name": "ChaosDoom.PlayMode.Tests",
+  "rootNamespace": "ChaosDoom.Tests",
+  "references": [
+    "ChaosDoom.Core",
+    "ChaosDoom.Runtime",
+    "ChaosDoom.Networking",
+    "Fusion.Unity",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "Fusion.Runtime.dll",
+    "Fusion.Common.dll",
+    "Fusion.Realtime.dll",
+    "Fusion.Sockets.dll",
+    "Fusion.Log.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

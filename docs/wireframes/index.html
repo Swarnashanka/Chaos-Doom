@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Chaos Doom — UI Wireframes</title>
+<style>
+  :root {
+    --bg: #080b16;
+    --panel: #10162a;
+    --panel-2: #17203a;
+    --ink: #f2e9d8;
+    --muted: #8e9ab8;
+    --cyan: #25d9e8;
+    --magenta: #ff3d9a;
+    --amber: #ffb020;
+    --danger: #ff4d3d;
+    --mint: #4dffb8;
+    --violet: #a66cff;
+    --line: rgba(255,255,255,.10);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 500px at 15% 0%, rgba(37,217,232,.12), transparent 60%),
+      radial-gradient(900px 500px at 90% 10%, rgba(255,61,154,.10), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    padding: 36px 20px 80px;
+  }
+  header { max-width: 1280px; margin: 0 auto 34px; }
+  .eyebrow { color: var(--cyan); font-size: 12px; letter-spacing: .22em; font-weight: 800; text-transform: uppercase; }
+  h1 { margin: 8px 0 10px; font-size: clamp(32px, 5vw, 56px); line-height: .95; letter-spacing: -.03em; }
+  h1 span { color: var(--magenta); }
+  .lede { color: var(--muted); max-width: 760px; line-height: 1.6; font-size: 15px; }
+  .meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  .pill { border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--muted); padding: 7px 11px; border-radius: 999px; font-size: 12px; }
+  .grid { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; align-items: start; }
+  .card { background: linear-gradient(180deg, rgba(255,255,255,.035), transparent); border: 1px solid var(--line); border-radius: 24px; padding: 18px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; letter-spacing: .02em; }
+  .card p { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0 0 14px; }
+  .phone {
+    width: 100%; max-width: 360px; margin: 0 auto; aspect-ratio: 360 / 720;
+    background: #0a0f1e; border: 8px solid #1a2140; border-radius: 38px;
+    box-shadow: 0 30px 70px rgba(0,0,0,.55), inset 0 0 0 2px rgba(255,255,255,.04);
+    overflow: hidden; position: relative;
+  }
+  .notch { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 100px; height: 20px; background: #05070e; border-radius: 0 0 14px 14px; z-index: 5; }
+  .screen { position: absolute; inset: 0; padding: 30px 14px 14px; display: flex; flex-direction: column; gap: 9px; }
+  .status { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 9px; letter-spacing: .08em; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, var(--cyan), var(--violet)); border: 2px solid rgba(255,255,255,.35); flex: 0 0 auto; }
+  .currency { display: flex; gap: 6px; font-size: 9px; color: var(--ink); }
+  .chip { background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
+  .chip b { color: var(--amber); }
+  .hero-pane { flex: 1; border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(120% 90% at 60% 30%, rgba(37,217,232,.18), transparent 60%), #0e1830; display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; position: relative; overflow: hidden; }
+  .hero-pane::before { content: ""; position: absolute; inset: 18% 22% 14%; border-radius: 46% 46% 18% 18%; background: linear-gradient(180deg, #2b3b62, #121a2e); box-shadow: 0 0 0 2px rgba(37,217,232,.35), 0 0 40px rgba(37,217,232,.18); }
+  .hero-pane::after { content: "ROOK"; position: absolute; right: 12px; bottom: 10px; font-size: 34px; font-weight: 900; letter-spacing: -.04em; color: rgba(255,255,255,.08); }
+  .hero-pane .tag { position: relative; z-index: 1; font-size: 10px; color: var(--cyan); letter-spacing: .14em; font-weight: 700; }
+  .hero-pane .name { position: relative; z-index: 1; font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
+  .section-title { font-size: 9px; color: var(--muted); letter-spacing: .16em; text-transform: uppercase; margin-top: 2px; }
+  .quests { border: 1px solid var(--line); border-radius: 14px; padding: 9px; background: rgba(255,255,255,.03); }
+  .quest { display: flex; justify-content: space-between; gap: 6px; font-size: 9px; color: var(--muted); padding: 3px 0; }
+  .quest b { color: var(--ink); font-weight: 600; }
+  .quest .rw { color: var(--amber); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .mode { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: rgba(255,255,255,.035); }
+  .mode.active { border-color: var(--cyan); background: rgba(37,217,232,.10); }
+  .mode .m { font-size: 9px; font-weight: 800; letter-spacing: .03em; }
+  .mode .s { font-size: 8px; color: var(--muted); margin-top: 2px; }
+  .mode .go { margin-top: 5px; font-size: 8px; color: var(--cyan); font-weight: 800; }
+  .bottom-nav { display: flex; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: auto; }
+  .bottom-nav div { flex: 1; text-align: center; font-size: 7px; color: var(--muted); letter-spacing: .05em; }
+  .bottom-nav div.active { color: var(--cyan); }
+  .bottom-nav .ico { display: block; width: 14px; height: 14px; margin: 0 auto 3px; border: 1px solid currentColor; border-radius: 4px; }
+  .top-strip { display: flex; justify-content: space-between; align-items: center; font-size: 9px; color: var(--muted); }
+  .score { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 900; }
+  .score .a { color: var(--cyan); } .score .b { color: var(--amber); }
+  .score .vs { color: var(--muted); font-weight: 500; font-size: 8px; }
+  .map { flex: 1; border: 1px solid var(--line); border-radius: 14px; position: relative; overflow: hidden; background: radial-gradient(60% 60% at 50% 45%, rgba(37,217,232,.13), transparent 70%), #0d1528; }
+  .map .mini { position: absolute; top: 8px; left: 8px; width: 54px; height: 54px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.25); }
+  .map .mini::before, .map .mini::after { content: ""; position: absolute; background: var(--cyan); border-radius: 50%; width: 5px; height: 5px; }
+  .map .mini::before { top: 16px; left: 18px; } .map .mini::after { bottom: 14px; right: 15px; }
+  .map .ping { position: absolute; top: 9px; right: 9px; font-size: 8px; color: var(--ink); background: rgba(255,61,154,.22); border: 1px solid rgba(255,61,154,.45); border-radius: 999px; padding: 3px 6px; }
+  .map .objective { position: absolute; left: 50%; top: 43%; transform: translate(-50%,-50%); width: 46px; height: 46px; border: 2px solid var(--amber); border-radius: 50%; box-shadow: 0 0 24px rgba(255,176,32,.3); }
+  .map .objective::before { content: "A"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--amber); font-weight: 900; font-size: 14px; }
+  .hud-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .vitals { width: 88px; }
+  .bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,.10); overflow: hidden; margin: 3px 0 5px; }
+  .bar > i { display: block; height: 100%; border-radius: inherit; }
+  .bar.hp > i { width: 74%; background: linear-gradient(90deg, var(--mint), #9dffcf); }
+  .bar.fuel > i { width: 52%; background: linear-gradient(90deg, var(--cyan), #9ff4ff); }
+  .bar.ammo > i { width: 80%; background: linear-gradient(90deg, var(--amber), #ffd27a); }
+  .vitals .lbl { font-size: 7px; color: var(--muted); letter-spacing: .08em; }
+  .buttons { position: relative; width: 120px; height: 96px; }
+  .btn { position: absolute; border-radius: 50%; display: grid; place-items: center; font-size: 8px; font-weight: 800; border: 1px solid rgba(255,255,255,.24); background: rgba(20,28,50,.75); color: var(--ink); }
+  .btn.fire { width: 48px; height: 48px; right: 0; bottom: 0; background: rgba(255,61,154,.24); border-color: rgba(255,61,154,.6); }
+  .btn.jump { width: 38px; height: 38px; right: 48px; bottom: 6px; color: var(--cyan); }
+  .btn.dodge { width: 30px; height: 30px; right: 14px; bottom: 52px; }
+  .btn.a1 { width: 28px; height: 28px; right: 54px; bottom: 50px; color: var(--amber); }
+  .btn.a2 { width: 28px; height: 28px; right: 84px; bottom: 34px; color: var(--violet); }
+  .btn.ult { width: 34px; height: 34px; right: 88px; bottom: 0; border-color: var(--amber); color: var(--amber); }
+  .joystick { position: absolute; left: 14px; bottom: 18px; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.18); border-radius: 50%; background: rgba(255,255,255,.04); }
+  .joystick::after { content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%; background: rgba(37,217,232,.35); border: 1px solid var(--cyan); left: 17px; top: 17px; }
+  .kills { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; font-size: 8px; color: var(--muted); line-height: 1.5; }
+  .kills b { color: var(--ink); font-size: 11px; }
+  .hero-select { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .timer { text-align: right; font-size: 10px; color: var(--amber); font-weight: 800; }
+  .teams { display: flex; justify-content: space-between; gap: 6px; font-size: 8px; color: var(--muted); }
+  .team-row { display: flex; gap: 3px; }
+  .portrait { width: 24px; height: 28px; border-radius: 6px; background: linear-gradient(180deg, #2b3b62, #121a2e); border: 1px solid var(--line); }
+  .portrait.picked { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan) inset; }
+  .hero-big { flex: 1; border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(70% 60% at 50% 30%, rgba(166,108,255,.18), transparent 65%), #0e1830; position: relative; min-height: 150px; }
+  .hero-big::before { content: ""; position: absolute; inset: 18% 30% 30%; border-radius: 48% 48% 20% 20%; background: linear-gradient(180deg, #3a2d58, #151b30); box-shadow: 0 0 0 2px rgba(166,108,255,.45), 0 0 34px rgba(166,108,255,.2); }
+  .hero-big .label { position: absolute; left: 12px; bottom: 10px; z-index: 1; }
+  .hero-big .label .n { font-size: 20px; font-weight: 900; letter-spacing: -.02em; }
+  .hero-big .label .r { font-size: 8px; color: var(--violet); letter-spacing: .16em; text-transform: uppercase; }
+  .stats { display: flex; gap: 6px; font-size: 8px; color: var(--muted); margin-top: 4px; }
+  .stats b { color: var(--ink); }
+  .ability-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font-size: 7px; color: var(--muted); }
+  .ability-list div { border: 1px solid var(--line); border-radius: 7px; padding: 4px 5px; background: rgba(255,255,255,.03); }
+  .ability-list b { color: var(--ink); display: block; font-size: 8px; }
+  .hero-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+  .hero-grid span { aspect-ratio: 1; border-radius: 4px; background: #1a2440; border: 1px solid var(--line); }
+  .hero-grid span.on { border-color: var(--cyan); background: rgba(37,217,232,.18); }
+  .cta { display: flex; gap: 6px; margin-top: auto; }
+  .cta .primary { flex: 1; background: linear-gradient(90deg, var(--cyan), #8ff7ff); color: #061018; text-align: center; border-radius: 9px; padding: 9px; font-size: 10px; font-weight: 900; letter-spacing: .08em; }
+  .cta .ghost { width: 52px; border: 1px solid var(--line); border-radius: 9px; display: grid; place-items: center; font-size: 8px; color: var(--muted); }
+  .result { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; }
+  .result .big { font-size: 34px; font-weight: 900; letter-spacing: -.04em; color: var(--mint); text-shadow: 0 0 30px rgba(77,255,184,.25); }
+  .result .sub { font-size: 9px; color: var(--muted); letter-spacing: .14em; }
+  .mvp { width: 100%; border: 1px solid rgba(255,176,32,.35); background: rgba(255,176,32,.08); border-radius: 12px; padding: 8px; margin-top: 6px; }
+  .mvp .t { font-size: 8px; color: var(--amber); letter-spacing: .12em; }
+  .mvp .n { font-size: 12px; font-weight: 800; }
+  .mvp .s { font-size: 8px; color: var(--muted); }
+  .progress-card { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: rgba(255,255,255,.03); }
+  .progress-row { display: flex; justify-content: space-between; font-size: 8px; color: var(--muted); margin-bottom: 4px; }
+  .progress-row b { color: var(--ink); }
+  .pbar { height: 5px; border-radius: 999px; background: rgba(255,255,255,.10); overflow: hidden; margin-bottom: 6px; }
+  .pbar > i { display: block; height: 100%; width: 64%; background: linear-gradient(90deg, var(--cyan), var(--violet)); }
+  .pass-row { display: flex; gap: 4px; margin: 6px 0; }
+  .pass-tier { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 5px; text-align: center; background: rgba(255,255,255,.03); }
+  .pass-tier .t { font-size: 6px; color: var(--muted); }
+  .pass-tier .r { width: 22px; height: 22px; margin: 4px auto; border-radius: 5px; background: linear-gradient(135deg, var(--violet), var(--magenta)); }
+  .pass-tier.done .r { background: linear-gradient(135deg, var(--cyan), var(--mint)); }
+  .pass-tier.claim { border-color: var(--amber); }
+  .pass-tier.claim .r { background: transparent; border: 1px dashed var(--amber); }
+  .skin-card { display: flex; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: rgba(255,255,255,.03); align-items: center; }
+  .skin-art { width: 48px; height: 56px; border-radius: 8px; background: linear-gradient(180deg, #2a2450, #12162a); border: 1px solid var(--violet); flex: 0 0 auto; }
+  .skin-info .n { font-size: 10px; font-weight: 800; }
+  .skin-info .d { font-size: 7px; color: var(--muted); line-height: 1.4; }
+  .skin-info .r { font-size: 7px; color: var(--violet); margin-top: 2px; }
+  .toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(8,11,22,.92); border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; font-size: 8px; color: var(--muted); white-space: nowrap; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { flex: 1; text-align: center; font-size: 8px; color: var(--muted); border-bottom: 1px solid var(--line); padding: 5px 2px; }
+  .tabs span.on { color: var(--cyan); border-color: var(--cyan); }
+  .friends { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .friend { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 9px; padding: 5px 6px; background: rgba(255,255,255,.03); }
+  .friend .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
+  .friend .dot.off { background: var(--muted); }
+  .friend .nm { font-size: 8px; font-weight: 700; }
+  .friend .st { font-size: 7px; color: var(--muted); }
+  .friend .act { margin-left: auto; font-size: 7px; color: var(--cyan); }
+  footer { max-width: 1280px; margin: 44px auto 0; color: var(--muted); font-size: 12px; line-height: 1.6; border-top: 1px solid var(--line); padding-top: 18px; }
+  @media (max-width: 520px) { body { padding: 20px 10px 50px; } .card { padding: 12px; } .phone { border-width: 5px; border-radius: 28px; } .screen { padding: 26px 10px 10px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">Chaos Doom · Design Bible · Appendix</div>
+  <h1>UI <span>WIREFRAMES</span></h1>
+  <p class="lede">Low-fidelity, mobile-first layouts for the core flows. These are layout and hierarchy references — not final art. Every screen assumes a 360×720 logical viewport, safe-area insets, and 44 dp minimum touch targets.</p>
+  <div class="meta">
+    <span class="pill">Landscape gameplay</span>
+    <span class="pill">Portrait meta screens</span>
+    <span class="pill">Thumb-zone controls</span>
+    <span class="pill">Colorblind-safe status shapes</span>
+    <span class="pill">No store prompts in combat</span>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- HOME -->
+  <section class="card">
+    <h2>01 · Home Hub</h2>
+    <p>Primary action is always Play. Store promotion never interrupts launch. Party, quests, and pass progress are visible without a tap.</p>
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="status"><span>9:41</span><span>▮▮▮ 5G</span></div>
+        <div class="topbar">
+          <div style="display:flex;align-items:center;gap:6px"><div class="avatar"></div><div><div style="font-size:9px;font-weight:800">LV 27</div><div class="bar" style="width:54px"><i style="width:62%;background:var(--cyan)"></i></div></div></div>
+          <div class="currency"><span class="chip"><b>✦</b> 12.4k</span><span class="chip"><b>◈</b> 340</span><span class="chip">✉ 2</span></div>
+        </div>
+        <div class="hero-pane">
+          <div class="tag">TANK · THE LAST WALL</div>
+          <div class="name">ROOK</div>
+        </div>
+        <div class="quests">
+          <div class="quest"><b>Get 8 kills</b><span class="rw">120 ✦</span></div>
+          <div class="quest"><b>Win 1 match</b><span class="rw">150 ✦</span></div>
+          <div class="quest"><b>3 assists</b><span class="rw">100 ✦</span></div>
+        </div>
+        <div class="modes">
+          <div class="mode active"><div class="m">QUICK PLAY</div><div class="s">TDM · Chaos</div><div class="go">PLAY →</div></div>
+          <div class="mode"><div class="m">RANKED</div><div class="s">Gold II · 1,842</div><div class="go">PLAY →</div></div>
+          <div class="mode"><div class="m">CHAOS MODE</div><div class="s">4v4 · 7 min</div><div class="go">PLAY →</div></div>
+          <div class="mode"><div class="m">CUSTOM</div><div class="s">Private lobby</div><div class="go">CREATE →</div></div>
+        </div>
+        <div class="bottom-nav">
+          <div class="active"><span class="ico"></span>PLAY</div>
+          <div><span class="ico"></span>HEROES</div>
+          <div><span class="ico"></span>PASS</div>
+          <div><span class="ico"></span>STORE</div>
+          <div><span class="ico"></span>SOCIAL</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <section class="card">
+    <h2>02 · In-Match HUD</h2>
+    <p>Landscape. Left thumb moves; right thumb aims and fires. Critical actions live in a 56 dp arc. Health, fuel, and ammo are bottom-left; the ult is never hidden.</p>
+    <div class="phone" style="aspect-ratio:720/360;max-width:420px">
+      <div class="notch" style="width:70px;height:14px"></div>
+      <div class="screen" style="padding:22px 14px 10px;gap:4px">
+        <div class="top-strip">
+          <span class="chip">◈ PING</span>
+          <div class="score"><span class="a">18</span><span class="vs">TDM · 03:42</span><span class="b">21</span></div>
+          <span class="chip">☰</span>
+        </div>
+        <div class="map">
+          <div class="mini"></div>
+          <div class="ping">ENEMY HERE</div>
+          <div class="objective"></div>
+          <div class="kills"><b>MAGMARA</b><br>ult ready</div>
+        </div>
+        <div class="hud-bottom">
+          <div class="vitals">
+            <div class="lbl">HP 207/280</div><div class="bar hp"><i></i></div>
+            <div class="lbl">FUEL 52</div><div class="bar fuel"><i></i></div>
+            <div class="lbl">AMMO 24/30</div><div class="bar ammo"><i></i></div>
+          </div>
+          <div class="buttons">
+            <div class="btn a2">A2</div>
+            <div class="btn a1">A1</div>
+            <div class="btn dodge">D</div>
+            <div class="btn ult">ULT</div>
+            <div class="btn jump">JET</div>
+            <div class="btn fire">FIRE</div>
+          </div>
+        </div>
+        <div class="joystick"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HERO SELECT -->
+  <section class="card">
+    <h2>03 · Hero Select</h2>
+    <p>Team picks, hero fantasy, stats, and abilities in one glance. Lock-in is deliberate; duplicate warnings appear before the timer expires.</p>
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="top-strip"><span>RIFTYARD · TDM</span><span class="timer">0:18</span></div>
+        <div class="teams">
+          <div>YOUR TEAM<div class="team-row"><div class="portrait picked"></div><div class="portrait"></div><div class="portrait"></div><div class="portrait"></div></div></div>
+          <div style="text-align:right">ENEMY<div class="team-row" style="justify-content:flex-end"><div class="portrait"></div><div class="portrait"></div><div class="portrait"></div><div class="portrait"></div></div></div>
+        </div>
+        <div class="hero-select">
+          <div class="hero-big">
+            <div class="label"><div class="r">TANK · DIFFICULTY 1/5</div><div class="n">ROOK</div><div class="stats"><span>HP <b>280</b></span><span>SPD <b>5.6</b></span><span>MASTERY <b>7</b></span></div></div>
+          </div>
+          <div class="ability-list">
+            <div><b>PASSIVE</b>Unbroken</div>
+            <div><b>A1</b>Bulwark Bash</div>
+            <div><b>A2</b>Deploy Cover</div>
+            <div><b>ULT</b>Hold the Line</div>
+          </div>
+          <div class="section-title">ROSTER · 20 HEROES</div>
+          <div class="hero-grid"><span class="on"></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="cta"><div class="primary">LOCK IN</div><div class="ghost">CHAT</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section class="card">
+    <h2>04 · Results</h2>
+    <p>Victory is clear; personal contribution and progression are the focus. No store prompt on results; report/block is always one tap from the scoreboard.</p>
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="status"><span>MATCH COMPLETE</span><span>RIFTYARD</span></div>
+        <div class="result">
+          <div class="big">VICTORY</div>
+          <div class="sub">30 — 24 · TEAM DEATHMATCH</div>
+          <div class="mvp"><div class="t">MVP</div><div class="n">KESTREL</div><div class="s">24 / 6 / 9 · 8,420 DMG</div></div>
+        </div>
+        <div class="progress-card">
+          <div class="progress-row"><span>ACCOUNT XP</span><b>+320</b></div><div class="pbar"><i></i></div>
+          <div class="progress-row"><span>CHAOS PASS</span><b>+350</b></div><div class="pbar"><i style="width:48%;background:linear-gradient(90deg,var(--magenta),var(--violet))"></i></div>
+          <div class="progress-row"><span>QUEST COMPLETE</span><b style="color:var(--amber)">+150 ✦</b></div>
+        </div>
+        <div class="cta"><div class="primary">PLAY AGAIN</div><div class="ghost">HOME</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PASS -->
+  <section class="card">
+    <h2>05 · Chaos Pass</h2>
+    <p>Free and premium tracks visible side by side. Claimable tiers are obvious. Tier skips are secondary; the pass never hides gameplay power behind a purchase.</p>
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="top-strip"><span>← CHAOS PASS · S2</span><span class="chip">TIER 23/50</span></div>
+        <div class="tabs"><span class="on">FREE</span><span>PREMIUM · 800 ◈</span></div>
+        <div class="pass-row">
+          <div class="pass-tier done"><div class="t">21</div><div class="r"></div><div class="t">CLAIMED</div></div>
+          <div class="pass-tier done"><div class="t">22</div><div class="r"></div><div class="t">CLAIMED</div></div>
+          <div class="pass-tier claim"><div class="t">23</div><div class="r"></div><div class="t">CLAIM</div></div>
+          <div class="pass-tier"><div class="t">24</div><div class="r"></div><div class="t">2,500 XP</div></div>
+          <div class="pass-tier"><div class="t">25</div><div class="r"></div><div class="t">LOCKED</div></div>
+        </div>
+        <div class="skin-card">
+          <div class="skin-art"></div>
+          <div class="skin-info"><div class="n">NEON WRAITH</div><div class="d">Epic Wisp skin · tier 25<br>Premium track</div><div class="r">EPIC · COSMETIC ONLY</div></div>
+        </div>
+        <div class="progress-card" style="margin-top:auto">
+          <div class="progress-row"><span>CHAOS XP</span><b>1,840 / 2,500</b></div><div class="pbar"><i></i></div>
+          <div class="cta"><div class="primary">EARN XP</div><div class="ghost">BUY PASS</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SOCIAL -->
+  <section class="card">
+    <h2>06 · Social Hub</h2>
+    <p>Friends, guild, and party in one place. Voice is opt-in, status is explicit, and invites are never auto-accepted. Spectate is available only when the friend allows it.</p>
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="top-strip"><span>← SOCIAL</span><span class="chip">+ ADD FRIEND</span></div>
+        <div class="tabs"><span class="on">FRIENDS</span><span>GUILD</span><span>PARTY</span></div>
+        <div class="friends">
+          <div class="friend"><span class="dot"></span><div><div class="nm">NOVA</div><div class="st">In lobby · TDM</div></div><span class="act">INVITE</span></div>
+          <div class="friend"><span class="dot"></span><div><div class="nm">BRICK</div><div class="st">In match · 3 min</div></div><span class="act">SPECTATE</span></div>
+          <div class="friend"><span class="dot"></span><div><div class="nm">ECHO</div><div class="st">Online · Home</div></div><span class="act">INVITE</span></div>
+          <div class="friend"><span class="dot off"></span><div><div class="nm">JUNO</div><div class="st">Offline · 2h ago</div></div><span class="act">PROFILE</span></div>
+        </div>
+        <div class="quests" style="margin-top:auto">
+          <div class="section-title">GUILD · RIFT JACKS</div>
+          <div class="quest"><b>Weekly points</b><span>12,400 / 20,000</span></div>
+          <div class="bar" style="height:5px"><i style="width:62%;background:linear-gradient(90deg,var(--magenta),var(--amber))"></i></div>
+        </div>
+        <div class="toast">VOICE OFF · TAP TO JOIN PARTY CHAT</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <strong>Interaction notes:</strong> every combat control is at least 44 dp; the fire/jump cluster is right-thumb reachable; the left stick has a 0.12 dead zone; all status icons use shape + color; store prompts never appear during queue, hero select, or combat. Ranked spectator delay is 120 seconds; casual is 15 seconds. These layouts are design references for the Unity UGUI HUD and UI Toolkit meta screens.
+</footer>
+</body>
+</html>

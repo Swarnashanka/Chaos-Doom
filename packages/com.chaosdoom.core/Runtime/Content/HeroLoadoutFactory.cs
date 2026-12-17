@@ -1,0 +1,95 @@
+#nullable enable
+using System;
+using ChaosDoom.Core.Numerics;
+using ChaosDoom.Core.Simulation;
+
+namespace ChaosDoom.Core.Content
+{
+    /// <summary>
+    /// Turns catalog rows into live simulation state. The headless harness and the
+    /// Unity bootstrap both call this, so the shipped JSON is the only source of
+    /// hero, weapon, and ability stats.
+    /// </summary>
+    public static class HeroLoadoutFactory
+    {
+        /// <summary>
+        /// Default weapon for a role. Assassins and marksmen get their signature
+        /// guns; everyone else alternates between the rifle and a marksman pick so
+        /// a mixed team still has range.
+        /// </summary>
+        public static string DefaultWeaponId(string role, int index)
+        {
+            return role switch
+            {
+                "Assassin" => "weapon.pocket_storm",
+                "Marksman" => "weapon.longlook",
+                _ => index % 3 == 2 ? "weapon.longlook" : "weapon.vk7_chatter"
+            };
+        }
+
+        public static WeaponState BuildWeapon(WeaponCatalogData catalog, string role, int index)
+        {
+            if (catalog is null) throw new ArgumentNullException(nameof(catalog));
+
+            string weaponId = DefaultWeaponId(role, index);
+            WeaponEntryData dto = catalog.Find(weaponId)
+                                  ?? throw new InvalidOperationException(
+                                      $"Weapon '{weaponId}' not found in catalog.");
+
+            return BuildWeapon(dto);
+        }
+
+        public static WeaponState BuildWeapon(WeaponEntryData dto)
+        {
+            if (dto is null) throw new ArgumentNullException(nameof(dto));
+
+            float spread = dto.Category switch
+            {
+                "Hitscan" when dto.Pellets > 1 => 6.0f,
+                "Hitscan" when dto.Rpm >= 700f => 5.5f,
+                "Hitscan" when dto.Rpm <= 200f => 1.2f,
+                _ => 4.5f
+            };
+
+            return new WeaponState(
+                dto.Id,
+                dto.Name,
+                dto.Damage,
+                dto.Pellets,
+                dto.HeadshotMultiplier,
+                dto.RangeOptimal,
+                dto.RangeMax,
+                dto.FalloffMin,
+                dto.Rpm,
+                dto.Magazine,
+                dto.ReloadSeconds,
+                spreadDegrees: spread,
+                moveSpeedMultiplier: dto.Rpm >= 700f ? 1.05f : 1f);
+        }
+
+        /// <summary>Builds a combatant from catalog rows, including its full kit.</summary>
+        public static CombatantState CreateCombatant(
+            HeroEntryData hero,
+            int id,
+            int team,
+            Vec3 spawnPoint,
+            WeaponCatalogData weapons,
+            AbilityCatalogData abilities,
+            int rosterIndex = 0)
+        {
+            if (hero is null) throw new ArgumentNullException(nameof(hero));
+
+            return new CombatantState(
+                id: id,
+                team: team,
+                heroId: hero.Id,
+                name: hero.Name,
+                role: hero.ParsedRole,
+                maxHealth: hero.Health,
+                baseSpeed: hero.Speed,
+                weapon: BuildWeapon(weapons, hero.Role, rosterIndex),
+                spawnPoint: spawnPoint,
+                abilities: AbilityCatalogLoader.BuildLoadout(abilities, hero.Id));
+        }
+    }
+}

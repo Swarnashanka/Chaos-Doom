@@ -1,0 +1,400 @@
+# CHAOS DOOM
+### Production Design Bible — v1.0
+**"The world ended. The party started."**
+
+---
+
+## 1. High Concept
+
+**Chaos Doom** is a free-to-play, 3D, cross-platform mobile hero shooter built around fast jetpack combat, readable physics chaos, and 5–8 minute matches. The Doomstorm has shattered the world into floating arenas. Survivors strap on rift-powered jetpacks and fight for Chaos Cores in a televised apocalypse sport.
+
+- **Genre:** Third-person hero shooter / physics party combat
+- **Platforms:** Android and iOS, cross-play; optional Bluetooth/USB controller
+- **Session length:** 4–8 minutes
+- **Core team size:** 3 people (design/production, Unity engineering, art/animation) plus selective outsourcing
+- **Engine:** Unity 6 LTS + URP
+- **Networking:** Photon Fusion 2.1, dedicated server mode
+- **Backend:** PlayFab (identity, economy, inventory, stats, matchmaking, leaderboards, live ops)
+- **Business model:** Cosmetic-only free-to-play, seasonal Chaos Pass, direct cosmetic purchases, optional rewarded ads
+- **Audience:** Ages 12–35; fans of Mini Militia, BombSquad, Brawl Stars, Stumble Guys, and battle royale shooters
+- **Visual target:** Stylized "toybox apocalypse" — chunky silhouettes, saturated cyan/magenta/amber, dark navy shadows, readable at 5 inches
+
+> **Working title note:** "Chaos Doom" is used as the product name for this bible. Before commercial launch, run trademark clearance in target territories and secure the relevant app-store names and social handles.
+
+---
+
+## 2. Product Promise
+
+Every 30 seconds, something should happen that makes the player laugh, gasp, or want to clip it.
+
+**The four experience promises:**
+
+1. **I can move like a hero in under 10 seconds.** Touch the stick, jump, double-jump, jetpack — the character feels alive immediately.
+2. **Every fight has an escape route.** Verticality, dodge, wall-kick, and jetpack create outplay moments rather than cover-camping.
+3. **Chaos is legible.** Explosions throw bodies, props, and objectives in predictable directions. The player can read the joke and learn from it.
+4. **Fairness is visible.** No stat boosts for sale. The player who wins is the player who aimed, moved, and used their kit better.
+
+---
+
+## 3. Core Pillars
+
+| Pillar | Design meaning | Test question |
+|---|---|---|
+| Fast combat | TTK 0.6–1.4 s, respawns 4 s, constant movement | Is the player waiting or playing? |
+| Physics chaos | Explosions, ragdolls, throwables, destructibles, hazards | Can the player create an unscripted story? |
+| Jetpack freedom | Vertical routes, air combat, fuel management | Does every map have a meaningful third dimension? |
+| Hero identity | 20 kits with one clear fantasy each | Can silhouettes and abilities be recognized at 20 m? |
+| Competitive integrity | Server authority, cosmetic-only monetization, visible rank | Can a free player beat a paying player? |
+| Mobile-first | 30 FPS low-end, 60 FPS high-end, thumb reachability | Can it be played comfortably on a 5.5-inch screen? |
+
+---
+
+## 4. Unique Selling Points
+
+1. **Jetpack hero shooter with real physics.** Not just vertical movement: explosions launch players, props, flags, and each other.
+2. **Chaos Mode.** A 4v4 objective mode where the arena itself becomes a player through scheduled Doomstorm events.
+3. **20 heroes, five roles, no power purchases.** Every hero is earnable through play. Every weapon is available in the sandbox.
+4. **Short, broadcast-style matches.** A 6-minute match with a 20-second highlight card makes mobile sessions feel complete.
+5. **Fair mobile economy.** Battle pass and cosmetics only. No hero stats, weapon levels, or pay-to-win consumables.
+6. **Designed for low-end devices.** 30 FPS floor, 120 draw calls, 90k triangles in match, optional effects quality.
+
+---
+
+## 5. Launch Scope (v1.0)
+
+| Category | Launch content |
+|---|---|
+| Heroes | 20 (4 per role: Tank, Fighter, Assassin, Support, Marksman / long-range) |
+| Weapons | 12 primary weapons, 4 grenades, universal melee |
+| Maps | 10 |
+| Launch modes | Team Deathmatch (4v4), Free For All (8), Capture the Flag (4v4), Chaos Mode (4v4) |
+| Post-launch modes | King of the Hill, Survival Arena, Payload Escort, Bomb Defusal |
+| Progression | Account levels 1–100, hero mastery, weapon mastery, 3 daily / 5 weekly quests, achievements |
+| Ranked | 7 tiers, seasonal soft reset, regional leaderboards |
+| Social | Friends, party (5), guilds (50), text chat, voice chat, spectator, replays |
+| Monetization | Chaos Pass, direct skins, emotes, banners, spawn effects, optional rewarded ads |
+| Live ops | 8-week seasons, mid-season event, rotating store |
+
+---
+
+## 6. Design Guardrails
+
+These are non-negotiable for v1.0 unless the game is re-approved at a milestone gate.
+
+- **No gameplay advantage for real money.** No hero purchases, weapon upgrades, stat boosts, extra ability charges, or ranked-only items.
+- **All 20 heroes are earnable without premium currency.** Starter heroes plus a transparent unlock path.
+- **No paid random loot boxes at launch.** Cosmetic drops, if added later, must disclose odds and include duplicate protection.
+- **Server authoritative for damage, economy, progression, and match results.**
+- **Friendly fire is off in ranked and casual launch modes** except where a mode explicitly states otherwise.
+- **Match length target:** 5–8 minutes including hero select and results.
+- **Low-end performance floor:** 30 FPS at 720p internal resolution on a Snapdragon 660-class device with effects quality low.
+- **No mid-match interstitial ads.** Rewarded ads are opt-in, capped, and outside active matches.
+
+---
+
+## 7. Documentation Map
+
+| Document | Contents |
+|---|---|
+| [01 — GDD: Core Gameplay](docs/01_GDD_Core_Gameplay.md) | Vision, loop, controls, movement, camera, health, match flow, onboarding |
+| [02 — Combat & Weapons](docs/02_Combat_Weapons.md) | Damage model, 12 weapons, melee, grenades, balance, mastery |
+| [03 — Hero Designs](docs/03_Hero_Designs.md) | 20 heroes with lore, appearance, kits, stats, difficulty |
+| [04 — Physics System](docs/04_Physics_System.md) | Explosion model, ragdolls, throwables, destructibles, hazards, networking |
+| [05 — Maps & Game Modes](docs/05_Maps_And_Modes.md) | 4 launch modes, 4 expansion modes, 10 maps, spawn rules |
+| [06 — Progression, Economy & Monetization](docs/06_Progression_Economy_Monetization.md) | XP, quests, ranked, currency, pass, store, forecasts |
+| [07 — UI/UX, Art & Social](docs/07_UI_UX_Art_Social.md) | Wireframes, HUD, controls, accessibility, art direction, friends/guilds/voice/replays |
+| [08 — Technical Design Document](docs/08_TDD_Technical_Architecture.md) | Unity architecture, Fusion, PlayFab, database, matchmaking, anti-cheat, scaling |
+| [09 — Roadmap & Production Plan](docs/09_Roadmap_Production.md) | 3-month MVP, full launch roadmap, budget, risks, KPIs |
+| [10 — Data Appendix](docs/10_Data_Appendix.md) | Formulas, schemas, balance tables, launch checklist |
+| [UI Wireframes (HTML)](docs/wireframes/index.html) | Visual low-fidelity prototypes of Home, HUD, Hero Select, Results, Pass, Social |
+| [Generated Balance Report](docs/generated/BalanceReport.md) | TTK, hero stats, progression, ranks, capacity — rebuilt from the catalog by code |
+
+---
+
+## 8. Technical Stack Decision Summary
+
+| Layer | Decision | Why |
+|---|---|---|
+| Engine | Unity 6 LTS, URP | Mobile maturity, URP scalability, strong tooling |
+| Netcode | Photon Fusion 2.1, Server Mode | Tick-based prediction, dedicated authority, proven mobile scale |
+| Transport / relay | Photon Fusion Cloud + dedicated servers | Managed Photon cloud and room orchestration |
+| Identity | PlayFab Login (device, Google Play Games, Apple Game Center, optional email) | Cross-platform account model |
+| Economy | PlayFab Economy v2 + Inventory | Server-validated currencies and cosmetics |
+| Progression | PlayFab Statistics + title data + Azure Functions | Flexible, auditable progression |
+| Matchmaking | PlayFab Matchmaking + custom queue service | Skill, latency, party, backfill |
+| Leaderboards | PlayFab Leaderboards + scheduled resets | Regional and seasonal ranking |
+| Live ops | PlayFab Title Data, Remote Config, Content | No app update for tuning |
+| Game servers | Fusion headless builds on PlayFab Multiplayer Servers / Azure Kubernetes Service | Autoscaling and regional deployment |
+| Database | PlayFab entities + Azure SQL (match history) + Redis (queue/session cache) + Blob (replays) | Right store for each workload |
+| Voice | Vivox | Mobile, cross-platform, 3D positional voice |
+| Analytics | PlayFab Events + Azure Data Explorer / Power BI | Funnel, economy, balance telemetry |
+| Crash/APM | Unity Cloud Diagnostics + Sentry | Mobile crash triage |
+| CI/CD | GitHub Actions + Unity Build Automation + containerized server builds | 3-person team leverage |
+
+---
+
+## 9. Scale Assumptions ("1 Million Players")
+
+The architecture is designed for **1,000,000 registered players**, with a realistic operating target of:
+
+- 300,000 monthly active players
+- 30,000 daily active players
+- 6,000 peak concurrent users
+- 1,000 concurrent 8-player matches at peak, with 30% headroom
+- 30 Hz dedicated simulation, 20 Hz snapshot send rate
+- 8-week seasons with 2 content patches per season
+
+The same architecture can scale horizontally to 100,000 CCU by adding match-server capacity and sharding queue services. The design does **not** assume a single monolithic server.
+
+---
+
+## 10. Three-Month MVP Definition
+
+The MVP is deliberately smaller than launch:
+
+- 1 map (Riftyard), 4 heroes (one per launch-role sample: Rook, Kestrel, Wisp, Lumen), 4 weapons
+- 4v4 Team Deathmatch with bots and online play
+- Touch controls, jetpack, dodge, one ability per hero, ultimate
+- PlayFab login, player profile, soft currency, one cosmetic set
+- Server-authoritative combat and basic anti-cheat
+- No ranked, battle pass, guilds, voice, spectator, or replays
+
+This is achievable in 12 weeks by a focused 3-person team **only if** the team uses purchased/stylized placeholder art and cuts all non-essential meta systems. The detailed plan is in [09 — Roadmap](docs/09_Roadmap_Production.md).
+
+---
+
+## 11. What "Commercial Quality" Means Here
+
+A commercial launch requires more than feature completeness:
+
+- 60 FPS on recommended devices; stable 30 FPS on the minimum device
+- Sub-150 ms input-to-photon feel on 4G, with regional servers
+- Crash-free sessions above 99.5%
+- Matchmaking under 45 seconds at peak in primary regions
+- Clear onboarding, readable UI, and no dead-end screens
+- Economy telemetry and fraud controls
+- Moderation, reporting, privacy, and age-gate flows
+- A content pipeline that can ship a season every 8 weeks
+
+The documents that follow define the systems, numbers, and production plan to reach that bar.
+
+---
+
+## 12. Reading Order
+
+1. **Product / creative leads:** README → 01 → 03 → 05 → 06 → 07
+2. **Engineering:** README → 01 → 02 → 04 → 08 → 10
+3. **Art / animation:** 03 → 05 → 07
+4. **Production / publishing:** 06 → 09 → 10
+5. **Engineers starting today:** README → 08 §5–7 → `packages/com.chaosdoom.core` → `tests/` → 10
+
+---
+
+## 13. Repository Layout
+
+```
+Chaos Doom/
+├── docs/                         design bible + generated balance report + wireframes
+├── game/                         Unity 6 project
+│   ├── Assets/_Project/
+│   │   ├── Data/                 machine-readable catalogs (heroes, abilities, weapons, maps, modes, ranks)
+│   │   ├── Scripts/Data/         ScriptableObject authoring assets
+│   │   ├── Scripts/Runtime/      playable bootstrap: catalog loader, 30 Hz match loop, primitive views
+│   │   ├── Editor/               build-time catalog sync to StreamingAssets
+│   │   ├── Tests/EditMode/       in-editor smoke tests for the core simulation and catalogs
+│   │   └── Tests/PlayMode/       bootstrap smoke test (8 combatants, 30 Hz ticking, full kits)
+│   ├── Packages/                 UPM manifest; Fusion/PlayFab SDKs are vendored
+│   └── ProjectSettings/
+├── packages/com.chaosdoom.core/  engine-independent gameplay rules (UPM package)
+│   └── Runtime/                  simulation, combat, movement, abilities, status, replication, progression, economy, validation
+├── src/ChaosDoom.Core/           .NET build of the same core sources
+├── tests/ChaosDoom.Core.Tests/   xUnit suite + catalog validation
+├── tools/BalanceReport/          generates docs/generated/BalanceReport.md
+├── tools/MatchSim/               headless 4v4 TDM bot simulation
+└── .github/workflows/ci.yml      build, test, stale-report check, sim smoke test
+```
+
+The core is authored once in `packages/com.chaosdoom.core` and compiled twice:
+Unity compiles it through the local UPM package (`noEngineReferences: true`), and
+`src/ChaosDoom.Core` compiles the identical files for `dotnet test` and the
+headless server. There is no duplicated gameplay logic.
+
+## 14. Build & Test
+
+```powershell
+# Run the rules and content tests (254 tests at time of writing)
+dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
+
+# Run the same core smoke tests inside Unity (EditMode)
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -projectPath game `
+  -runTests -testPlatform EditMode -testResults unity-tests.xml
+
+# Run the playable-bootstrap smoke test inside Unity (PlayMode)
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -projectPath game `
+  -runTests -testPlatform PlayMode -testResults unity-playmode.xml
+
+# Build a Windows player (creates the boot scene on first run)
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -projectPath game `
+  -executeMethod ChaosDoom.Editor.BuildScript.BuildWindows -logFile build.log
+
+# Regenerate the balance report from the catalogs
+dotnet run --project tools/BalanceReport
+
+# Play a headless 4v4 match with bots (no Unity required)
+dotnet run --project tools/MatchSim
+
+# Run 100 simulated matches and check pacing / side bias
+dotnet run --project tools/MatchSim -- --count 100
+
+# Measure snapshot sizes and verify an input-log replay reproduces the hash
+dotnet run --project tools/MatchSim -- --netcode
+
+# Build everything
+dotnet build ChaosDoom.slnx -c Release
+```
+
+The Windows player output lands in `game/Builds/Windows/ChaosDoom.exe`. To run a
+two-process playtest on one machine:
+
+```powershell
+# authoritative server, no window
+.\game\Builds\Windows\ChaosDoom.exe -batchmode -nographics `
+  -chaosMode server -chaosSession playtest-1 -logFile host.log
+
+# second terminal: client
+.\game\Builds\Windows\ChaosDoom.exe `
+  -chaosMode client -chaosSession playtest-1 -logFile client.log
+```
+
+CI (`.github/workflows/ci.yml`) always runs the `dotnet` build, the full test
+suite, the balance-report stale check, and the 100-match smoke test. The Unity
+EditMode/PlayMode job runs when the repository variable `UNITY_CI` is `true`
+(plus `UNITY_LICENSE` and, for first activation, `UNITY_EMAIL` /
+`UNITY_PASSWORD` secrets); without them it is skipped, so run the two Unity
+commands above locally.
+
+`MatchSim` drives the authoritative `MatchSimulation` from `packages/com.chaosdoom.core`:
+a fixed 30 Hz loop that consumes `InputCommand` structs and produces movement,
+hitscan damage, abilities, kills, respawns, status effects, and a deterministic
+state hash. This is the exact loop Photon Fusion will feed once networking is
+installed. The bot AI is deliberately crude, so treat its numbers as smoke-test
+evidence that the rules hold together, not as shipping balance.
+
+`--netcode` captures the same loop through the replication layer. On the
+reference 8-player match it reports a **285-byte keyframe** and roughly
+**116-byte median deltas** (228-byte p95, 350-byte peak) per simulation tick.
+The measured 20 Hz reliable-data stream, one client, with a keyframe every
+three seconds, is:
+
+- keyframe: **362-byte average** (2-byte envelope + full snapshot from later match states)
+- delta: **141.8-byte average, 136-byte median, 250-byte p95, 404-byte peak**
+- bandwidth: **2,908 B/s (23.3 kbit/s) per client**
+- 6,662 packets, **0 rejected**, receiver reassembled to the last sent tick
+
+It then replays the recorded input log against a fresh simulation and asserts
+every state hash matches. Snapshots, deltas, protocol framing, and replays live
+in `packages/com.chaosdoom.core/Runtime/Replication` and are covered by the same
+`dotnet test` run as the rest of the core.
+
+`MatchSim` builds its roster from the shipped JSON catalogs — heroes, weapons,
+and the 60-entry `abilities.json` kit catalog — so the headless match exercises
+the same content the Unity client will load. Every hero gets a complete
+three-slot kit. Entries marked `runtimeReady` are faithful to the design;
+design-only entries still cast their documented approximation, and their `notes`
+field names the missing system (deployables, portals, invisibility, tethers,
+rewinds, decoys, marks). Seven area abilities — Caldera, Plague Bloom, Dawn,
+Healing Spring, Oasis, Sanctuary, and Arrow Storm — run as persistent zones that
+pulse damage, healing, and statuses on the server's tick.
+
+### Play it in Unity
+
+Open `game/` in Unity 6.6, open any scene, and press Play. `MatchBootstrap`
+auto-creates itself after the scene loads, reads the catalogs from
+`Assets/_Project/Data`, and starts a 4v4 TDM. The first team-A hero is
+player-controlled; the other seven are bots.
+
+- WASD move, Space jump, Left Shift jetpack, mouse aim/fire
+- Q / E / F cast Ability 1 / Ability 2 / Ultimate
+- R reload, Enter rematch after the match ends
+
+Player builds read the same catalogs from StreamingAssets. The
+`ContentBuildSync` editor preprocessor copies `Assets/_Project/Data/*.json` into
+`Assets/StreamingAssets/Data` before a build; the menu item
+**Chaos Doom → Sync Content to StreamingAssets** runs the same copy manually.
+On Android and WebGL, StreamingAssets lives inside an archive, so
+`ContentCatalog.Prepare()` downloads the catalogs with `UnityWebRequest` into
+`persistentDataPath` once at boot before the synchronous loader runs. Desktop
+and iOS read the files directly. The primitive capsule views and follow camera
+are placeholders for the authored levels; the simulation, input loop, and
+catalog loading are the real systems.
+
+Opening `game/` in Unity resolves the local core package automatically. The
+project has been verified with **Unity 6.6 (6000.6.12f1)**; the manifest pins the
+package versions bundled with that editor.
+
+### Play online (Fusion)
+
+The Fusion adapter is `ChaosDoom.Networking.FusionMatchSession`. It reuses the
+same `MatchSimulation`, catalogs, and 30 Hz tick as offline play; Fusion only
+moves bytes.
+
+1. Set `mode` in `game/Assets/_Project/Data/network.json` to `"host"`, `"client"`,
+   or `"server"` (headless authority with no local player), or pass
+   `-chaosMode host` / `-chaosMode client` / `-chaosMode server` on the command
+   line. `-chaosHost`, `-chaosClient`, and `-chaosServer` are shorthand flags.
+2. Set `sessionName` to the same value on both peers (or pass
+   `-chaosSession <name>`), then press Play.
+3. The host runs the authoritative simulation, assigns join slots 0–7 (team A
+   then team B), and sends a `Welcome` plus a keyframe to each client. It streams
+   20 Hz snapshots: deltas against each client's last packet, with a keyframe
+   every three seconds.
+4. Clients send their `InputCommand` at 30 Hz. A delta whose baseline tick is
+   missing is rejected and answered with a keyframe request, so packet loss
+   recovers instead of diverging. Ids in client input are checked against the
+   server's assignment.
+5. The client renders combatants and zones from snapshots; the host renders the
+   authoritative state directly. The HUD shows role, session, snapshot counters,
+   tick, and the local combatant.
+
+`network.json` also holds `maxPlayers` (2–8) and is validated by
+`NetworkConfigTests` and the Unity EditMode suite. Client prediction and
+reconciliation are the next networking milestone; this adapter is deliberately
+server-authoritative.
+
+**Networking setup.** The Photon Fusion 2.1 SDK is imported under
+`game/Assets/Photon`, and its App ID is stored in
+`game/Assets/_Project/Data/network.json` (validated by tests).
+`ChaosDoom.Editor.FusionSetup` keeps `PhotonAppSettings.asset` in sync; run
+**Chaos Doom → Apply Fusion App ID** after changing the ID. Keep **Asset
+Serialization** on **Force Text**.
+
+The PlayFab Unity SDK is vendored under `game/Assets/PlayFabSDK`, and the title
+ID is also in `network.json`. `PlayFabSession` logs in with a persistent custom
+ID at boot without blocking the match; the HUD reports the backend state.
+PlayFab disables client account creation on new titles by default — in Game
+Manager open **Settings → API Features** and enable **Allow client to create new
+accounts** (or pre-create the account) before custom-ID login can succeed.
+Never put a PlayFab developer secret key in a client build.
+
+Fusion connectivity is verified against the live Photon cloud. The explicit
+PlayMode probes start a real host session (Fusion 2.1.4, UDP) and run a
+host+client pair in one process: the client receives its assignment, applies a
+keyframe, and then applies live deltas. Run them from
+**Window → General → Test Runner → PlayMode**, or add the probe component with
+**Chaos Doom → Networking → Add Fusion Connection Test**.
+
+The built player has also been verified with **two OS processes** against the
+live cloud: a `GameMode.Server` authority (`-chaosMode server -batchmode
+-nographics`) and a separate `GameMode.Client`. In the reference run the server
+ticked to ~1,190 at 30 Hz with 2 players and sent 499 snapshot packets (55 KB);
+the client applied 9 keyframes and 491 deltas with **0 rejected packets**,
+finishing within one tick of the server. This is the first end-to-end proof of
+the shipped build path: boot scene → catalogs → Fusion session → replicated
+combatants.
+
+---
+
+*All numbers are v1.0 tuning targets, not immutable truth. Every value must be validated through playtests and telemetry. The design bible is a living document; changes require a recorded decision in the balance changelog.*

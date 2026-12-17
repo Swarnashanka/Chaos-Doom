@@ -1,0 +1,20 @@
+{
+  "name": "ChaosDoom.Editor",
+  "rootNamespace": "ChaosDoom.Editor",
+  "references": [
+    "ChaosDoom.Core",
+    "ChaosDoom.Runtime",
+    "ChaosDoom.Networking"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -1,0 +1,24 @@
+{
+  "name": "ChaosDoom.Networking",
+  "rootNamespace": "ChaosDoom.Networking",
+  "references": [
+    "ChaosDoom.Core",
+    "ChaosDoom.Runtime",
+    "Fusion.Unity"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Fusion.Runtime.dll",
+    "Fusion.Common.dll",
+    "Fusion.Realtime.dll",
+    "Fusion.Sockets.dll",
+    "Fusion.Log.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
