@@ -398,16 +398,28 @@ namespace ChaosDoom.Runtime
 
             _camera.fieldOfView = 65f;
             _camera.nearClipPlane = 0.1f;
-            _camera.farClipPlane = 250f;
+            _camera.farClipPlane = 400f;
             _camera.clearFlags = CameraClearFlags.SolidColor;
             _camera.backgroundColor = new Color(0.03f, 0.035f, 0.05f);
 
-            GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            ground.name = "Riftyard Floor";
-            ground.transform.SetParent(transform);
-            ground.transform.position = Vector3.zero;
-            ground.transform.localScale = new Vector3(6f, 1f, 6f);
-            ApplyColor(ground, new Color(0.10f, 0.11f, 0.14f));
+            GameObject? mapPrefab = Resources.Load<GameObject>("Riftyard_Blockout");
+            if (mapPrefab is not null)
+            {
+                GameObject yard = Instantiate(mapPrefab, transform);
+                yard.name = "Riftyard";
+                yard.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                RecolorMap(yard);
+            }
+            else
+            {
+                // Fallback when the blockout is stripped: a plain arena floor.
+                GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                ground.name = "Riftyard Floor";
+                ground.transform.SetParent(transform);
+                ground.transform.position = Vector3.zero;
+                ground.transform.localScale = new Vector3(6f, 1f, 6f);
+                ApplyColor(ground, new Color(0.10f, 0.11f, 0.14f));
+            }
 
             var sun = new GameObject("Sun");
             sun.transform.SetParent(transform);
@@ -496,6 +508,75 @@ namespace ChaosDoom.Runtime
             var material = new Material(shader) { color = color };
             if (material.HasProperty("_Color")) material.SetColor("_Color", color);
             renderer.material = material;
+        }
+
+        private static readonly string[] MapMaterialNames =
+        {
+            "RF_ContainerOrange", "RF_ContainerRed", "RF_ContainerTeal", "RF_ContainerYellow",
+            "RF_CraneYellow", "RF_Deck", "RF_DeckDark", "RF_Hazard", "RF_Label",
+            "RF_RiftCyan", "RF_Rust", "RF_Steel", "RF_VoidWater"
+        };
+
+        /// <summary>
+        /// The Riftyard blockout FBX carries its own flat materials; rebuild them
+        /// with the always-included lit/unlit shaders so the whole arena renders
+        /// the same on WebGL and desktop and survives shader stripping.
+        /// </summary>
+        private static void RecolorMap(GameObject yard)
+        {
+            Shader? litShader = Shader.Find("Universal Render Pipeline/Lit")
+                                ?? Shader.Find("Legacy Shaders/Diffuse")
+                                ?? Shader.Find("Unlit/Color")
+                                ?? Shader.Find("Sprites/Default");
+            Shader? glowShader = Shader.Find("Unlit/Color") ?? litShader;
+            if (litShader is null) return;
+
+            var materials = new Dictionary<string, Material>();
+            foreach (Renderer renderer in yard.GetComponentsInChildren<Renderer>(true))
+            {
+                string sourceName = renderer.sharedMaterial is not null ? renderer.sharedMaterial.name : string.Empty;
+                string key = "default";
+                for (int i = 0; i < MapMaterialNames.Length; i++)
+                {
+                    if (sourceName.IndexOf(MapMaterialNames[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        key = MapMaterialNames[i];
+                        break;
+                    }
+                }
+
+                if (!materials.TryGetValue(key, out Material? material))
+                {
+                    (Color color, bool glow) = MapColor(key);
+                    material = new Material(glow && glowShader is not null ? glowShader : litShader);
+                    if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+                    material.color = color;
+                    materials[key] = material;
+                }
+
+                renderer.sharedMaterial = material;
+            }
+        }
+
+        private static (Color Color, bool Glow) MapColor(string key)
+        {
+            switch (key)
+            {
+                case "RF_ContainerOrange": return (new Color(0.80f, 0.45f, 0.18f), false);
+                case "RF_ContainerRed": return (new Color(0.66f, 0.30f, 0.20f), false);
+                case "RF_ContainerTeal": return (new Color(0.16f, 0.58f, 0.58f), false);
+                case "RF_ContainerYellow": return (new Color(0.82f, 0.68f, 0.26f), false);
+                case "RF_CraneYellow": return (new Color(0.95f, 0.72f, 0.18f), false);
+                case "RF_Deck": return (new Color(0.42f, 0.45f, 0.50f), false);
+                case "RF_DeckDark": return (new Color(0.18f, 0.20f, 0.24f), false);
+                case "RF_Hazard": return (new Color(0.95f, 0.42f, 0.12f), true);
+                case "RF_Label": return (new Color(0.90f, 0.94f, 0.97f), false);
+                case "RF_RiftCyan": return (new Color(0.30f, 0.86f, 0.94f), true);
+                case "RF_Rust": return (new Color(0.48f, 0.30f, 0.18f), false);
+                case "RF_Steel": return (new Color(0.36f, 0.40f, 0.46f), false);
+                case "RF_VoidWater": return (new Color(0.04f, 0.09f, 0.13f), false);
+                default: return (new Color(0.5f, 0.5f, 0.55f), false);
+            }
         }
 
         private void OnGUI()

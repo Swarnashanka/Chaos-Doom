@@ -61,6 +61,7 @@ namespace ChaosDoom.Runtime
         private float _scale = 1f;
         private float _width = 1280f;
         private float _height = LogicalHeight;
+        private Vector2 _stickHome = new Vector2(137.5f, 196f);
         private bool _uiVisible;
         private bool _forced;
         private bool _showRematch;
@@ -175,16 +176,48 @@ namespace ChaosDoom.Runtime
             _height = LogicalHeight;
             _scale = UiScale;
             _width = Mathf.Max(Screen.width / _scale, 320f);
-
             float w = _width;
-            _fire.X = w - 118f; _fire.Y = 198f; _fire.R = 88f;
-            _jump.X = w - 272f; _jump.Y = 112f; _jump.R = 62f;
-            _jet.X = w - 208f; _jet.Y = 352f; _jet.R = 62f;
-            _reload.X = w - 342f; _reload.Y = 246f; _reload.R = 48f;
-            _ability1.X = w - 438f; _ability1.Y = 110f; _ability1.R = 56f;
-            _ability2.X = w - 454f; _ability2.Y = 256f; _ability2.R = 56f;
-            _ultimate.X = w - 366f; _ultimate.Y = 390f; _ultimate.R = 64f;
+            float h = LogicalHeight;
+
+            if (w >= 1400f)
+            {
+                // Play-test sketch layout for modern tall phones (18:9 and
+                // wider). The stick sits low in the bottom-left corner and the
+                // right-hand buttons run up two rising diagonals: RELOAD - A1 -
+                // A2 - ULT, with FIRE - JUMP - JET stacked along the right
+                // edge. x is a fraction of the logical width, y of the height.
+                _stickHome = new Vector2(0.11f * w, 0.175f * h);
+                Place(_fire, 0.935f * w, 0.135f * h, 84f, w);
+                Place(_jump, 0.950f * w, 0.345f * h, 56f, w);
+                Place(_jet, 0.960f * w, 0.530f * h, 56f, w);
+                Place(_reload, 0.615f * w, 0.125f * h, 46f, w);
+                Place(_ability1, 0.705f * w, 0.205f * h, 54f, w);
+                Place(_ability2, 0.755f * w, 0.415f * h, 54f, w);
+                Place(_ultimate, 0.845f * w, 0.575f * h, 60f, w);
+            }
+            else
+            {
+                // Narrower (16:9 phones, 4:3 tablets) keep the compact
+                // bottom-right cluster so the circles never overlap.
+                _stickHome = new Vector2(0.1375f * w, 0.272f * h);
+                Place(_fire, w - 118f, 198f, 88f, w);
+                Place(_jump, w - 272f, 112f, 62f, w);
+                Place(_jet, w - 208f, 352f, 62f, w);
+                Place(_reload, w - 342f, 246f, 48f, w);
+                Place(_ability1, w - 438f, 110f, 56f, w);
+                Place(_ability2, w - 454f, 256f, 56f, w);
+                Place(_ultimate, w - 366f, 390f, 64f, w);
+            }
+
             _rematch.X = w * 0.5f; _rematch.Y = 230f; _rematch.R = 92f;
+        }
+
+        /// <summary>Places a button in logical (bottom-origin) coordinates, kept fully on screen.</summary>
+        private static void Place(TouchButton button, float x, float y, float radius, float width)
+        {
+            button.R = radius;
+            button.X = Mathf.Clamp(x, radius + 8f, width - radius - 8f);
+            button.Y = Mathf.Clamp(y, radius + 8f, LogicalHeight - radius - 8f);
         }
 
         public void Update()
@@ -210,8 +243,10 @@ namespace ChaosDoom.Runtime
             for (int i = 0; i < count; i++)
             {
                 Touch touch = Input.GetTouch(i);
+                // Unity touch positions use the same bottom-left origin as the
+                // rest of the logical layout, so only the scale is applied.
                 float px = touch.position.x / _scale;
-                float py = (Screen.height - touch.position.y) / _scale;
+                float py = touch.position.y / _scale;
                 var position = new Vector2(px, py);
 
                 switch (touch.phase)
@@ -292,9 +327,11 @@ namespace ChaosDoom.Runtime
 
             if (fingerId == _lookFinger && delta.sqrMagnitude > 0f)
             {
-                // Screen Y grows downward: dragging up (negative delta.y) looks up.
+                // Touch positions and deltas are measured from the bottom of
+                // the screen: dragging up (positive delta.y) looks up, and
+                // dragging right (positive delta.x) turns right.
                 _lookYaw += delta.x * LookDegreesPerUnit;
-                _lookPitch -= delta.y * LookDegreesPerUnit;
+                _lookPitch += delta.y * LookDegreesPerUnit;
             }
         }
 
@@ -419,7 +456,7 @@ namespace ChaosDoom.Runtime
             }
 
             // Floating left stick: its base sits where the thumb first landed.
-            Vector2 baseCentre = _stickFinger >= 0 ? _stickBase : new Vector2(176f, 196f);
+            Vector2 baseCentre = _stickFinger >= 0 ? _stickBase : _stickHome;
             DrawDisc(baseCentre, 118f, new Color(1f, 1f, 1f, 0.08f), _disc!);
             DrawDisc(baseCentre, 118f, new Color(1f, 1f, 1f, 0.32f), _ring!);
             DrawDisc(baseCentre + _stickOffset, 48f, new Color(1f, 1f, 1f, 0.34f), _disc!);
@@ -446,14 +483,16 @@ namespace ChaosDoom.Runtime
 
             int fontSize = large ? 26 : Mathf.Clamp(Mathf.RoundToInt(button.R * 0.34f), 13, 20);
             _labelStyle!.fontSize = fontSize;
+            // Button coordinates are bottom-origin (like DrawDisc); GUI.Label is top-origin.
+            float labelY = LogicalHeight - button.Y;
             if (large)
             {
-                GUI.Label(new Rect(button.X - button.R - 40f, button.Y - 22f, button.R * 2f + 80f, 44f),
+                GUI.Label(new Rect(button.X - button.R - 40f, labelY - 22f, button.R * 2f + 80f, 44f),
                     button.Label, _labelStyle);
             }
             else
             {
-                GUI.Label(new Rect(button.X - button.R, button.Y - 12f, button.R * 2f, 24f),
+                GUI.Label(new Rect(button.X - button.R, labelY - 12f, button.R * 2f, 24f),
                     button.Label, _labelStyle);
             }
         }
