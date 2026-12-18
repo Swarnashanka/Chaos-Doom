@@ -46,6 +46,60 @@ namespace ChaosDoom.Core.Simulation
 
             float strafe = MathF.Sin((tick + slot * 23) * 0.045f) * (distance < 22f ? 0.8f : 0.25f) * mirrorSign;
 
+            // Probe the world grid so bots steer around containers instead of
+            // grinding into them. The check is deliberately cheap: if the
+            // intended direction is blocked, rotate it toward a free side.
+            if (simulation.World is { } world && self.IsGrounded)
+            {
+                float yawRadians = yaw * (MathF.PI / 180f);
+                float forwardX = MathF.Sin(yawRadians);
+                float forwardZ = MathF.Cos(yawRadians);
+                float rightX = MathF.Cos(yawRadians);
+                float rightZ = -MathF.Sin(yawRadians);
+
+                float dirX = forwardX * moveZ + rightX * strafe;
+                float dirZ = forwardZ * moveZ + rightZ * strafe;
+                float length = MathF.Sqrt(dirX * dirX + dirZ * dirZ);
+
+                if (length > 0.01f)
+                {
+                    dirX /= length;
+                    dirZ /= length;
+
+                    const float probe = 1.6f;
+                    float maxStep = self.Position.Y + CombatantState.StepHeight;
+                    if (world.IsBlocked(
+                            self.Position.X + dirX * probe,
+                            self.Position.Z + dirZ * probe,
+                            CombatantState.BodyRadius,
+                            maxStep))
+                    {
+                        for (int attempt = 0; attempt < 2; attempt++)
+                        {
+                            float angle = (attempt == 0 ? 55f : -55f) * (MathF.PI / 180f);
+                            float cos = MathF.Cos(angle);
+                            float sin = MathF.Sin(angle);
+                            float rotatedX = dirX * cos - dirZ * sin;
+                            float rotatedZ = dirX * sin + dirZ * cos;
+
+                            if (!world.IsBlocked(
+                                    self.Position.X + rotatedX * probe,
+                                    self.Position.Z + rotatedZ * probe,
+                                    CombatantState.BodyRadius,
+                                    maxStep))
+                            {
+                                dirX = rotatedX;
+                                dirZ = rotatedZ;
+                                break;
+                            }
+                        }
+                    }
+
+                    strafe = dirX * rightX + dirZ * rightZ;
+                    moveZ = dirX * forwardX + dirZ * forwardZ;
+                }
+            }
+
             bool jetpack = distance > 16f && (tick + slot * 7) % 150 < 16;
             bool jump = (tick + slot * 11) % 210 < 4 && distance < 12f;
 

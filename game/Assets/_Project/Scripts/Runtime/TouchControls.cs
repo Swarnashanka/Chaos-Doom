@@ -57,6 +57,9 @@ namespace ChaosDoom.Runtime
         private Vector2 _stickVector;
 
         private int _lookFinger = -1;
+        private const int MouseFinger = 1000;
+        private bool _mouseHeld;
+        private Vector2 _mousePosition;
 
         private float _scale = 1f;
         private float _width = 1280f;
@@ -266,6 +269,35 @@ namespace ChaosDoom.Runtime
                         break;
                 }
             }
+
+            // The forced-touch preview (?touch=1 / -chaosTouch) runs on desktop
+            // browsers without a touchscreen. Drive the same controls with the
+            // mouse so the layout can be tried (and tested) without a phone.
+            if (count == 0 && _forced && !Input.touchSupported)
+            {
+                UpdateMousePointer();
+            }
+        }
+
+        private void UpdateMousePointer()
+        {
+            Vector2 position = Input.mousePosition / _scale;
+            if (Input.GetMouseButtonDown(0))
+            {
+                _mouseHeld = true;
+                Begin(MouseFinger, position);
+            }
+            else if (_mouseHeld && Input.GetMouseButton(0))
+            {
+                Move(MouseFinger, position, position - _mousePosition);
+            }
+            else if (_mouseHeld && Input.GetMouseButtonUp(0))
+            {
+                End(MouseFinger);
+                _mouseHeld = false;
+            }
+
+            _mousePosition = position;
         }
 
         private void Begin(int fingerId, Vector2 position)
@@ -373,6 +405,7 @@ namespace ChaosDoom.Runtime
             _stickOffset = Vector2.zero;
             _stickVector = Vector2.zero;
             _lookFinger = -1;
+            _mouseHeld = false;
             DiscardPresses();
         }
 

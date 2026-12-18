@@ -7,14 +7,16 @@
       "name": "Bulwark Bash",
       "slot": "Ability1",
       "castType": "Instant",
-      "targetType": "Enemy",
+      "targetType": "Area",
       "cooldownSeconds": 8,
-      "range": 3.5,
+      "range": 0,
+      "radius": 4.5,
       "runtimeReady": true,
+      "notes": "Runtime approximation of the 3.5 m cone: a radial shield bash around Rook.",
       "effects": [
-        { "kind": "Damage", "amount": 35 },
-        { "kind": "Knockback", "amount": 6 },
-        { "kind": "ApplyStatus", "status": "Stun", "amount": 0.4, "durationSeconds": 0.4 }
+        { "kind": "Damage", "target": "AreaEnemies", "amount": 35 },
+        { "kind": "Knockback", "target": "AreaEnemies", "amount": 6 },
+        { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Stun", "amount": 0.4, "durationSeconds": 0.4 }
       ]
     },
     {

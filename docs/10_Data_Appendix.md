@@ -253,10 +253,10 @@ server can validate a kit without loading a hero document. Each entry maps to
   "name": "Bulwark Bash",
   "slot": "Ability1",
   "castType": "Instant",
-  "targetType": "Enemy",
+  "targetType": "Area",
   "cooldownSeconds": 8,
-  "range": 3.5,
-  "radius": 0,
+  "range": 0,
+  "radius": 4.5,
   "durationSeconds": 0,
   "ultimateCost": 0,
   "maxCharges": 1,
@@ -265,11 +265,11 @@ server can validate a kit without loading a hero document. Each entry maps to
   "createsZone": false,
   "zonePulseSeconds": 1,
   "runtimeReady": true,
-  "notes": "",
+  "notes": "Runtime approximation of the 3.5 m cone: a radial shield bash around Rook.",
   "effects": [
-    { "kind": "Damage", "target": "Primary", "amount": 35 },
-    { "kind": "Knockback", "target": "Primary", "amount": 6 },
-    { "kind": "ApplyStatus", "target": "Primary", "status": "Stun", "amount": 0.4, "durationSeconds": 0.4 }
+    { "kind": "Damage", "target": "AreaEnemies", "amount": 35 },
+    { "kind": "Knockback", "target": "AreaEnemies", "amount": 6 },
+    { "kind": "ApplyStatus", "target": "AreaEnemies", "status": "Stun", "amount": 0.4, "durationSeconds": 0.4 }
   ]
 }
 ```

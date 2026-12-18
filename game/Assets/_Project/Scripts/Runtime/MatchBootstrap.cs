@@ -59,6 +59,49 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _small;
         private GUIStyle? _centerLabel;
         private GUIStyle? _centerSmall;
+        private GUIStyle? _bannerStyle;
+
+        private const float GridCellSize = 0.5f;
+        private const float ArenaMinX = -31f;
+        private const float ArenaMinZ = -22f;
+        private const float ArenaWidth = 62f;
+        private const float ArenaDepth = 44f;
+
+        private WorldGrid? _worldGrid;
+
+        // Presses are latched in Update and only cleared when a simulation tick
+        // actually consumes them, so a 60 Hz display never drops a tap between
+        // two 30 Hz ticks.
+        private bool _pendingReload;
+        private bool _pendingAbility1;
+        private bool _pendingAbility2;
+        private bool _pendingUltimate;
+
+        private string _bannerText = string.Empty;
+        private float _bannerRemaining;
+        private Color _bannerColor = Color.white;
+        private float _hitMarkerRemaining;
+        private bool _hitMarkerKill;
+        private readonly List<CastFlash> _castFlashes = new();
+        private Texture2D? _ringTexture;
+
+        private struct CastFlash
+        {
+            public Vec3 Position;
+            public float Radius;
+            public float Age;
+            public float Duration;
+            public Color Color;
+
+            public CastFlash(Vec3 position, float radius, float age, float duration, Color color)
+            {
+                Position = position;
+                Radius = radius;
+                Age = age;
+                Duration = duration;
+                Color = color;
+            }
+        }
 
         public MatchSimulation Simulation => _simulation;
 
@@ -211,6 +254,7 @@ namespace ChaosDoom.Runtime
         private void Update()
         {
             _touch.Update();
+            TickFeedback(Time.deltaTime);
 
             if (!TouchMode)
             {
@@ -244,6 +288,11 @@ namespace ChaosDoom.Runtime
             if (player is not null && !player.IsAlive)
             {
                 _touch.DiscardPresses();
+                ClearPendingPresses();
+            }
+            else
+            {
+                LatchPresses();
             }
 
             _accumulator += Mathf.Min(Time.deltaTime, 0.25f) * timeScale;
@@ -282,6 +331,11 @@ namespace ChaosDoom.Runtime
         {
             seed = newSeed;
             _simulation = MatchRoster.CreateSimulation(seed, _heroes, _weapons, _abilities);
+            if (_worldGrid is not null) _simulation.World = _worldGrid;
+
+            _simulation.AbilityCast += OnAbilityCast;
+            _simulation.AbilityCastFailed += OnAbilityCastFailed;
+            _simulation.Damaged += OnDamaged;
 
             _playerId = MatchRoster.CombatantIdForSlot(0);
             _yaw = 90f;
@@ -290,7 +344,120 @@ namespace ChaosDoom.Runtime
             _cameraSnapped = false;
             _touch.ShowRematch = false;
 
+            _bannerText = string.Empty;
+            _bannerRemaining = 0f;
+            _hitMarkerRemaining = 0f;
+            _castFlashes.Clear();
+            ClearPendingPresses();
+            _touch.DiscardPresses();
+
             RebuildViews();
+        }
+
+        private void LatchPresses()
+        {
+            // Single | so both the keyboard key and a queued touch tap are
+            // drained in the same frame.
+            _pendingReload |= Input.GetKeyDown(KeyCode.R) | _touch.ConsumeReload();
+            _pendingAbility1 |= Input.GetKeyDown(KeyCode.Q) | _touch.ConsumeAbility1();
+            _pendingAbility2 |= Input.GetKeyDown(KeyCode.E) | _touch.ConsumeAbility2();
+            _pendingUltimate |= Input.GetKeyDown(KeyCode.F) | _touch.ConsumeUltimate();
+        }
+
+        private void ClearPendingPresses()
+        {
+            _pendingReload = false;
+            _pendingAbility1 = false;
+            _pendingAbility2 = false;
+            _pendingUltimate = false;
+        }
+
+        private static bool TakePending(ref bool pending)
+        {
+            bool value = pending;
+            pending = false;
+            return value;
+        }
+
+        private void TickFeedback(float deltaTime)
+        {
+            if (_bannerRemaining > 0f) _bannerRemaining = Mathf.Max(0f, _bannerRemaining - deltaTime);
+            if (_hitMarkerRemaining > 0f) _hitMarkerRemaining = Mathf.Max(0f, _hitMarkerRemaining - deltaTime);
+
+            for (int i = _castFlashes.Count - 1; i >= 0; i--)
+            {
+                CastFlash flash = _castFlashes[i];
+                flash.Age += deltaTime;
+                if (flash.Age >= flash.Duration) _castFlashes.RemoveAt(i);
+                else _castFlashes[i] = flash;
+            }
+        }
+
+        private void OnAbilityCast(AbilityCastEvent cast)
+        {
+            if (cast.CasterId != _playerId) return;
+
+            CombatantState? caster = _simulation.Find(cast.CasterId);
+            if (caster is null) return;
+
+            AbilitySpec? spec = caster.Abilities.Get((AbilitySlot)cast.Slot)?.Spec;
+            string name = spec?.DisplayName ?? cast.AbilityId;
+            bool ultimate = spec?.IsUltimate == true;
+            ShowBanner(ultimate ? $"{name} — ULTIMATE!" : name, new Color(1f, 0.9f, 0.6f), 1.3f);
+
+            // Area and self abilities pulse around the caster; targeted ones
+            // pulse on the victim. The ring expands to the real effect radius.
+            Vec3 center = caster.Position;
+            if (cast.PrimaryTargetId >= 0 && spec?.TargetType != AbilityTargetType.Area)
+            {
+                CombatantState? target = _simulation.Find(cast.PrimaryTargetId);
+                if (target is not null) center = target.Position;
+            }
+
+            float radius = Mathf.Max(spec?.Radius ?? 0f, spec?.TargetType == AbilityTargetType.Self ? 2.5f : 1.8f);
+            Color ring = ultimate
+                ? new Color(1f, 0.84f, 0.34f, 0.95f)
+                : new Color(0.5f, 0.93f, 1f, 0.9f);
+            _castFlashes.Add(new CastFlash(center, radius, 0f, 0.45f, ring));
+        }
+
+        private void OnAbilityCastFailed(AbilityCastFailedEvent failed)
+        {
+            if (failed.CasterId != _playerId) return;
+
+            CombatantState? caster = _simulation.Find(failed.CasterId);
+            AbilitySpec? spec = caster?.Abilities.Get((AbilitySlot)failed.Slot)?.Spec;
+            string name = spec?.DisplayName ?? "Ability";
+            string reason = failed.Reason switch
+            {
+                AbilityCastFailure.Cooldown => "ON COOLDOWN",
+                AbilityCastFailure.UltimateNotCharged =>
+                    $"CHARGING {(caster is null ? 0f : caster.NormalizedUltimate * 100f):0}%",
+                AbilityCastFailure.RequiresAirborne => "AIRBORNE ONLY",
+                AbilityCastFailure.NoTarget => "NO TARGET IN RANGE",
+                AbilityCastFailure.InvalidTarget => "INVALID TARGET",
+                AbilityCastFailure.Stunned => "STUNNED",
+                AbilityCastFailure.Silenced => "SILENCED",
+                AbilityCastFailure.OutOfRange => "OUT OF RANGE",
+                AbilityCastFailure.NoLineOfSight => "NO LINE OF SIGHT",
+                _ => "CANNOT CAST"
+            };
+
+            ShowBanner($"{name}: {reason}", new Color(1f, 0.58f, 0.46f), 1.6f);
+        }
+
+        private void OnDamaged(DamageEvent damage)
+        {
+            if (damage.AttackerId != _playerId || damage.Amount <= 0f) return;
+            _hitMarkerKill = damage.VictimHealthAfter <= 0f;
+            _hitMarkerRemaining = _hitMarkerKill ? 0.35f : 0.2f;
+        }
+
+        private void ShowBanner(string text, Color color, float seconds)
+        {
+            _bannerText = text;
+            _bannerColor = color;
+            _bannerRemaining = seconds;
         }
 
         private void TickOnce()
@@ -323,10 +490,10 @@ namespace ChaosDoom.Runtime
             bool jump = Input.GetKey(KeyCode.Space) | _touch.JumpHeld;
             bool jetpack = Input.GetKey(KeyCode.LeftShift) | _touch.JetHeld;
             bool fire = (!TouchMode && Input.GetMouseButton(0)) | _touch.FireHeld;
-            bool reload = Input.GetKeyDown(KeyCode.R) | _touch.ConsumeReload();
-            bool ability1 = Input.GetKeyDown(KeyCode.Q) | _touch.ConsumeAbility1();
-            bool ability2 = Input.GetKeyDown(KeyCode.E) | _touch.ConsumeAbility2();
-            bool ultimate = Input.GetKeyDown(KeyCode.F) | _touch.ConsumeUltimate();
+            bool reload = TakePending(ref _pendingReload);
+            bool ability1 = TakePending(ref _pendingAbility1);
+            bool ability2 = TakePending(ref _pendingAbility2);
+            bool ultimate = TakePending(ref _pendingUltimate);
 
             return new InputCommand(
                 player.Id,
@@ -402,10 +569,11 @@ namespace ChaosDoom.Runtime
             _camera.clearFlags = CameraClearFlags.SolidColor;
             _camera.backgroundColor = new Color(0.03f, 0.035f, 0.05f);
 
+            GameObject? yard = null;
             GameObject? mapPrefab = Resources.Load<GameObject>("Riftyard_Blockout");
             if (mapPrefab is not null)
             {
-                GameObject yard = Instantiate(mapPrefab, transform);
+                yard = Instantiate(mapPrefab, transform);
                 yard.name = "Riftyard";
                 yard.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 RecolorMap(yard);
@@ -421,6 +589,11 @@ namespace ChaosDoom.Runtime
                 ApplyColor(ground, new Color(0.10f, 0.11f, 0.14f));
             }
 
+            // Solid collision is baked from the rendered blockout itself so the
+            // simulation matches what the player sees (containers, crane mast,
+            // magnet container). Decks, ramps and the central pit stay visual.
+            _worldGrid = BuildWorldGrid(yard);
+
             var sun = new GameObject("Sun");
             sun.transform.SetParent(transform);
             sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
@@ -430,6 +603,47 @@ namespace ChaosDoom.Runtime
             light.color = new Color(1f, 0.93f, 0.82f);
 
             RenderSettings.ambientLight = new Color(0.24f, 0.27f, 0.34f);
+        }
+
+        /// <summary>
+        /// Builds the coarse solid-surface grid from the Riftyard renderers.
+        /// Each named prop raises its footprint to the top of its world-space
+        /// bounds; the arena rectangle is always clamped to [-31,31] x [-22,22].
+        /// </summary>
+        private static WorldGrid BuildWorldGrid(GameObject? yard)
+        {
+            var grid = new WorldGrid(
+                ArenaMinX,
+                ArenaMinZ,
+                GridCellSize,
+                Mathf.RoundToInt(ArenaWidth / GridCellSize),
+                Mathf.RoundToInt(ArenaDepth / GridCellSize));
+
+            if (yard is null) return grid;
+
+            foreach (Renderer renderer in yard.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer is null) continue;
+                if (!IsSolidMapObject(renderer.gameObject.name)) continue;
+
+                Bounds bounds = renderer.bounds;
+                grid.RaiseRect(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.max.y);
+            }
+
+            return grid;
+        }
+
+        private static bool IsSolidMapObject(string objectName)
+        {
+            if (objectName == "RF_MagnetContainer" || objectName == "RF_CraneMast") return true;
+            if (objectName.StartsWith("RF_ContainerBase_", StringComparison.Ordinal)) return true;
+            if (objectName.StartsWith("RF_Container_", StringComparison.Ordinal))
+            {
+                // Rib strips lie within their container's bounds; skip duplicates.
+                return objectName.IndexOf("_Rib", StringComparison.Ordinal) < 0;
+            }
+
+            return false;
         }
 
         private void RebuildViews()
@@ -600,6 +814,7 @@ namespace ChaosDoom.Runtime
                 return;
             }
 
+            DrawCastFlashes(viewW, viewH);
             DrawHud(viewW, viewH);
             DrawScoreboard(viewW);
             DrawCrosshair(viewW, viewH);
@@ -651,6 +866,21 @@ namespace ChaosDoom.Runtime
 
             GUI.Label(new Rect(textX, y + 112f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
 
+            if (_bannerRemaining > 0f && !string.IsNullOrEmpty(_bannerText))
+            {
+                float bannerW = Mathf.Min(540f, viewW - 24f);
+                float bannerX = (viewW - bannerW) * 0.5f;
+                float bannerY = y + 164f;
+                float fade = Mathf.Clamp01(_bannerRemaining / 0.3f);
+                Color previous = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.92f * fade);
+                GUI.Box(new Rect(bannerX, bannerY, bannerW, 40f), GUIContent.none);
+                GUI.color = new Color(_bannerColor.r, _bannerColor.g, _bannerColor.b, fade);
+                GUI.Label(new Rect(bannerX + 8f, bannerY + 6f, bannerW - 16f, 28f),
+                    Fit(_bannerText, _bannerStyle!, bannerW - 20f), _bannerStyle);
+                GUI.color = previous;
+            }
+
             if (player is not null && !player.IsAlive && !_simulation.IsOver)
             {
                 string respawn = player.RespawnRemaining > 0f
@@ -684,7 +914,84 @@ namespace ChaosDoom.Runtime
             GUI.DrawTexture(new Rect(cx - 1.5f, cy - 10f, 3f, 7f), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(cx - 1.5f, cy + 3f, 3f, 7f), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(cx - 1.5f, cy - 1.5f, 3f, 3f), Texture2D.whiteTexture);
+
+            if (_hitMarkerRemaining > 0f)
+            {
+                float alpha = Mathf.Clamp01(_hitMarkerRemaining / 0.18f);
+                GUI.color = _hitMarkerKill
+                    ? new Color(1f, 0.36f, 0.3f, alpha)
+                    : new Color(1f, 0.96f, 0.86f, alpha);
+                float offset = _hitMarkerKill ? 15f : 11f;
+                float tick = _hitMarkerKill ? 6f : 4f;
+                GUI.DrawTexture(new Rect(cx - offset - tick * 0.5f, cy - offset - tick * 0.5f, tick, tick), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(cx + offset - tick * 0.5f, cy - offset - tick * 0.5f, tick, tick), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(cx - offset - tick * 0.5f, cy + offset - tick * 0.5f, tick, tick), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(cx + offset - tick * 0.5f, cy + offset - tick * 0.5f, tick, tick), Texture2D.whiteTexture);
+            }
+
             GUI.color = previous;
+        }
+
+        private void DrawCastFlashes(float viewW, float viewH)
+        {
+            if (_castFlashes.Count == 0 || _camera is null) return;
+            EnsureRingTexture();
+            if (_ringTexture is null) return;
+
+            float halfFovTan = Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            Color previous = GUI.color;
+            for (int i = 0; i < _castFlashes.Count; i++)
+            {
+                CastFlash flash = _castFlashes[i];
+                Vector3 world = new Vector3(flash.Position.X, flash.Position.Y + 0.2f, flash.Position.Z);
+                Vector3 viewport = _camera.WorldToViewportPoint(world);
+                if (viewport.z <= 0.1f) continue;
+
+                float t = Mathf.Clamp01(flash.Age / flash.Duration);
+                float radius = Mathf.Lerp(flash.Radius * 0.35f, flash.Radius, 1f - Mathf.Pow(1f - t, 2f));
+                float pixelsPerMeter = (viewH * 0.5f) / Mathf.Max(0.01f, halfFovTan * viewport.z);
+                float size = Mathf.Clamp(radius * pixelsPerMeter, 8f, Mathf.Max(viewW, viewH) * 1.5f);
+                float cx = viewport.x * viewW;
+                float cy = (1f - viewport.y) * viewH;
+
+                Color color = flash.Color;
+                color.a *= 1f - t;
+                GUI.color = color;
+                GUI.DrawTexture(new Rect(cx - size, cy - size, size * 2f, size * 2f), _ringTexture);
+            }
+
+            GUI.color = previous;
+        }
+
+        private void EnsureRingTexture()
+        {
+            if (_ringTexture is not null) return;
+
+            const int size = 64;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "ChaosDoomCastRing",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) / size * 2f - 1f;
+                    float dy = (y + 0.5f) / size * 2f - 1f;
+                    float distance = Mathf.Sqrt(dx * dx + dy * dy);
+                    float disc = Mathf.Clamp01((0.98f - distance) / 0.05f) * 0.16f;
+                    float rim = Mathf.Exp(-Mathf.Pow((distance - 0.9f) / 0.065f, 2f));
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(disc + rim));
+                }
+            }
+
+            texture.SetPixels(pixels);
+            texture.Apply(false, true);
+            _ringTexture = texture;
         }
 
         private void DrawResult(float viewW, float viewH)
@@ -747,8 +1054,16 @@ namespace ChaosDoom.Runtime
 
         private static string Cooldown(CombatantState combatant, AbilitySlot slot)
         {
-            AbilityState state = combatant.Abilities.Get(slot);
+            AbilityState? state = combatant.Abilities.Get(slot);
             if (state is null) return "--";
+
+            // Ultimates are gated by charge, not just the 1 s cooldown: show
+            // the charge percentage until the bar is full.
+            if (state.Spec.IsUltimate && !combatant.UltimateReady)
+            {
+                return $"{combatant.NormalizedUltimate * 100f:0}%";
+            }
+
             if (state.IsReady) return "READY";
             return $"{state.Cooldown.RechargeRemaining:0.0}s";
         }
@@ -777,6 +1092,14 @@ namespace ChaosDoom.Runtime
 
             _centerSmall = new GUIStyle(_small)
             {
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false
+            };
+
+            _bannerStyle = new GUIStyle(_small)
+            {
+                fontSize = 22,
+                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false
             };

@@ -89,7 +89,7 @@ A broad, weathered man in a slab-like orange exo-rig. His right arm ends in a hy
 Below 35% HP, Rook gains **25% damage resistance** and **20% crowd-control reduction**. A low-health hum and cracked shield glow warn enemies that he is not dead yet.
 
 **Ability 1 — Bulwark Bash (8 s):**  
-Rook slams his shield forward in a 3.5 m cone. Enemies take **35 damage**, are knocked back **6 m**, and are staggered for **0.4 s**. Destructible props take double force.
+Rook slams his shield forward in a 3.5 m cone. Enemies take **35 damage**, are knocked back **6 m**, and are staggered for **0.4 s**. Destructible props take double force. *(MVP runtime approximates the cone as a 4.5 m radial bash so the cast is usable against ranged bots.)*
 
 **Ability 2 — Deploy Cover (18 s):**  
 Places a 2.5 m wide, 2.2 m tall energy barricade with **400 HP** for **14 s**. Enemy projectiles and bullets are blocked; allies can shoot through it. The barrier cannot be placed inside geometry or on a moving platform.

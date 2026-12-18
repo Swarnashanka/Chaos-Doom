@@ -211,6 +211,7 @@ Chaos Doom/
 ├── tests/ChaosDoom.Core.Tests/   xUnit suite + catalog validation
 ├── tools/BalanceReport/          generates docs/generated/BalanceReport.md
 ├── tools/MatchSim/               headless 4v4 TDM bot simulation
+├── tools/android/                one-time Android module + SDK/NDK/JDK installer
 └── .github/workflows/ci.yml      build, test, stale-report check, sim smoke test
 ```
 
@@ -222,7 +223,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (254 tests at time of writing)
+# Run the rules and content tests (268 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -244,6 +245,15 @@ dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -nographics -quit -buildTarget WebGL -projectPath game `
   -executeMethod ChaosDoom.Editor.BuildScript.BuildWebGL -logFile unity-webgl-build.log
+
+# One-time: install Unity Android Build Support plus SDK / NDK / OpenJDK.
+# This needs an administrator prompt; the script re-launches itself elevated.
+powershell -ExecutionPolicy Bypass -File tools/android/Install-UnityAndroidModule.ps1
+
+# Build the Android APK into game/Builds/Android/ChaosDoom.apk
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -buildTarget Android -projectPath game `
+  -executeMethod ChaosDoom.Editor.BuildScript.BuildAndroid -logFile unity-android-build.log
 
 # Regenerate the balance report from the catalogs
 dotnet run --project tools/BalanceReport

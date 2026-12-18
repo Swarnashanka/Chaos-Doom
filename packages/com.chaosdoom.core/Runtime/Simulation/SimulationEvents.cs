@@ -69,4 +69,39 @@ namespace ChaosDoom.Core.Simulation
             IsUltimate = isUltimate;
         }
     }
+
+    /// <summary>Why an ability press did not turn into a cast.</summary>
+    public enum AbilityCastFailure
+    {
+        Cooldown = 0,
+        UltimateNotCharged = 1,
+        RequiresAirborne = 2,
+        NoTarget = 3,
+        InvalidTarget = 4,
+        Stunned = 5,
+        Silenced = 6,
+        OutOfRange = 7,
+        NoLineOfSight = 8
+    }
+
+    /// <summary>
+    /// A rejected ability press. Lets the HUD tell the player why nothing
+    /// happened (still charging, no target in range, stunned, and so on)
+    /// instead of silently dropping the input.
+    /// </summary>
+    public readonly struct AbilityCastFailedEvent
+    {
+        public int CasterId { get; }
+        public string AbilityId { get; }
+        public int Slot { get; }
+        public AbilityCastFailure Reason { get; }
+
+        public AbilityCastFailedEvent(int casterId, string abilityId, int slot, AbilityCastFailure reason)
+        {
+            CasterId = casterId;
+            AbilityId = abilityId;
+            Slot = slot;
+            Reason = reason;
+        }
+    }
 }

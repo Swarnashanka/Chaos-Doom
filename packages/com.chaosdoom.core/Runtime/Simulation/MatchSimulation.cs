@@ -28,9 +28,26 @@ namespace ChaosDoom.Core.Simulation
         private readonly List<int> _order = new();
         private readonly Random _random;
         private int _nextZoneId = 1;
+        private WorldGrid? _world;
 
         public int Seed { get; }
         public TdmMatch Match { get; }
+
+        /// <summary>
+        /// Optional solid-surface grid (containers, pillars, arena bounds)
+        /// applied to combatant movement. Null keeps the flat-plane arena used
+        /// by the unit tests and the headless harness.
+        /// </summary>
+        public WorldGrid? World
+        {
+            get => _world;
+            set
+            {
+                _world = value;
+                for (int i = 0; i < _combatants.Count; i++) _combatants[i].World = value;
+            }
+        }
+
         public IReadOnlyList<CombatantState> Combatants => _combatants;
         public IReadOnlyList<ZoneState> Zones => _zones;
         public int TickCount { get; private set; }
@@ -45,6 +62,7 @@ namespace ChaosDoom.Core.Simulation
         public event Action<KillEvent>? Killed;
         public event Action<RespawnEvent>? Respawned;
         public event Action<AbilityCastEvent>? AbilityCast;
+        public event Action<AbilityCastFailedEvent>? AbilityCastFailed;
 
         public MatchSimulation(
             int seed = 1,
@@ -80,6 +98,7 @@ namespace ChaosDoom.Core.Simulation
             }
 
             _combatants.Add(combatant);
+            combatant.World = _world;
             combatant.Respawn(combatant.SpawnPoint, protectionSeconds: 0f);
         }
 
@@ -313,13 +332,40 @@ namespace ChaosDoom.Core.Simulation
             if (state is null) return;
 
             AbilitySpec spec = state.Spec;
-            if (!state.IsReady) return;
-            if (spec.IsUltimate && !caster.UltimateReady) return;
-            if (spec.RequiresAirborne && caster.IsGrounded) return;
+
+            void Fail(AbilityCastFailure reason)
+                => AbilityCastFailed?.Invoke(new AbilityCastFailedEvent(caster.Id, spec.Id, (int)slot, reason));
+
+            if (spec.IsUltimate && !caster.UltimateReady)
+            {
+                Fail(AbilityCastFailure.UltimateNotCharged);
+                return;
+            }
+
+            if (!state.IsReady)
+            {
+                Fail(AbilityCastFailure.Cooldown);
+                return;
+            }
+
+            if (spec.RequiresAirborne && caster.IsGrounded)
+            {
+                Fail(AbilityCastFailure.RequiresAirborne);
+                return;
+            }
 
             CombatantState? target = SelectAbilityTarget(caster, spec);
-            if (spec.TargetType == AbilityTargetType.Enemy && target is null) return;
-            if (spec.TargetType == AbilityTargetType.Ally && target is null) return;
+            if (spec.TargetType == AbilityTargetType.Enemy && target is null)
+            {
+                Fail(AbilityCastFailure.NoTarget);
+                return;
+            }
+
+            if (spec.TargetType == AbilityTargetType.Ally && target is null)
+            {
+                Fail(AbilityCastFailure.NoTarget);
+                return;
+            }
 
             float distance = target is null ? 0f : Vec3.Distance(caster.Position, target.Position);
             bool targetValid = spec.TargetType switch
@@ -337,13 +383,29 @@ namespace ChaosDoom.Core.Simulation
                 targetValid: targetValid);
 
             AbilityCastResult result = AbilityValidator.Validate(context, MathF.Max(spec.Range, 0.001f));
-            if (result != AbilityCastResult.Allowed) return;
+            if (result != AbilityCastResult.Allowed)
+            {
+                Fail(result switch
+                {
+                    AbilityCastResult.Stunned => AbilityCastFailure.Stunned,
+                    AbilityCastResult.Silenced => AbilityCastFailure.Silenced,
+                    AbilityCastResult.OutOfRange => AbilityCastFailure.OutOfRange,
+                    AbilityCastResult.NoLineOfSight => AbilityCastFailure.NoLineOfSight,
+                    _ => AbilityCastFailure.InvalidTarget
+                });
+                return;
+            }
 
-            if (!state.TryUse()) return;
+            if (!state.TryUse())
+            {
+                Fail(AbilityCastFailure.Cooldown);
+                return;
+            }
 
             if (spec.IsUltimate && !caster.TryConsumeUltimate())
             {
                 state.Refund();
+                Fail(AbilityCastFailure.UltimateNotCharged);
                 return;
             }
 
@@ -544,6 +606,12 @@ namespace ChaosDoom.Core.Simulation
 
         private void ApplyAbilityEffects(CombatantState caster, AbilitySpec spec, CombatantState? primary)
         {
+            // Area membership is decided once, before any effect runs. A
+            // knockback in an earlier effect must not push later effects
+            // (stun, burn, ...) out of their own area.
+            List<CombatantState>? areaEnemies = null;
+            List<CombatantState>? areaAllies = null;
+
             for (int i = 0; i < spec.Effects.Count; i++)
             {
                 AbilityEffect effect = spec.Effects[i];
@@ -558,24 +626,26 @@ namespace ChaosDoom.Core.Simulation
                         break;
 
                     case AbilityEffectTarget.AreaEnemies:
-                        ApplyAreaEffect(caster, spec, primary, effect, allies: false);
+                        areaEnemies ??= CollectAreaTargets(caster, spec, primary, allies: false);
+                        ApplyToArea(caster, spec, areaEnemies, effect);
                         break;
 
                     case AbilityEffectTarget.AreaAllies:
-                        ApplyAreaEffect(caster, spec, primary, effect, allies: true);
+                        areaAllies ??= CollectAreaTargets(caster, spec, primary, allies: true);
+                        ApplyToArea(caster, spec, areaAllies, effect);
                         break;
                 }
             }
         }
 
-        private void ApplyAreaEffect(
+        private List<CombatantState> CollectAreaTargets(
             CombatantState caster,
             AbilitySpec spec,
             CombatantState? primary,
-            in AbilityEffect effect,
             bool allies)
         {
             Vec3 center = primary?.Position ?? caster.Position;
+            var targets = new List<CombatantState>();
 
             for (int i = 0; i < _combatants.Count; i++)
             {
@@ -588,7 +658,22 @@ namespace ChaosDoom.Core.Simulation
                     continue;
                 }
 
-                ApplyAbilityEffect(caster, candidate, spec, effect);
+                targets.Add(candidate);
+            }
+
+            return targets;
+        }
+
+        private void ApplyToArea(
+            CombatantState caster,
+            AbilitySpec spec,
+            List<CombatantState> targets,
+            in AbilityEffect effect)
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (!targets[i].IsAlive) continue;
+                ApplyAbilityEffect(caster, targets[i], spec, effect);
             }
         }
 
