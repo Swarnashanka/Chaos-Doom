@@ -46,7 +46,10 @@ namespace ChaosDoom.Runtime
         private bool _networkSessionActive;
 
         private readonly Dictionary<int, GameObject> _views = new();
+        private readonly Dictionary<int, CombatantHuman> _humans = new();
         private readonly List<InputCommand> _inputs = new();
+        private GameObject? _humanPrefab;
+        private bool _humanPrefabChecked;
 
         private int _playerId;
         private float _yaw = 90f;
@@ -654,10 +657,28 @@ namespace ChaosDoom.Runtime
             }
 
             _views.Clear();
+            _humans.Clear();
+
+            if (!_humanPrefabChecked)
+            {
+                _humanPrefabChecked = true;
+                _humanPrefab = Resources.Load<GameObject>("Characters/Human_Base");
+                if (_humanPrefab is null)
+                {
+                    Debug.LogWarning("Human_Base prefab not found in Resources/Characters; falling back to capsule views.");
+                }
+            }
 
             for (int i = 0; i < _simulation.Combatants.Count; i++)
             {
                 CombatantState combatant = _simulation.Combatants[i];
+                GameObject? humanView = CreateHumanView(combatant);
+                if (humanView is not null)
+                {
+                    _views[combatant.Id] = humanView;
+                    continue;
+                }
+
                 GameObject capsule = GameObject.CreatePrimitive(PrimitiveType.Capsule);
                 capsule.name = $"{combatant.Name} [{combatant.Team}]";
                 capsule.transform.SetParent(transform);
@@ -679,6 +700,28 @@ namespace ChaosDoom.Runtime
             SyncViews();
         }
 
+        private GameObject? CreateHumanView(CombatantState combatant)
+        {
+            if (_humanPrefab is null) return null;
+
+            GameObject view = Instantiate(_humanPrefab, transform);
+            view.name = $"{combatant.Name} [{combatant.Team}]";
+            view.transform.SetPositionAndRotation(
+                new Vector3(combatant.Position.X, combatant.Position.Y, combatant.Position.Z),
+                Quaternion.Euler(0f, combatant.YawDegrees, 0f));
+
+            CombatantHuman? human = view.GetComponent<CombatantHuman>();
+            if (human is null) return view;
+
+            _humans[combatant.Id] = human;
+            Color tint = combatant.Team == TdmMatch.TeamA
+                ? new Color(1f, 0.62f, 0.30f)
+                : new Color(0.35f, 0.82f, 1f);
+            if (combatant.Id == _playerId) tint = Color.Lerp(tint, Color.white, 0.45f);
+            human.SetTeamTint(tint);
+            return view;
+        }
+
         private void SyncViews()
         {
             for (int i = 0; i < _simulation.Combatants.Count; i++)
@@ -690,10 +733,19 @@ namespace ChaosDoom.Runtime
                 if (view.activeSelf != visible) view.SetActive(visible);
                 if (!visible) continue;
 
-                view.transform.position = new Vector3(
-                    combatant.Position.X,
-                    combatant.Position.Y + 0.9f,
-                    combatant.Position.Z);
+                var feet = new Vector3(combatant.Position.X, combatant.Position.Y, combatant.Position.Z);
+                if (_humans.TryGetValue(combatant.Id, out CombatantHuman human) && human is not null)
+                {
+                    // The human faces its authoritative aim yaw so the held
+                    // weapon points along the simulated shot ray.
+                    view.transform.SetPositionAndRotation(
+                        feet,
+                        Quaternion.Euler(0f, combatant.YawDegrees, 0f));
+                    human.TickVisual(combatant, Time.deltaTime);
+                    continue;
+                }
+
+                view.transform.position = feet + Vector3.up * 0.9f;
 
                 if (combatant.Velocity.SqrMagnitude > 0.01f)
                 {

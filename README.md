@@ -376,13 +376,60 @@ Player builds read the same catalogs from StreamingAssets. The
 On Android and WebGL, StreamingAssets lives inside an archive or is served over
 HTTP, so `ContentCatalog.Prepare()` fetches the catalogs with `UnityWebRequest`
 and keeps their text in memory once at boot before the synchronous loader runs.
-Desktop and the editor read the files directly. The primitive capsule views and
-over-the-shoulder aim camera are placeholders for the authored levels; the
+Desktop and the editor read the files directly. Combatants render as rigged
+humanoids driven by the simulation (see the human character pipeline below);
+a capsule primitive remains only as a fallback when the human prefab is
+absent. The maps are still blockout placeholders for the authored levels; the
 simulation, input loop, and catalog loading are the real systems.
 
 Opening `game/` in Unity resolves the local core package automatically. The
 project has been verified with **Unity 6.6 (6000.6.12f1)**; the manifest pins the
 package versions bundled with that editor.
+
+### Human character pipeline
+
+All eight combatants share one rigged humanoid dummy; the simulation stays the
+brain and `CombatantHuman` only projects its state onto the rig. The shared mesh,
+rig and animation clips are **CC0** (public domain) source art:
+
+- **Body + rig:** Quaternius *Universal Base Characters* —
+  `Art/Characters/Human/Human_Base.fbx` (humanoid avatar; PBR textures under
+  `Textures/`, Standard-shader materials under `Materials/`, licence in
+  `License.txt`).
+- **Animation clips:** Quaternius *Universal Animation Library* —
+  `Art/Animations/UAL/AnimationLibrary_Unity_Standard.fbx` (46 humanoid takes,
+  licence in `License.txt`).
+- **Held weapon:** our own `VK7_Chatter.fbx`, copied into `Resources/Weapons/`.
+
+`ChaosDoom.Editor.CharacterPipeline.BuildHuman` configures the humanoid
+importers (looping clips, baked root motion, Humanoid avatars), creates the
+masked upper-body `AvatarMask` and `HumanAnimator.controller`, and saves
+`Resources/Characters/Human_Base.prefab`. At runtime `CombatantHuman` mounts the
+weapon in the right-hand socket (grip solved against the aim pose) and feeds the
+Animator from `CombatantState` every frame:
+
+| Layer | States | Driven by |
+| --- | --- | --- |
+| 0 `Locomotion` | `Locomotion` 1D blend (Idle → Walk → Jog → Sprint), `JumpStart` → `Air` → `Land` | horizontal speed, `IsGrounded`, `Velocity.Y` |
+| 1 `UpperBody` (masked to body, head, arms, fingers) | `Aim`, `Shoot`, `Reload` | `Weapon.IsReloading`, ammo drop per shot, shoot/reload clip speed matched to the weapon's fire interval and reload time |
+
+Each body faces its authoritative `YawDegrees` (so the held weapon lines up with
+the simulated shot ray) and takes a team tint — orange vs cyan, lightened for
+the local player — applied through a `MaterialPropertyBlock` so shared materials
+are never mutated.
+
+```powershell
+# Rebuild the humanoid prefab, controller and mask from the source art
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.CharacterPipeline.BuildHuman -logFile character-build.log
+
+# Render a pose sheet (needs a graphics device, so no -nographics) to
+# game/artifacts/character-preview/ (gitignored) for tuning the grip
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.CharacterPipeline.RenderPreviewSheet -logFile character-preview.log
+```
 
 ### Play online (Fusion)
 

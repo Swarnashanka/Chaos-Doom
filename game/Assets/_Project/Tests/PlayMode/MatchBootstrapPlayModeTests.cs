@@ -65,6 +65,34 @@ namespace ChaosDoom.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator Bootstrap_SpawnsHumanViewsWithMountedWeapons()
+        {
+            yield return null;
+
+            MatchBootstrap bootstrap = Object.FindAnyObjectByType<MatchBootstrap>();
+            if (bootstrap is null)
+            {
+                var root = new GameObject("Test Match");
+                bootstrap = root.AddComponent<MatchBootstrap>();
+                yield return null;
+            }
+
+            yield return WaitForSimulation(bootstrap);
+            yield return null; // let SyncViews run at least once
+
+            CombatantHuman[] humans = bootstrap.GetComponentsInChildren<CombatantHuman>(true);
+            Assert.AreEqual(8, humans.Length, "Every combatant should render as a humanoid view.");
+
+            foreach (CombatantHuman human in humans)
+            {
+                Assert.IsNotNull(human.animator, $"{human.name} is missing its Animator.");
+                Assert.IsNotNull(human.animator.runtimeAnimatorController, $"{human.name} has no AnimatorController.");
+                Assert.IsNotNull(human.RightHand, $"{human.name} has no humanoid right-hand bone.");
+                Assert.IsNotNull(human.WeaponInstance, $"{human.name} did not mount its held weapon.");
+            }
+        }
+
         private static IEnumerator WaitForSimulation(MatchBootstrap bootstrap)
         {
             float deadline = Time.realtimeSinceStartup + 10f;
