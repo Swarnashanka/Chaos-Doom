@@ -266,7 +266,7 @@ A 0.1× difference is noticeable but not oppressive. No hero is slower than 5.4 
 | Parameter | Value |
 |---|---|
 | Fuel capacity | 100 |
-| Fuel consumption | 25/s |
+| Fuel consumption | 50/s |
 | Base thrust acceleration | 34 m/s² upward (net +14 after gravity) |
 | Max ascent speed | 7.5 m/s |
 | Horizontal thrust | 12 m/s² |

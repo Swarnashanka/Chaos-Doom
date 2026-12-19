@@ -34,8 +34,12 @@ namespace ChaosDoom.Runtime
 
         [Header("Camera")]
         public float mouseSensitivity = 2.2f;
-        public float cameraDistance = 9f;
-        public float cameraHeight = 5f;
+        [Tooltip("Distance from the aim pivot behind the hero (GDD 4.1: 4.2 m).")]
+        public float cameraDistance = 4.2f;
+        [Tooltip("Vertical offset of the boom above the aim pivot.")]
+        public float cameraHeight = 0.55f;
+        [Tooltip("Over-the-shoulder offset to the right of the aim pivot.")]
+        public float cameraShoulder = 0.55f;
 
         private MatchSimulation _simulation = null!;
         private HeroCatalogData _heroes = null!;
@@ -534,8 +538,38 @@ namespace ChaosDoom.Runtime
             var flatRight = new Vector3(Mathf.Cos(yawRadians), 0f, -Mathf.Sin(yawRadians));
 
             Vector3 pivot = new(player.Position.X, player.Position.Y + 1.55f, player.Position.Z);
-            Vector3 desired = pivot - aim * cameraDistance + Vector3.up * 1.6f + flatRight * 0.9f;
-            if (desired.y < 0.5f) desired.y = 0.5f;
+            Vector3 boom = -aim * cameraDistance + Vector3.up * cameraHeight + flatRight * cameraShoulder;
+            Vector3 desired = pivot + boom;
+
+            if (_worldGrid is not null)
+            {
+                // Pull the third-person boom in before it enters terrain, a
+                // container, the crane, a catwalk, a plaza deck or the press.
+                const int probes = 14;
+                float reach = 1f;
+                for (int i = 1; i <= probes; i++)
+                {
+                    float t = i / (float)probes;
+                    Vector3 probe = pivot + boom * t;
+                    if (_worldGrid.IsSolidAt(probe.x, probe.y, probe.z))
+                    {
+                        reach = Mathf.Max(0.12f, (i - 1) / (float)probes);
+                        break;
+                    }
+                }
+
+                desired = pivot + boom * reach;
+
+                // Keep the lens above the terrain at its own horizontal
+                // position, so it follows the hero down into the Riftyard pit
+                // instead of snapping up to the old fixed world-height floor.
+                float floor = _worldGrid.HeightAt(desired.x, desired.z) + 0.35f;
+                if (desired.y < floor) desired.y = floor;
+            }
+            else if (desired.y < 0.35f)
+            {
+                desired.y = 0.35f;
+            }
 
             if (!_cameraSnapped)
             {
@@ -593,8 +627,11 @@ namespace ChaosDoom.Runtime
             }
 
             // Solid collision is baked from the rendered blockout itself so the
-            // simulation matches what the player sees (containers, crane mast,
-            // magnet container). Decks, ramps and the central pit stay visual.
+            // simulation matches what the player sees: the sunken pit and its
+            // ramps, the raised spawn docks, containers, the crane (mast, arms,
+            // cab, jib, counterweight and cable), catwalks, the suspended magnet
+            // container, the compactor press and the plaza decks over the
+            // underground corridor.
             _worldGrid = BuildWorldGrid(yard);
 
             var sun = new GameObject("Sun");
@@ -609,9 +646,24 @@ namespace ChaosDoom.Runtime
         }
 
         /// <summary>
-        /// Builds the coarse solid-surface grid from the Riftyard renderers.
-        /// Each named prop raises its footprint to the top of its world-space
-        /// bounds; the arena rectangle is always clamped to [-31,31] x [-22,22].
+        /// Builds the coarse collision world from the Riftyard renderers.
+        ///
+        /// <para><b>Terrain (heightfield):</b> flat arena floor at y=0 by
+        /// default; the pit floor and under-plaza corridor are lowered to
+        /// -4.7 and bridged to the two lane ramps (the walkable underground
+        /// site); the spawn decks and their ramps are raised to match the
+        /// blockout. Containers, the crane mast, pit walls and pit pillars
+        /// raise their footprint cells.</para>
+        ///
+        /// <para><b>Floating solids (boxes with a vertical extent):</b> the
+        /// four plaza decks, catwalks and rails, crane cab/jib/counterweight/
+        /// cable, the sloped crane arms (split into short segments so the top
+        /// follows the real beam), the magnet container and the compactor
+        /// press. Combatants can walk under them, collide with them and land
+        /// on them.</para>
+        ///
+        /// The playable arena rectangle stays [-31,31] x [-22,22]; leaving it
+        /// is allowed and drains health in the simulation.
         /// </summary>
         private static WorldGrid BuildWorldGrid(GameObject? yard)
         {
@@ -624,27 +676,201 @@ namespace ChaosDoom.Runtime
 
             if (yard is null) return grid;
 
+            // Terrain first so the structures raised/shaped below win.
+            PaintPitTerrain(grid);
+            PaintSpawnDocks(grid);
+
             foreach (Renderer renderer in yard.GetComponentsInChildren<Renderer>(true))
             {
                 if (renderer is null) continue;
-                if (!IsSolidMapObject(renderer.gameObject.name)) continue;
-
+                string objectName = renderer.gameObject.name;
                 Bounds bounds = renderer.bounds;
-                grid.RaiseRect(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.max.y);
+
+                if (objectName == "RF_CraneArm_E" || objectName == "RF_CraneArm_W")
+                {
+                    AddSlopedCraneArm(grid, bounds);
+                    continue;
+                }
+
+                if (IsSolidBoxMapObject(objectName))
+                {
+                    grid.AddSolidBox(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.min.y, bounds.max.y);
+                    continue;
+                }
+
+                if (IsSolidMapObject(objectName))
+                {
+                    grid.RaiseRect(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.max.y);
+                }
             }
 
             return grid;
         }
 
+        // Riftyard pit dimensions from the blockout: the walled pit sits in the
+        // middle of the plaza with a lowered pit floor that runs under the plaza
+        // ring, and two ramps drop from the east/west lanes (|x| 17.23) down to
+        // the corridor (|x| 11.17). The ramp's upper walk surface starts at
+        // -4.27 (the -4.67 bound is the slab underside) and reaches +0.07.
+        private const float PitFloorY = -4.7f;
+        private const float PitRampInnerX = 11.17f;
+        private const float PitRampKneeX = 16.92f;
+        private const float PitRampOuterX = 17.23f;
+        private const float PitRampInnerY = -4.27f;
+        private const float PitRampHighY = 0.07f;
+        private const float PitRampHalfWidth = 2.7f;
+
+        // Spawn dock decks and their on-ramps (blockout RF_NorthSpawn_* /
+        // RF_SouthDock_*). The ramp surface runs from y=-0.82 at |z|=12.01 to
+        // y=2.62 at |z|=20.99; the deck top is 1.8.
+        private const float SpawnDeckTopY = 1.8f;
+        private const float SpawnRampInnerZ = 12.01f;
+        private const float SpawnRampOuterZ = 20.99f;
+        private const float SpawnRampInnerY = -0.82f;
+        private const float SpawnRampOuterY = 2.62f;
+
+        private static void PaintPitTerrain(WorldGrid grid)
+        {
+            // Visible pit floor (RF_PitFloor, x +-10, z +-8). The cells under
+            // the plaza decks stay at this height so the under-plaza corridor
+            // is walkable; the plaza decks themselves are added as boxes so
+            // their tops remain solid at y=0.
+            grid.SetHeightRect(-10f, -8f, 10f, 8f, PitFloorY);
+
+            // The 1 m strip between the pit floor and the foot of each ramp.
+            grid.SetHeightRect(10f, -PitRampHalfWidth, 11f, PitRampHalfWidth, PitFloorY);
+            grid.SetHeightRect(-11f, -PitRampHalfWidth, -10f, PitRampHalfWidth, PitFloorY);
+
+            // Walkable ramp cells. Heights are sampled at cell centers and the
+            // ramp starts flat at its low surface so a grounded combatant can
+            // step from the pit floor (0.43 m) onto every ramp cell (<= 0.45 m).
+            float slope = (PitRampHighY - PitRampInnerY) / (PitRampKneeX - PitRampInnerX);
+            for (int column = 0; column < grid.Columns; column++)
+            {
+                float cx = grid.OriginX + (column + 0.5f) * grid.CellSize;
+                float ax = Mathf.Abs(cx);
+                if (ax < PitRampInnerX || ax > PitRampOuterX) continue;
+
+                // The first cell keeps the ramp's low-edge height instead of
+                // its steeper centre sample, so the step off the pit floor is
+                // 0.43 m and the following cells climb at <= 0.44 m each.
+                float height = PitRampInnerY;
+                if (ax >= PitRampInnerX + grid.CellSize)
+                {
+                    float clamped = Mathf.Clamp(ax, PitRampInnerX, PitRampKneeX);
+                    height = PitRampInnerY + (clamped - PitRampInnerX) * slope;
+                }
+
+                for (int row = 0; row < grid.Rows; row++)
+                {
+                    float cz = grid.OriginZ + (row + 0.5f) * grid.CellSize;
+                    if (Mathf.Abs(cz) > PitRampHalfWidth) continue;
+                    grid.SetHeightAt(cx, cz, height);
+                }
+            }
+        }
+
+        private static void PaintSpawnDocks(WorldGrid grid)
+        {
+            float rampSlope = (SpawnRampOuterY - SpawnRampInnerY) / (SpawnRampOuterZ - SpawnRampInnerZ);
+            for (int column = 0; column < grid.Columns; column++)
+            {
+                float cx = grid.OriginX + (column + 0.5f) * grid.CellSize;
+                float ax = Mathf.Abs(cx);
+                if (ax > 17f) continue;
+
+                for (int row = 0; row < grid.Rows; row++)
+                {
+                    float cz = grid.OriginZ + (row + 0.5f) * grid.CellSize;
+                    float az = Mathf.Abs(cz);
+
+                    if (az >= 19f)
+                    {
+                        // Spawn decks (RF_NorthSpawn_Deck / RF_SouthDock_Deck).
+                        grid.SetHeightAt(cx, cz, SpawnDeckTopY);
+                    }
+                    else if (ax >= 7.75f && ax <= 15.25f &&
+                             az >= SpawnRampInnerZ && az <= SpawnRampOuterZ)
+                    {
+                        // Spawn ramps (RF_NorthSpawn_Ramp* / RF_SouthDock_Ramp*).
+                        float height = SpawnRampInnerY + (az - SpawnRampInnerZ) * rampSlope;
+                        if (height > 0f) grid.SetHeightAt(cx, cz, height);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The crane arms are diagonal beams: each rises linearly from the mast
+        /// (y 8.66..9.34 at the centre) to the tip (y 11.16..11.84 at |x|=16).
+        /// Splitting them into short boxes keeps the collidable top on the
+        /// visible beam instead of a 3 m thick slab, and each 0.31 m step is
+        /// small enough to walk along the arm once landed on.
+        /// </summary>
+        private static void AddSlopedCraneArm(WorldGrid grid, Bounds bounds)
+        {
+            const int segments = 8;
+            const float beamThickness = 0.68f;
+
+            bool innerIsMax = Mathf.Abs(bounds.max.x) < Mathf.Abs(bounds.min.x);
+            float innerX = innerIsMax ? bounds.max.x : bounds.min.x;
+            float outerX = innerIsMax ? bounds.min.x : bounds.max.x;
+            float rise = Mathf.Max(0f, bounds.max.y - bounds.min.y - beamThickness);
+
+            for (int i = 0; i < segments; i++)
+            {
+                float t0 = i / (float)segments;
+                float t1 = (i + 1) / (float)segments;
+                float x0 = Mathf.Lerp(innerX, outerX, t0);
+                float x1 = Mathf.Lerp(innerX, outerX, t1);
+
+                grid.AddSolidBox(
+                    Mathf.Min(x0, x1),
+                    bounds.min.z,
+                    Mathf.Max(x0, x1),
+                    bounds.max.z,
+                    bounds.min.y + rise * t0,
+                    bounds.min.y + beamThickness + rise * t1);
+            }
+        }
+
+        /// <summary>Heightfield column solids raised to the top of their rendered bounds.</summary>
         private static bool IsSolidMapObject(string objectName)
         {
-            if (objectName == "RF_MagnetContainer" || objectName == "RF_CraneMast") return true;
+            if (objectName == "RF_CraneMast" || objectName == "RF_CraneMastFoot") return true;
+            if (objectName.StartsWith("RF_PitWall_", StringComparison.Ordinal)) return true;
+            if (objectName.StartsWith("RF_PitPillar_", StringComparison.Ordinal)) return true;
             if (objectName.StartsWith("RF_ContainerBase_", StringComparison.Ordinal)) return true;
             if (objectName.StartsWith("RF_Container_", StringComparison.Ordinal))
             {
                 // Rib strips lie within their container's bounds; skip duplicates.
                 return objectName.IndexOf("_Rib", StringComparison.Ordinal) < 0;
             }
+
+            return false;
+        }
+
+        /// <summary>Overhanging or floating solids stored as boxes with a vertical extent.</summary>
+        private static bool IsSolidBoxMapObject(string objectName)
+        {
+            if (objectName == "RF_Plaza_E" || objectName == "RF_Plaza_W" ||
+                objectName == "RF_Plaza_N" || objectName == "RF_Plaza_S")
+            {
+                return true;
+            }
+
+            if (objectName == "RF_Catwalk_E" || objectName == "RF_Catwalk_W") return true;
+            if (objectName.StartsWith("RF_CatwalkTopRail_", StringComparison.Ordinal)) return true;
+
+            if (objectName == "RF_CraneCab" || objectName == "RF_CraneJib" ||
+                objectName == "RF_CraneCounterJib" || objectName == "RF_CraneCounterweight" ||
+                objectName == "RF_CraneCable")
+            {
+                return true;
+            }
+
+            if (objectName == "RF_MagnetContainer") return true;
+            if (objectName == "RF_CompactorPress") return true;
 
             return false;
         }

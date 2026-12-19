@@ -36,8 +36,25 @@ public sealed class MovementTests
         bool thrusting = jetpack.Tick(1f, thrustRequested: true, grounded: false);
 
         Assert.True(thrusting);
-        Assert.Equal(75f, jetpack.Fuel, 4);
+        Assert.Equal(50f, jetpack.Fuel, 4);
         Assert.True(jetpack.IsThrusting);
+    }
+
+    [Fact]
+    public void Jetpack_FullBurnLastsTwoSeconds()
+    {
+        var jetpack = new JetpackState();
+
+        int burnTicks = 0;
+        while (jetpack.Tick(1f / 30f, thrustRequested: true, grounded: false))
+        {
+            burnTicks++;
+        }
+
+        // Float rounding can leave a tiny sliver for one extra tick.
+        Assert.InRange(burnTicks, 60, 61);
+        Assert.True(jetpack.IsEmpty);
+        Assert.Equal(0f, jetpack.Fuel, 4);
     }
 
     [Fact]
@@ -45,13 +62,13 @@ public sealed class MovementTests
     {
         var jetpack = new JetpackState();
         jetpack.Tick(1f, thrustRequested: true, grounded: false);
-        Assert.Equal(75f, jetpack.Fuel, 4);
+        Assert.Equal(50f, jetpack.Fuel, 4);
 
         jetpack.Tick(0.8f, thrustRequested: false, grounded: true);
-        Assert.Equal(75f, jetpack.Fuel, 4);
+        Assert.Equal(50f, jetpack.Fuel, 4);
 
         jetpack.Tick(1f, thrustRequested: false, grounded: true);
-        Assert.Equal(89f, jetpack.Fuel, 4);
+        Assert.Equal(64f, jetpack.Fuel, 4);
     }
 
     [Fact]
@@ -61,10 +78,10 @@ public sealed class MovementTests
         jetpack.Tick(1f, thrustRequested: true, grounded: false);
 
         jetpack.Tick(1.5f, thrustRequested: false, grounded: false);
-        Assert.Equal(75f, jetpack.Fuel, 4);
+        Assert.Equal(50f, jetpack.Fuel, 4);
 
         jetpack.Tick(1f, thrustRequested: false, grounded: false);
-        Assert.Equal(80f, jetpack.Fuel, 4);
+        Assert.Equal(55f, jetpack.Fuel, 4);
     }
 
     [Fact]
@@ -81,7 +98,7 @@ public sealed class MovementTests
     public void Jetpack_RefillAndResetClampToCapacity()
     {
         var jetpack = new JetpackState();
-        jetpack.Tick(2f, thrustRequested: true, grounded: false);
+        jetpack.Tick(1f, thrustRequested: true, grounded: false);
         Assert.Equal(50f, jetpack.Fuel, 4);
 
         jetpack.Refill(100f);
@@ -95,7 +112,7 @@ public sealed class MovementTests
     public void Jetpack_NormalizedFuelTracksCapacity()
     {
         var jetpack = new JetpackState();
-        jetpack.Tick(2f, thrustRequested: true, grounded: false);
+        jetpack.Tick(1f, thrustRequested: true, grounded: false);
 
         Assert.Equal(0.5f, jetpack.NormalizedFuel, 4);
     }

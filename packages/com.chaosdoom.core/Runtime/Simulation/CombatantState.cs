@@ -45,6 +45,9 @@ namespace ChaosDoom.Core.Simulation
         /// <summary>Ledge height a grounded combatant walks up without jumping.</summary>
         public const float StepHeight = 0.45f;
 
+        /// <summary>Vertical extent of the capsule against solid boxes and ceilings.</summary>
+        public const float BodyHeight = WorldGrid.CombatantHeight;
+
         public HealthState Health { get; }
         public JetpackState Jetpack { get; }
         public StatusEffectSet Statuses { get; } = new();
@@ -259,14 +262,15 @@ namespace ChaosDoom.Core.Simulation
                 return;
             }
 
+            float feetY = Position.Y;
             float x = Position.X;
             float z = Position.Z;
-            float maxStep = Position.Y + StepHeight;
+            float step = IsGrounded ? StepHeight : StepHeight * 0.45f;
+            float maxStep = feetY + step;
             float targetX = x + delta.X;
             float targetZ = z + delta.Z;
-            World.Clamp(ref targetX, ref targetZ, BodyRadius);
 
-            if (!World.IsBlocked(targetX, targetZ, BodyRadius, maxStep))
+            if (!World.IsBlocked(targetX, targetZ, BodyRadius, feetY, maxStep, BodyHeight))
             {
                 x = targetX;
                 z = targetZ;
@@ -275,8 +279,7 @@ namespace ChaosDoom.Core.Simulation
             {
                 float slideX = targetX;
                 float slideZ = z;
-                World.Clamp(ref slideX, ref slideZ, BodyRadius);
-                if (!World.IsBlocked(slideX, slideZ, BodyRadius, maxStep))
+                if (!World.IsBlocked(slideX, slideZ, BodyRadius, feetY, maxStep, BodyHeight))
                 {
                     x = slideX;
                     z = slideZ;
@@ -285,8 +288,7 @@ namespace ChaosDoom.Core.Simulation
                 {
                     slideX = x;
                     slideZ = targetZ;
-                    World.Clamp(ref slideX, ref slideZ, BodyRadius);
-                    if (!World.IsBlocked(slideX, slideZ, BodyRadius, maxStep))
+                    if (!World.IsBlocked(slideX, slideZ, BodyRadius, feetY, maxStep, BodyHeight))
                     {
                         x = slideX;
                         z = slideZ;
@@ -294,7 +296,7 @@ namespace ChaosDoom.Core.Simulation
                 }
             }
 
-            Position = new Vec3(x, Position.Y, z);
+            Position = new Vec3(x, feetY, z);
         }
 
         /// <summary>Records a kill and returns the victim to the respawn queue.</summary>
@@ -399,9 +401,11 @@ namespace ChaosDoom.Core.Simulation
             float z = Position.Z;
             float targetX = x + horizontalX * deltaTime;
             float targetZ = z + horizontalZ * deltaTime;
-            World.Clamp(ref targetX, ref targetZ, BodyRadius);
 
-            if (!World.IsBlocked(targetX, targetZ, BodyRadius, maxStep))
+            // Leaving the arena rectangle is allowed: the simulation drains
+            // health while the combatant is out of bounds. Only solid geometry
+            // blocks the move here.
+            if (!World.IsBlocked(targetX, targetZ, BodyRadius, feetY, maxStep, BodyHeight))
             {
                 x = targetX;
                 z = targetZ;
@@ -412,8 +416,7 @@ namespace ChaosDoom.Core.Simulation
                 // stop all momentum and bots do not wedge on container corners.
                 float slideX = targetX;
                 float slideZ = z;
-                World.Clamp(ref slideX, ref slideZ, BodyRadius);
-                if (!World.IsBlocked(slideX, slideZ, BodyRadius, maxStep))
+                if (!World.IsBlocked(slideX, slideZ, BodyRadius, feetY, maxStep, BodyHeight))
                 {
                     x = slideX;
                     z = slideZ;
@@ -422,8 +425,7 @@ namespace ChaosDoom.Core.Simulation
                 {
                     slideX = x;
                     slideZ = targetZ;
-                    World.Clamp(ref slideX, ref slideZ, BodyRadius);
-                    if (!World.IsBlocked(slideX, slideZ, BodyRadius, maxStep))
+                    if (!World.IsBlocked(slideX, slideZ, BodyRadius, feetY, maxStep, BodyHeight))
                     {
                         x = slideX;
                         z = slideZ;
@@ -436,9 +438,21 @@ namespace ChaosDoom.Core.Simulation
                 }
             }
 
-            float support = World.HeightAt(x, z);
-            bool supportReachable = support <= feetY + stepHeight;
+            float support = World.SupportHeightAt(x, z, feetY, stepHeight);
+            bool supportReachable = support <= maxStep;
             float newY = feetY + vertical * deltaTime;
+
+            if (vertical > 0f)
+            {
+                // Crane beams, catwalks and deck undersides are real ceilings:
+                // jetpack thrust stops instead of passing through them.
+                float ceiling = World.CeilingHeightAt(x, z, BodyRadius, feetY);
+                if (newY + BodyHeight > ceiling)
+                {
+                    newY = MathF.Max(feetY, ceiling - BodyHeight);
+                    vertical = 0f;
+                }
+            }
 
             if (!supportReachable)
             {
@@ -449,23 +463,30 @@ namespace ChaosDoom.Core.Simulation
                 if (vertical < 0f) vertical = 0f;
                 IsGrounded = false;
             }
-            else if (vertical <= 0f && support >= feetY - 0.02f)
-            {
-                // Standing still or stepping up a small ledge / ramp.
-                newY = support;
-                vertical = 0f;
-                IsGrounded = true;
-            }
-            else if (newY <= support)
-            {
-                // Landing on the floor, a container roof, or the crane base.
-                newY = support;
-                if (vertical < 0f) vertical = 0f;
-                IsGrounded = true;
-            }
             else
             {
-                IsGrounded = false;
+                float snapDown = groundedBeforeStep ? stepHeight : 0.02f;
+                if (vertical <= 0f && support >= feetY - snapDown)
+                {
+                    // Standing still, stepping up a small ledge or ramp cell, or
+                    // walking down a ramp step no taller than StepHeight stays
+                    // glued to the ground instead of hopping into the air.
+                    newY = support;
+                    vertical = 0f;
+                    IsGrounded = true;
+                }
+                else if (newY <= support)
+                {
+                    // Landing on the floor, a container roof, the pit floor or
+                    // a catwalk/crane beam.
+                    newY = support;
+                    if (vertical < 0f) vertical = 0f;
+                    IsGrounded = true;
+                }
+                else
+                {
+                    IsGrounded = false;
+                }
             }
 
             Position = new Vec3(x, newY, z);

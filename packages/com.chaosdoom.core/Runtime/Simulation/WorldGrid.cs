@@ -1,21 +1,49 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 
 namespace ChaosDoom.Core.Simulation
 {
     /// <summary>
-    /// Coarse solid-surface grid used by the authoritative movement simulation.
-    /// Each cell stores the height of the top of solid geometry (0 is the arena
-    /// floor). A cell whose top is above a combatant's feet blocks horizontal
-    /// movement, so containers and pillars are solid while still being
-    /// climbable with the jetpack. <see cref="Clamp"/> keeps combatants inside
-    /// the playable rectangle.
+    /// Coarse collision world used by the authoritative movement simulation.
+    /// Each cell stores the height of the top of the terrain (0 is the arena
+    /// floor; the Riftyard pit corridor is lowered below it). A cell whose top
+    /// is above a combatant's reachable step blocks horizontal movement, so
+    /// containers and pillars are solid while still being climbable with the
+    /// jetpack. Floating or overhanging geometry (crane beams, catwalks, the
+    /// magnet container, plaza decks over the sunken corridor) is stored as
+    /// axis-aligned solid boxes with a vertical extent, so combatants can walk
+    /// beneath it, collide with it at its real height, land on top of it, and
+    /// bump their heads on its underside.
     ///
     /// The grid is deliberately engine-independent: the Unity bootstrap bakes
     /// it from the Riftyard renderers, while tests build tiny grids by hand.
     /// </summary>
     public sealed class WorldGrid
     {
+        /// <summary>Height of the combatant collision body used against solid boxes.</summary>
+        public const float CombatantHeight = 1.8f;
+
+        private readonly struct SolidBox
+        {
+            public readonly float MinX;
+            public readonly float MinZ;
+            public readonly float MaxX;
+            public readonly float MaxZ;
+            public readonly float MinY;
+            public readonly float MaxY;
+
+            public SolidBox(float minX, float minZ, float maxX, float maxZ, float minY, float maxY)
+            {
+                MinX = minX;
+                MinZ = minZ;
+                MaxX = maxX;
+                MaxZ = maxZ;
+                MinY = minY;
+                MaxY = maxY;
+            }
+        }
+
         public float OriginX { get; }
         public float OriginZ { get; }
         public float CellSize { get; }
@@ -24,6 +52,9 @@ namespace ChaosDoom.Core.Simulation
         public float DefaultHeight { get; }
 
         private readonly float[] _heights;
+        private readonly List<SolidBox> _boxes = new();
+
+        public int BoxCount => _boxes.Count;
 
         public WorldGrid(
             float originX,
@@ -64,7 +95,6 @@ namespace ChaosDoom.Core.Simulation
         /// <summary>Raises every cell touched by the rectangle to at least <paramref name="height"/>.</summary>
         public void RaiseRect(float minX, float minZ, float maxX, float maxZ, float height)
         {
-            if (height <= DefaultHeight) return;
             if (maxX < minX) (minX, maxX) = (maxX, minX);
             if (maxZ < minZ) (minZ, maxZ) = (maxZ, minZ);
 
@@ -84,10 +114,178 @@ namespace ChaosDoom.Core.Simulation
         }
 
         /// <summary>
-        /// True when the circle overlaps any cell whose surface is higher than
-        /// <paramref name="maxStepHeight"/> (the height a combatant can step onto).
+        /// Assigns <paramref name="height"/> to every cell whose center lies
+        /// inside the rectangle, raising or lowering it. Used to carve the
+        /// Riftyard pit floor and paint ramps without touching the surrounding
+        /// ground.
+        /// </summary>
+        public void SetHeightRect(float minX, float minZ, float maxX, float maxZ, float height)
+        {
+            if (maxX < minX) (minX, maxX) = (maxX, minX);
+            if (maxZ < minZ) (minZ, maxZ) = (maxZ, minZ);
+
+            const float epsilon = 1e-4f;
+            int firstColumn = Math.Max(0, (int)MathF.Ceiling((minX - OriginX) / CellSize - 0.5f - epsilon));
+            int lastColumn = Math.Min(Columns - 1, (int)MathF.Floor((maxX - OriginX) / CellSize - 0.5f + epsilon));
+            int firstRow = Math.Max(0, (int)MathF.Ceiling((minZ - OriginZ) / CellSize - 0.5f - epsilon));
+            int lastRow = Math.Min(Rows - 1, (int)MathF.Floor((maxZ - OriginZ) / CellSize - 0.5f + epsilon));
+
+            for (int row = firstRow; row <= lastRow; row++)
+            {
+                int offset = row * Columns;
+                for (int column = firstColumn; column <= lastColumn; column++)
+                {
+                    _heights[offset + column] = height;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Sets the height of the single cell containing the point, raising or
+        /// lowering it. Used to carve the Riftyard pit and paint walkable ramps.
+        /// </summary>
+        public void SetHeightAt(float x, float z, float height)
+        {
+            if (!TryCell(x, z, out int column, out int row)) return;
+            _heights[row * Columns + column] = height;
+        }
+
+        /// <summary>
+        /// Registers an axis-aligned solid with a vertical extent. Combatants
+        /// collide with it only while their body overlaps [minY, maxY], can walk
+        /// underneath it, can stand on its top, and bump their head on its
+        /// underside when thrusting up from below.
+        /// </summary>
+        public void AddSolidBox(float minX, float minZ, float maxX, float maxZ, float minY, float maxY)
+        {
+            if (maxX < minX) (minX, maxX) = (maxX, minX);
+            if (maxZ < minZ) (minZ, maxZ) = (maxZ, minZ);
+            if (maxY < minY) (minY, maxY) = (maxY, minY);
+            if (maxX - minX <= 0f || maxZ - minZ <= 0f || maxY - minY <= 0f) return;
+
+            _boxes.Add(new SolidBox(minX, minZ, maxX, maxZ, minY, maxY));
+        }
+
+        /// <summary>True when the point lies outside the playable arena rectangle.</summary>
+        public bool IsOutOfBounds(float x, float z)
+            => x < OriginX || x > MaxX || z < OriginZ || z > MaxZ;
+
+        /// <summary>
+        /// True when the circle overlaps any heightfield cell whose surface is
+        /// higher than <paramref name="maxStepHeight"/> (the height a combatant
+        /// can step onto). Kept for callers that only care about the terrain and
+        /// raised cells.
         /// </summary>
         public bool IsBlocked(float x, float z, float radius, float maxStepHeight)
+            => IsHeightfieldBlocked(x, z, radius, maxStepHeight);
+
+        /// <summary>
+        /// Full 3D blocking query against the terrain and the solid boxes.
+        /// <paramref name="feetY"/> is the combatant's feet height and
+        /// <paramref name="maxTopHeight"/> is the highest surface they can step
+        /// onto this tick. Boxes whose top is within reach are treated as steps,
+        /// boxes below the feet or above the head are ignored, and everything
+        /// else blocks the body circle.
+        /// </summary>
+        public bool IsBlocked(
+            float x,
+            float z,
+            float radius,
+            float feetY,
+            float maxTopHeight,
+            float bodyHeight = CombatantHeight)
+        {
+            if (IsHeightfieldBlocked(x, z, radius, maxTopHeight)) return true;
+
+            float r = MathF.Max(0f, radius);
+            if (r <= 0f || _boxes.Count == 0) return false;
+
+            float radiusSquared = r * r;
+            float headY = feetY + MathF.Max(0f, bodyHeight);
+            for (int i = 0; i < _boxes.Count; i++)
+            {
+                SolidBox box = _boxes[i];
+                if (box.MaxY <= maxTopHeight) continue;   // step-able
+                if (box.MaxY <= feetY + 0.02f) continue;  // at or below the feet
+                if (box.MinY >= headY) continue;          // above the head
+
+                float nearestX = Math.Clamp(x, box.MinX, box.MaxX);
+                float nearestZ = Math.Clamp(z, box.MinZ, box.MaxZ);
+                float dx = x - nearestX;
+                float dz = z - nearestZ;
+                if (dx * dx + dz * dz < radiusSquared) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Height of the highest surface under the point that the combatant can
+        /// stand on: the terrain cell, or the top of a solid box whose footprint
+        /// covers the point and whose top is within step reach of the feet.
+        /// </summary>
+        public float SupportHeightAt(float x, float z, float feetY, float stepHeight)
+        {
+            float support = HeightAt(x, z);
+            float limit = feetY + MathF.Max(0f, stepHeight);
+
+            for (int i = 0; i < _boxes.Count; i++)
+            {
+                SolidBox box = _boxes[i];
+                if (x < box.MinX || x > box.MaxX || z < box.MinZ || z > box.MaxZ) continue;
+                if (box.MaxY <= limit && box.MaxY > support) support = box.MaxY;
+            }
+
+            return support;
+        }
+
+        /// <summary>
+        /// Lowest underside of a solid box above the feet at this point, or
+        /// positive infinity when the column is open overhead. Used to stop
+        /// jetpack thrust at a crane beam or deck underside.
+        /// </summary>
+        public float CeilingHeightAt(float x, float z, float radius, float feetY)
+        {
+            float ceiling = float.PositiveInfinity;
+            float r = MathF.Max(0f, radius);
+            if (r <= 0f || _boxes.Count == 0) return ceiling;
+
+            float radiusSquared = r * r;
+            float minBottom = feetY + 0.01f;
+            for (int i = 0; i < _boxes.Count; i++)
+            {
+                SolidBox box = _boxes[i];
+                if (box.MinY <= minBottom || box.MinY >= ceiling) continue;
+
+                float nearestX = Math.Clamp(x, box.MinX, box.MaxX);
+                float nearestZ = Math.Clamp(z, box.MinZ, box.MaxZ);
+                float dx = x - nearestX;
+                float dz = z - nearestZ;
+                if (dx * dx + dz * dz < radiusSquared) ceiling = box.MinY;
+            }
+
+            return ceiling;
+        }
+
+        /// <summary>
+        /// True when the point is inside terrain or a solid box. Used by the
+        /// third-person camera to pull in before clipping through geometry.
+        /// </summary>
+        public bool IsSolidAt(float x, float y, float z)
+        {
+            if (y <= HeightAt(x, z)) return true;
+
+            for (int i = 0; i < _boxes.Count; i++)
+            {
+                SolidBox box = _boxes[i];
+                if (x < box.MinX || x > box.MaxX || z < box.MinZ || z > box.MaxZ) continue;
+                if (y >= box.MinY && y <= box.MaxY) return true;
+            }
+
+            return false;
+        }
+
+        private bool IsHeightfieldBlocked(float x, float z, float radius, float maxStepHeight)
         {
             float r = MathF.Max(0f, radius);
             int firstColumn = Math.Max(0, ColumnIndex(x - r));
@@ -118,7 +316,12 @@ namespace ChaosDoom.Core.Simulation
             return false;
         }
 
-        /// <summary>Keeps a combatant circle inside the playable rectangle.</summary>
+        /// <summary>
+        /// Keeps a circle inside the playable rectangle. Movement no longer
+        /// calls this: leaving the arena is allowed and drains health in the
+        /// simulation. Kept as a utility for tools and callers that need a
+        /// hard boundary.
+        /// </summary>
         public void Clamp(ref float x, ref float z, float radius)
         {
             float r = MathF.Max(0f, radius);

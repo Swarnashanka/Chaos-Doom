@@ -333,7 +333,10 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
 - **Phone / tablet:** open the link, rotate to landscape, tap **TAP TO PLAY**
   (asks the browser for fullscreen and landscape lock), then move with the
   floating left stick, drag the right side to aim, and use **FIRE**, **JUMP**,
-  **JET**, **RELOAD**, **A1**, **A2** and **ULT**. No install, no permissions.
+  **JET**, **RELOAD**, **A1**, **A2** and **ULT**. A second **FIRE** button sits
+  just above the movement stick so the left thumb can shoot while the right
+  thumb aims; holding the right-hand **FIRE** button and dragging that same
+  thumb also aims. No install, no permissions.
 - **Desktop browser:** open the same link and use WASD + mouse + Q/E/F/R; a
   Fullscreen button sits in the bottom-right corner.
 - The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
@@ -363,8 +366,9 @@ player-controlled; the other seven are bots.
 - R reload, Enter rematch after the match ends
 
 On phones and tablets (or with `-chaosTouch` / `?touch=1`) the same match is
-driven by `TouchControls`: a floating left stick, drag-anywhere-else to aim, and
-the right-hand button cluster. `TouchControls.cs` holds the touch state machine;
+driven by `TouchControls`: a floating left stick with a second FIRE button
+above it, drag-anywhere-else or right-FIRE-drag to aim, and the right-hand
+button cluster. `TouchControls.cs` holds the touch state machine;
 `MatchBootstrap` merges it with the keyboard/mouse path and draws the HUD and
 controls in 720-unit logical space so they keep their physical proportions from
 a phone to a desktop monitor.

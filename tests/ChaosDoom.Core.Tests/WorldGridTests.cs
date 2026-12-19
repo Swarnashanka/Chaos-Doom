@@ -119,20 +119,234 @@ public sealed class WorldGridTests
     }
 
     [Fact]
-    public void Movement_StaysInsideArenaBounds()
+    public void Movement_LeavingArenaDrainsHealthUntilDeathAndRespawns()
     {
         WorldGrid grid = Arena(halfX: 4f, halfZ: 4f);
         var sim = new MatchSimulation(seed: 4) { World = grid };
         CombatantState runner = TestCombatant.Create(1, TdmMatch.TeamA, Vec3.Zero, speed: 6f);
         sim.AddCombatant(runner);
+        var killed = new List<KillEvent>();
+        sim.Killed += killed.Add;
 
-        for (int i = 0; i < 120; i++)
+        var runForward = new[] { new InputCommand(runner.Id, 0f, 1f, 0f, 0f) };
+
+        // 15 ticks (0.5 s) moves 3 m: still inside the 4 m half-depth.
+        for (int i = 0; i < 15; i++) sim.Tick(runForward);
+        Assert.True(runner.Position.Z < 4f, $"z={runner.Position.Z}");
+        Assert.Equal(200f, runner.Health.CurrentHealth, 3);
+
+        // Crossing the edge is allowed, and health starts draining.
+        for (int i = 0; i < 15; i++) sim.Tick(runForward);
+        Assert.True(runner.Position.Z > 4f, $"z={runner.Position.Z}");
+        Assert.True(runner.Health.CurrentHealth < 200f, $"hp={runner.Health.CurrentHealth}");
+        Assert.True(runner.Health.CurrentHealth > 0f);
+        Assert.True(runner.IsAlive);
+        Assert.Equal(0, runner.Deaths);
+
+        // Staying outside kills through the environmental death path.
+        for (int i = 0; i < 300 && runner.Deaths == 0; i++) sim.Tick(runForward);
+        Assert.Equal(1, runner.Deaths);
+        Assert.False(runner.IsAlive);
+        Assert.Single(killed);
+        Assert.True(killed[0].Environmental);
+        Assert.Equal(runner.Id, killed[0].VictimId);
+
+        // The normal 4 s respawn puts the hero back at the spawn point.
+        for (int i = 0; i < 130 && !runner.IsAlive; i++) sim.Tick(new[] { InputCommand.Idle(runner.Id) });
+        Assert.True(runner.IsAlive);
+        Assert.Equal(0f, runner.Position.X, 3);
+        Assert.Equal(0f, runner.Position.Y, 3);
+        Assert.Equal(0f, runner.Position.Z, 3);
+        Assert.Equal(200f, runner.Health.CurrentHealth, 3);
+    }
+
+    [Fact]
+    public void Movement_InsideArenaDoesNotDrainHealth()
+    {
+        WorldGrid grid = Arena();
+        var sim = new MatchSimulation(seed: 4) { World = grid };
+        CombatantState runner = TestCombatant.Create(1, TdmMatch.TeamA, Vec3.Zero, speed: 6f);
+        sim.AddCombatant(runner);
+
+        for (int i = 0; i < 60; i++)
         {
             sim.Tick(new[] { new InputCommand(runner.Id, 0f, 1f, 0f, 0f) });
         }
 
-        // Forward at yaw 0 is +Z, so the runner ends pinned to the +Z bound.
-        Assert.Equal(4f - CombatantState.BodyRadius, runner.Position.Z, 3);
+        Assert.True(runner.Position.Z > 10f, $"z={runner.Position.Z}");
+        Assert.Equal(200f, runner.Health.CurrentHealth, 3);
+        Assert.Equal(0, runner.Deaths);
+    }
+
+    [Fact]
+    public void SetHeightAt_LowersAndRaisesSingleCell()
+    {
+        var grid = new WorldGrid(0f, 0f, 1f, 4, 4);
+        grid.SetHeightAt(1.5f, 1.5f, -4.7f);
+
+        Assert.Equal(-4.7f, grid.HeightAt(1.5f, 1.5f), 3);
+        Assert.Equal(0f, grid.HeightAt(2.5f, 1.5f), 3);
+        Assert.Equal(0f, grid.HeightAt(1.5f, 2.5f), 3);
+
+        grid.SetHeightAt(1.5f, 1.5f, 2f);
+        Assert.Equal(2f, grid.HeightAt(1.5f, 1.5f), 3);
+    }
+
+    [Fact]
+    public void SetHeightRect_AssignsCellsWhoseCentersLieInside()
+    {
+        var grid = new WorldGrid(0f, 0f, 0.5f, 8, 8);
+        grid.SetHeightRect(1f, 1f, 2f, 2f, -4.7f);
+
+        // Cell centres at 1.25 and 1.75 fall inside [1, 2]; cells at 0.75 / 2.25 do not.
+        Assert.Equal(-4.7f, grid.HeightAt(1.1f, 1.1f), 3);
+        Assert.Equal(-4.7f, grid.HeightAt(1.9f, 1.9f), 3);
+        Assert.Equal(-4.7f, grid.HeightAt(1.1f, 1.9f), 3);
+        Assert.Equal(0f, grid.HeightAt(0.9f, 1.1f), 3);
+        Assert.Equal(0f, grid.HeightAt(2.1f, 1.1f), 3);
+        Assert.Equal(0f, grid.HeightAt(1.1f, 2.1f), 3);
+
+        // Exact assignment also raises the same area back up.
+        grid.SetHeightRect(1f, 1f, 2f, 2f, 2f);
+        Assert.Equal(2f, grid.HeightAt(1.5f, 1.5f), 3);
+        Assert.Equal(0f, grid.HeightAt(0.9f, 1.1f), 3);
+    }
+
+    [Fact]
+    public void IsOutOfBounds_MatchesArenaRectangle()
+    {
+        var grid = new WorldGrid(-4f, -4f, 1f, 8, 8);
+
+        Assert.False(grid.IsOutOfBounds(0f, 0f));
+        Assert.False(grid.IsOutOfBounds(-4f, 4f));
+        Assert.True(grid.IsOutOfBounds(4.01f, 0f));
+        Assert.True(grid.IsOutOfBounds(0f, -4.01f));
+    }
+
+    [Fact]
+    public void RaiseRect_CanRaiseCarvedCellsBackToDefaultHeight()
+    {
+        var grid = new WorldGrid(-4f, -4f, 1f, 8, 8);
+        grid.SetHeightRect(-2f, -2f, 2f, 2f, -4.7f);
+        grid.RaiseRect(-0.5f, -0.5f, 0.5f, 0.5f, 0f);
+
+        Assert.Equal(0f, grid.HeightAt(0f, 0f), 3);
+        Assert.Equal(-4.7f, grid.HeightAt(1.5f, 1.5f), 3);
+    }
+
+    [Fact]
+    public void Movement_WalksDownAndBackUpARamp()
+    {
+        // A lowered floor for x < 0 and a walkable ramp up to ground at x >= 4.
+        var grid = new WorldGrid(-8f, -8f, 0.5f, 32, 32);
+        for (int column = 0; column < grid.Columns; column++)
+        {
+            float x = grid.OriginX + (column + 0.5f) * grid.CellSize;
+            float height;
+            if (x < 0f) height = -1.5f;
+            else if (x < 4f) height = -1.5f + (x / 4f) * 1.5f;
+            else height = 0f;
+
+            for (int row = 0; row < grid.Rows; row++)
+            {
+                float z = grid.OriginZ + (row + 0.5f) * grid.CellSize;
+                grid.SetHeightAt(x, z, height);
+            }
+        }
+
+        var sim = new MatchSimulation(seed: 4) { World = grid };
+        CombatantState runner = TestCombatant.Create(1, TdmMatch.TeamA, new Vec3(4f, 0f, 0f), speed: 6f);
+        sim.AddCombatant(runner);
+
+        // Yaw 270 walks toward -X, down the ramp onto the sunken floor.
+        for (int i = 0; i < 42; i++)
+        {
+            sim.Tick(new[] { new InputCommand(runner.Id, 0f, 1f, 270f, 0f) });
+        }
+
+        Assert.True(runner.Position.X < -1f, $"x={runner.Position.X}");
+        Assert.Equal(-1.5f, runner.Position.Y, 3);
+        Assert.True(runner.IsGrounded);
+        Assert.Equal(200f, runner.Health.CurrentHealth, 3);
+
+        // Yaw 90 walks back toward +X, up the ramp to ground level.
+        for (int i = 0; i < 46; i++)
+        {
+            sim.Tick(new[] { new InputCommand(runner.Id, 0f, 1f, 90f, 0f) });
+        }
+
+        Assert.True(runner.Position.X > 4f, $"x={runner.Position.X}");
+        Assert.Equal(0f, runner.Position.Y, 3);
+        Assert.True(runner.IsGrounded);
+    }
+
+    [Fact]
+    public void SolidBox_BlocksAtBodyHeightAllowsWalkingUnderneathAndSupportsTop()
+    {
+        WorldGrid grid = Arena();
+        grid.AddSolidBox(-2f, -1f, 2f, 1f, 2f, 3f);
+        Assert.Equal(1, grid.BoxCount);
+
+        // On the ground the body (0..1.8) passes under a box that starts at 2 m.
+        Assert.False(grid.IsBlocked(0f, 0f, CombatantState.BodyRadius, 0f, CombatantState.StepHeight, CombatantState.BodyHeight));
+        Assert.Equal(0f, grid.SupportHeightAt(0f, 0f, 0f, CombatantState.StepHeight), 3);
+        Assert.Equal(2f, grid.CeilingHeightAt(0f, 0f, CombatantState.BodyRadius, 0f), 3);
+
+        // At a height where the body overlaps the box, the box blocks.
+        Assert.True(grid.IsBlocked(0.5f, 0f, CombatantState.BodyRadius, 1f, 1f + CombatantState.StepHeight, CombatantState.BodyHeight));
+        Assert.False(grid.IsBlocked(3f, 0f, CombatantState.BodyRadius, 1f, 1f + CombatantState.StepHeight, CombatantState.BodyHeight));
+
+        // Standing on top: within step reach it is support, not a blocker.
+        Assert.Equal(3f, grid.SupportHeightAt(0f, 0f, 2.8f, CombatantState.StepHeight), 3);
+        Assert.False(grid.IsBlocked(0f, 0f, CombatantState.BodyRadius, 3f, 3f + CombatantState.StepHeight, CombatantState.BodyHeight));
+        Assert.True(float.IsPositiveInfinity(grid.CeilingHeightAt(0f, 0f, CombatantState.BodyRadius, 3f)));
+    }
+
+    [Fact]
+    public void Movement_LandsOnFloatingSolidBox()
+    {
+        WorldGrid grid = Arena();
+        grid.AddSolidBox(-2f, -1f, 2f, 1f, 2f, 3f);
+        var sim = new MatchSimulation(seed: 4) { World = grid };
+        CombatantState drop = TestCombatant.Create(1, TdmMatch.TeamA, new Vec3(0f, 5f, 0f));
+        sim.AddCombatant(drop);
+
+        for (int i = 0; i < 60; i++)
+        {
+            sim.Tick(new[] { InputCommand.Idle(drop.Id) });
+        }
+
+        Assert.Equal(3f, drop.Position.Y, 3);
+        Assert.True(drop.IsGrounded);
+    }
+
+    [Fact]
+    public void Movement_JetpackStopsAtSolidBoxUnderside()
+    {
+        WorldGrid grid = Arena();
+        grid.AddSolidBox(-2f, -1f, 2f, 1f, 2f, 3f);
+        var sim = new MatchSimulation(seed: 4) { World = grid };
+        CombatantState runner = TestCombatant.Create(1, TdmMatch.TeamA, Vec3.Zero, speed: 6f);
+        sim.AddCombatant(runner);
+
+        // Thrust straight up from underneath the box: the head stops at 2 m.
+        for (int i = 0; i < 30; i++)
+        {
+            sim.Tick(new[] { new InputCommand(runner.Id, 0f, 0f, 0f, 0f, jetpack: true) });
+        }
+
+        Assert.Equal(2f - CombatantState.BodyHeight, runner.Position.Y, 3);
+        Assert.False(runner.IsGrounded);
+
+        // Sliding sideways is still possible underneath the box while the head
+        // touches its underside; the body stays below the box bottom.
+        for (int i = 0; i < 8; i++)
+        {
+            sim.Tick(new[] { new InputCommand(runner.Id, 1f, 0f, 0f, 0f, jetpack: true) });
+        }
+
+        Assert.True(runner.Position.X > 1.2f, $"x={runner.Position.X}");
+        Assert.True(runner.Position.Y + CombatantState.BodyHeight <= 2.001f, $"y={runner.Position.Y}");
     }
 
     [Fact]

@@ -20,7 +20,7 @@
 | Jump velocity | 7.1 m/s | ~1.26 m apex |
 | Double jump velocity | 6.3 m/s | |
 | Jetpack fuel | 100 | |
-| Jetpack consumption | 25/s | |
+| Jetpack consumption | 50/s | 2.0 s of full burn |
 | Jetpack regen ground | 14/s | After 0.8 s |
 | Jetpack regen air | 5/s | After 1.5 s |
 | Dodge distance | 5.0 m | 0.35 s |

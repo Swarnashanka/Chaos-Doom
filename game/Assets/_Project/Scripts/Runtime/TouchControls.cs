@@ -6,8 +6,11 @@ namespace ChaosDoom.Runtime
 {
     /// <summary>
     /// On-screen touch controls for phones and tablets: a floating left stick
-    /// for movement, drag-anywhere-else to aim, and a right-hand cluster for
-    /// fire, jump, jetpack, reload and the three abilities. The desktop
+    /// for movement with a second FIRE button just above it, drag-anywhere-else
+    /// to aim, and a right-hand cluster for fire, jump, jetpack, reload and the
+    /// three abilities. The right-hand FIRE button also acts as a look stick:
+    /// hold it to shoot and drag that same thumb to turn the camera, while the
+    /// left FIRE button lets the right thumb aim freely. The desktop
     /// keyboard/mouse path in <see cref="MatchBootstrap"/> keeps working next
     /// to it.
     ///
@@ -42,6 +45,7 @@ namespace ChaosDoom.Runtime
         }
 
         private readonly TouchButton _fire = new() { Label = "FIRE", Tint = new Color(1f, 0.42f, 0.16f) };
+        private readonly TouchButton _fire2 = new() { Label = "FIRE", Tint = new Color(1f, 0.42f, 0.16f) };
         private readonly TouchButton _jump = new() { Label = "JUMP", Tint = new Color(0.30f, 0.55f, 0.95f) };
         private readonly TouchButton _jet = new() { Label = "JET", Tint = new Color(0.30f, 0.75f, 0.80f) };
         private readonly TouchButton _reload = new() { Label = "RELOAD", Tint = new Color(0.55f, 0.55f, 0.60f) };
@@ -77,7 +81,7 @@ namespace ChaosDoom.Runtime
 
         public TouchControls()
         {
-            _buttons = new[] { _fire, _jump, _jet, _reload, _ability1, _ability2, _ultimate };
+            _buttons = new[] { _fire, _fire2, _jump, _jet, _reload, _ability1, _ability2, _ultimate };
             _forced = CommandLineOptions.Has("-chaosTouch") || HasQueryFlag("touch");
             _uiVisible = Application.isMobilePlatform || _forced ||
                          (Input.touchSupported && SystemInfo.deviceType == DeviceType.Handheld);
@@ -96,7 +100,7 @@ namespace ChaosDoom.Runtime
 
         public float MoveX => _stickVector.x;
         public float MoveY => _stickVector.y;
-        public bool FireHeld => _fire.Held;
+        public bool FireHeld => _fire.Held || _fire2.Held;
         public bool JumpHeld => _jump.Held;
         public bool JetHeld => _jet.Held;
 
@@ -191,6 +195,9 @@ namespace ChaosDoom.Runtime
                 // edge. x is a fraction of the logical width, y of the height.
                 _stickHome = new Vector2(0.11f * w, 0.175f * h);
                 Place(_fire, 0.935f * w, 0.135f * h, 84f, w);
+                // Left-side second FIRE sits just above the movement circle so
+                // the left thumb can shoot while the right thumb aims/fires.
+                Place(_fire2, _stickHome.x, 0.44f * h, 60f, w);
                 Place(_jump, 0.950f * w, 0.345f * h, 56f, w);
                 Place(_jet, 0.960f * w, 0.530f * h, 56f, w);
                 Place(_reload, 0.615f * w, 0.125f * h, 46f, w);
@@ -204,6 +211,7 @@ namespace ChaosDoom.Runtime
                 // bottom-right cluster so the circles never overlap.
                 _stickHome = new Vector2(0.1375f * w, 0.272f * h);
                 Place(_fire, w - 118f, 198f, 88f, w);
+                Place(_fire2, _stickHome.x, 0.56f * h, 60f, w);
                 Place(_jump, w - 272f, 112f, 62f, w);
                 Place(_jet, w - 208f, 352f, 62f, w);
                 Place(_reload, w - 342f, 246f, 48f, w);
@@ -357,7 +365,11 @@ namespace ChaosDoom.Runtime
                 return;
             }
 
-            if (fingerId == _lookFinger && delta.sqrMagnitude > 0f)
+            // The first (right-hand) FIRE button also steers the camera while
+            // it is held, so one thumb can track a target while shooting. The
+            // second left-side FIRE button leaves the right thumb free to drag
+            // anywhere else on screen.
+            if ((fingerId == _lookFinger || fingerId == _fire.Finger) && delta.sqrMagnitude > 0f)
             {
                 // Touch positions and deltas are measured from the bottom of
                 // the screen: dragging up (positive delta.y) looks up, and

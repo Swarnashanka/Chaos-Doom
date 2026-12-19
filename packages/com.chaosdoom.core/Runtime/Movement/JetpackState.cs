@@ -4,7 +4,8 @@ using System;
 namespace ChaosDoom.Core.Movement
 {
     /// <summary>
-    /// Jetpack fuel simulation. 100 fuel, 25/s thrust, ground regen after 0.8 s,
+    /// Jetpack fuel simulation. 100 fuel, 50/s thrust (two seconds of full
+    /// burn, so nobody can stay airborne forever), ground regen after 0.8 s,
     /// air regen after 1.5 s. All values are constructor-injected so tuning can
     /// live in remote config.
     /// </summary>
@@ -25,7 +26,7 @@ namespace ChaosDoom.Core.Movement
 
         public JetpackState(
             float capacity = 100f,
-            float consumptionPerSecond = 25f,
+            float consumptionPerSecond = 50f,
             float groundRegenPerSecond = 14f,
             float airRegenPerSecond = 5f,
             float groundRegenDelaySeconds = 0.8f,

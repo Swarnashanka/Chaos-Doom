@@ -23,6 +23,13 @@ namespace ChaosDoom.Core.Simulation
         public const float RespawnSeconds = 4f;
         public const float SpawnProtectionSeconds = 2f;
 
+        /// <summary>
+        /// Health drained per second while a combatant is outside the playable
+        /// arena rectangle. At 50/s a full-health hero has four seconds to get
+        /// back before the arena itself kills them.
+        /// </summary>
+        public const float OutOfBoundsDamagePerSecond = 50f;
+
         private readonly List<CombatantState> _combatants = new();
         private readonly List<ZoneState> _zones = new();
         private readonly List<int> _order = new();
@@ -34,9 +41,10 @@ namespace ChaosDoom.Core.Simulation
         public TdmMatch Match { get; }
 
         /// <summary>
-        /// Optional solid-surface grid (containers, pillars, arena bounds)
-        /// applied to combatant movement. Null keeps the flat-plane arena used
-        /// by the unit tests and the headless harness.
+        /// Optional collision world (terrain heights, containers, crane and
+        /// deck solids, and the playable arena rectangle used for out-of-bounds
+        /// damage) applied to combatant movement. Null keeps the flat-plane
+        /// arena used by the unit tests and the headless harness.
         /// </summary>
         public WorldGrid? World
         {
@@ -136,6 +144,13 @@ namespace ChaosDoom.Core.Simulation
                 if (wasAlive && !combatant.IsAlive)
                 {
                     HandleEnvironmentalDeath(combatant);
+                }
+                else if (combatant.IsAlive && _world is not null &&
+                         _world.IsOutOfBounds(combatant.Position.X, combatant.Position.Z))
+                {
+                    // Leaving the arena drains health until the environmental
+                    // death path records it and queues a respawn.
+                    ApplyDamage(null, combatant, OutOfBoundsDamagePerSecond * TickSeconds);
                 }
             }
 

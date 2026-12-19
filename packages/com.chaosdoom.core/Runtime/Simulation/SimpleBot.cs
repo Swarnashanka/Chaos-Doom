@@ -67,12 +67,15 @@ namespace ChaosDoom.Core.Simulation
                     dirZ /= length;
 
                     const float probe = 1.6f;
-                    float maxStep = self.Position.Y + CombatantState.StepHeight;
+                    float feetY = self.Position.Y;
+                    float maxStep = feetY + CombatantState.StepHeight;
                     if (world.IsBlocked(
                             self.Position.X + dirX * probe,
                             self.Position.Z + dirZ * probe,
                             CombatantState.BodyRadius,
-                            maxStep))
+                            feetY,
+                            maxStep,
+                            CombatantState.BodyHeight))
                     {
                         for (int attempt = 0; attempt < 2; attempt++)
                         {
@@ -86,7 +89,9 @@ namespace ChaosDoom.Core.Simulation
                                     self.Position.X + rotatedX * probe,
                                     self.Position.Z + rotatedZ * probe,
                                     CombatantState.BodyRadius,
-                                    maxStep))
+                                    feetY,
+                                    maxStep,
+                                    CombatantState.BodyHeight))
                             {
                                 dirX = rotatedX;
                                 dirZ = rotatedZ;
