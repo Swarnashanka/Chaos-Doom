@@ -193,10 +193,10 @@ if (-not (Test-Path (Join-Path $sdk 'platform-tools\adb.exe')) -or $Force) {
     if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
     Expand-Zip -Zip (Join-Path $ArchiveDir 'platform-tools_r37.0.1-win.zip') -Destination $staging
     $root = Join-Path $staging 'platform-tools'
-    if (-not (Test-Path $root)) { $root = Get-ChildItem $staging -Directory | Select-Object -First 1 }
+    if (-not (Test-Path $root)) { $root = (Get-ChildItem $staging -Directory | Select-Object -First 1).FullName }
     $target = Join-Path $sdk 'platform-tools'
     if (Test-Path $target) { Remove-Item $target -Recurse -Force }
-    Move-Item $root.FullName $target
+    Move-Item -LiteralPath $root -Destination $target
     Remove-Item $staging -Recurse -Force
 }
 
@@ -265,7 +265,11 @@ foreach ($check in $checks) {
 }
 
 if (Test-Path (Join-Path $jdk 'bin\java.exe')) {
+    # java writes its version banner to stderr; keep that from aborting the script.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $javaVersion = & (Join-Path $jdk 'bin\java.exe') -version 2>&1 | Select-Object -First 1
+    $ErrorActionPreference = $previousPreference
     Write-Host "  java: $javaVersion"
 }
 if (Test-Path (Join-Path $ndk 'source.properties')) {

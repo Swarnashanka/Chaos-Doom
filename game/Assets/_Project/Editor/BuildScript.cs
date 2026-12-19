@@ -20,6 +20,9 @@ namespace ChaosDoom.Editor
         private const string BootScenePath = "Assets/_Project/Scenes/Boot.unity";
         private const string WindowsOutput = "Builds/Windows/ChaosDoom.exe";
         private const string WebGLTemplate = "PROJECT:ChaosDoomMobile";
+        private const string AndroidOutputDir = "Builds/Android";
+        private const string AndroidApkName = "ChaosDoom.apk";
+        private const string AndroidApplicationId = "com.chaosdoom.game";
 
         /// <summary>
         /// WebGL build published to the repository's docs/play folder so GitHub
@@ -118,6 +121,73 @@ namespace ChaosDoom.Editor
                 {
                     Debug.LogError(
                         $"[ChaosDoom] Windows player build failed: {summary.result} " +
+                        $"({summary.totalErrors} errors)");
+                    if (batch) EditorApplication.Exit(1);
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                if (batch) EditorApplication.Exit(1);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Android APK for phones and tablets. Requires the Unity Android Build
+        /// Support module plus SDK/NDK/OpenJDK (tools/android/Install-UnityAndroidModule.ps1).
+        /// </summary>
+        [MenuItem("Chaos Doom/Build Android APK")]
+        public static void BuildAndroid()
+        {
+            bool batch = Application.isBatchMode;
+
+            try
+            {
+                EnsureBootScene();
+                ContentBuildSync.Sync();
+
+                if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                {
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+                }
+
+                PlayerSettings.productName = "Chaos Doom";
+                PlayerSettings.companyName = "Chaos Doom Team";
+                PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidApplicationId);
+                PlayerSettings.bundleVersion = "0.1.0";
+                PlayerSettings.Android.bundleVersionCode = 1;
+                PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                EditorUserBuildSettings.buildAppBundle = false;
+
+                string outputDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", AndroidOutputDir));
+                EnsureDirectory(outputDir);
+                string output = Path.Combine(outputDir, AndroidApkName);
+
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { BootScenePath },
+                    locationPathName = output,
+                    target = BuildTarget.Android,
+                    targetGroup = BuildTargetGroup.Android,
+                    options = BuildOptions.None
+                };
+
+                BuildReport report = BuildPipeline.BuildPlayer(options);
+                BuildSummary summary = report.summary;
+
+                if (summary.result == BuildResult.Succeeded)
+                {
+                    Debug.Log(
+                        $"[ChaosDoom] Android APK built: {output} " +
+                        $"({summary.totalSize / (1024 * 1024)} MB, {summary.totalTime})");
+                    if (batch) EditorApplication.Exit(0);
+                }
+                else
+                {
+                    Debug.LogError(
+                        $"[ChaosDoom] Android build failed: {summary.result} " +
                         $"({summary.totalErrors} errors)");
                     if (batch) EditorApplication.Exit(1);
                 }

@@ -337,10 +337,10 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
 - **Desktop browser:** open the same link and use WASD + mouse + Q/E/F/R; a
   Fullscreen button sits in the bottom-right corner.
 - The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
-  excluded from WebGL because Photon Fusion does not run in browsers; native
-  Android APKs need the Unity Android Build Support module, which is not
-  installed on the build machine. PlayFab login is attempted in the background
-  and never blocks play.
+  excluded from WebGL because Photon Fusion does not run in browsers. Android
+  Build Support is installed through `tools/android/Install-UnityAndroidModule.ps1`,
+  and `BuildScript.BuildAndroid` writes `game/Builds/Android/ChaosDoom.apk`.
+  PlayFab login is attempted in the background and never blocks play.
 - Add `?touch=1` to the URL (or `-chaosTouch` to a desktop player) to force the
   touch HUD and buttons on a non-touch screen for testing.
 
