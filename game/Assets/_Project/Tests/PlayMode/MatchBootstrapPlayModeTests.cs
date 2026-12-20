@@ -156,6 +156,86 @@ namespace ChaosDoom.Tests
             Assert.That(flat.magnitude, Is.InRange(3.6f, 4.6f), $"Camera boom is {flat.magnitude:0.00} m horizontally.");
         }
 
+        [UnityTest]
+        public IEnumerator Bootstrap_HumansSupportSidearmSwapAndMeleeAnimation()
+        {
+            yield return null;
+
+            MatchBootstrap bootstrap = Object.FindAnyObjectByType<MatchBootstrap>();
+            if (bootstrap is null)
+            {
+                var root = new GameObject("Test Match");
+                bootstrap = root.AddComponent<MatchBootstrap>();
+                yield return null;
+            }
+
+            yield return WaitForSimulation(bootstrap);
+            yield return null;
+
+            CombatantHuman[] humans = bootstrap.GetComponentsInChildren<CombatantHuman>(true);
+            Assert.Greater(humans.Length, 0, "Expected humanoid views to probe.");
+            CombatantHuman human = humans[0];
+
+            human.MountWeaponFor("weapon.m1_tap");
+            Assert.AreEqual("weapon.m1_tap", human.MountedWeaponId);
+            Assert.AreEqual("(procedural)", human.MountedWeaponResource, "M1 Tap should use the procedural sidearm placeholder.");
+            Assert.IsNotNull(human.WeaponInstance);
+            Assert.IsTrue(human.TryGetMuzzle(out _), "The procedural sidearm should expose a muzzle point.");
+
+            human.MountWeaponFor("weapon.vk7_chatter");
+            Assert.AreEqual("weapon.vk7_chatter", human.MountedWeaponId);
+            Assert.AreEqual("Weapons/VK7_Chatter", human.MountedWeaponResource);
+
+            human.MountWeaponFor("weapon.pocket_storm");
+            Assert.AreEqual("weapon.pocket_storm", human.MountedWeaponId, "Primaries should remount through their grip profile.");
+            Assert.AreEqual("Weapons/VK7_Chatter", human.MountedWeaponResource);
+
+            Animator animator = human.animator;
+            Assert.IsNotNull(animator);
+            Assert.IsNotNull(animator.runtimeAnimatorController);
+            bool hasMelee = false;
+            bool hasStep = false;
+            bool hasSpeed = false;
+            foreach (AnimatorControllerParameter parameter in animator.parameters)
+            {
+                if (parameter.name == "Melee") hasMelee = true;
+                else if (parameter.name == "MeleeStep") hasStep = true;
+                else if (parameter.name == "MeleeSpeed") hasSpeed = true;
+            }
+
+            Assert.IsTrue(hasMelee && hasStep && hasSpeed, "Animator should expose Melee, MeleeStep and MeleeSpeed.");
+
+            // Let the next SyncViews restore the authoritative primary weapon.
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator TouchControls_ExposeSwapAndMeleeButtons()
+        {
+            yield return null;
+
+            var touch = new TouchControls();
+            FieldInfo buttonsField = typeof(TouchControls).GetField(
+                "_buttons", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(buttonsField);
+            var buttons = buttonsField!.GetValue(touch) as System.Array;
+            Assert.NotNull(buttons);
+
+            var labels = new System.Collections.Generic.List<string>();
+            foreach (object button in buttons!)
+            {
+                FieldInfo labelField = button.GetType().GetField("Label");
+                Assert.NotNull(labelField);
+                labels.Add((string)labelField!.GetValue(button)!);
+            }
+
+            CollectionAssert.Contains(labels, "SWAP");
+            CollectionAssert.Contains(labels, "MELEE");
+            Assert.IsFalse(touch.ConsumeSwap());
+            Assert.IsFalse(touch.ConsumeMelee());
+            yield return null;
+        }
+
         private static IEnumerator WaitForSimulation(MatchBootstrap bootstrap)
         {
             float deadline = Time.realtimeSinceStartup + 10f;

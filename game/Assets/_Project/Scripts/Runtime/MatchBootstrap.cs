@@ -67,6 +67,7 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _centerLabel;
         private GUIStyle? _centerSmall;
         private GUIStyle? _bannerStyle;
+        private GUIStyle? _weaponLabel;
 
         private const float GridCellSize = 0.5f;
         private const float ArenaMinX = -31f;
@@ -83,14 +84,43 @@ namespace ChaosDoom.Runtime
         private bool _pendingAbility1;
         private bool _pendingAbility2;
         private bool _pendingUltimate;
+        private bool _pendingSwap;
+        private bool _pendingMelee;
 
         private string _bannerText = string.Empty;
         private float _bannerRemaining;
         private Color _bannerColor = Color.white;
         private float _hitMarkerRemaining;
         private bool _hitMarkerKill;
+        private float _swapFlashRemaining;
         private readonly List<CastFlash> _castFlashes = new();
         private Texture2D? _ringTexture;
+
+        private readonly List<TracerFx> _tracerPool = new();
+        private readonly List<TracerFx> _activeTracers = new();
+        private readonly List<FlashFx> _flashPool = new();
+        private readonly List<FlashFx> _activeFlashes = new();
+        private Material? _tracerMaterial;
+
+        private sealed class TracerFx
+        {
+            public LineRenderer Line = null!;
+            public float Age;
+            public float Duration;
+            public Color Color;
+            public bool Active;
+        }
+
+        private sealed class FlashFx
+        {
+            public GameObject Root = null!;
+            public Material Material = null!;
+            public float Age;
+            public float Duration;
+            public float StartScale;
+            public Color Color;
+            public bool Active;
+        }
 
         private struct CastFlash
         {
@@ -297,9 +327,9 @@ namespace ChaosDoom.Runtime
                 _touch.DiscardPresses();
                 ClearPendingPresses();
             }
-            else
+            else if (player is not null)
             {
-                LatchPresses();
+                LatchPresses(player);
             }
 
             _accumulator += Mathf.Min(Time.deltaTime, 0.25f) * timeScale;
@@ -343,6 +373,9 @@ namespace ChaosDoom.Runtime
             _simulation.AbilityCast += OnAbilityCast;
             _simulation.AbilityCastFailed += OnAbilityCastFailed;
             _simulation.Damaged += OnDamaged;
+            _simulation.ShotFired += OnShotFired;
+            _simulation.MeleeAttack += OnMeleeAttack;
+            _simulation.WeaponSwapped += OnWeaponSwapped;
 
             _playerId = MatchRoster.CombatantIdForSlot(0);
             _yaw = 90f;
@@ -354,14 +387,16 @@ namespace ChaosDoom.Runtime
             _bannerText = string.Empty;
             _bannerRemaining = 0f;
             _hitMarkerRemaining = 0f;
+            _swapFlashRemaining = 0f;
             _castFlashes.Clear();
+            ClearTransientFx();
             ClearPendingPresses();
             _touch.DiscardPresses();
 
             RebuildViews();
         }
 
-        private void LatchPresses()
+        private void LatchPresses(CombatantState player)
         {
             // Single | so both the keyboard key and a queued touch tap are
             // drained in the same frame.
@@ -369,6 +404,14 @@ namespace ChaosDoom.Runtime
             _pendingAbility1 |= Input.GetKeyDown(KeyCode.Q) | _touch.ConsumeAbility1();
             _pendingAbility2 |= Input.GetKeyDown(KeyCode.E) | _touch.ConsumeAbility2();
             _pendingUltimate |= Input.GetKeyDown(KeyCode.F) | _touch.ConsumeUltimate();
+            _pendingMelee |= Input.GetKeyDown(KeyCode.V) | _touch.ConsumeMelee();
+
+            // Tab toggles; 1 / 2 select a slot directly by only requesting a
+            // swap when the requested slot is not already raised.
+            bool swap = Input.GetKeyDown(KeyCode.Tab);
+            if (Input.GetKeyDown(KeyCode.Alpha1) && player.ActiveWeaponSlot != WeaponSlot.Primary) swap = true;
+            if (Input.GetKeyDown(KeyCode.Alpha2) && player.ActiveWeaponSlot != WeaponSlot.Sidearm) swap = true;
+            _pendingSwap |= swap | _touch.ConsumeSwap();
         }
 
         private void ClearPendingPresses()
@@ -377,6 +420,8 @@ namespace ChaosDoom.Runtime
             _pendingAbility1 = false;
             _pendingAbility2 = false;
             _pendingUltimate = false;
+            _pendingSwap = false;
+            _pendingMelee = false;
         }
 
         private static bool TakePending(ref bool pending)
@@ -390,6 +435,9 @@ namespace ChaosDoom.Runtime
         {
             if (_bannerRemaining > 0f) _bannerRemaining = Mathf.Max(0f, _bannerRemaining - deltaTime);
             if (_hitMarkerRemaining > 0f) _hitMarkerRemaining = Mathf.Max(0f, _hitMarkerRemaining - deltaTime);
+            if (_swapFlashRemaining > 0f) _swapFlashRemaining = Mathf.Max(0f, _swapFlashRemaining - deltaTime);
+            UpdateTracers(deltaTime);
+            UpdateFlashes(deltaTime);
 
             for (int i = _castFlashes.Count - 1; i >= 0; i--)
             {
@@ -460,6 +508,322 @@ namespace ChaosDoom.Runtime
             _hitMarkerRemaining = _hitMarkerKill ? 0.35f : 0.2f;
         }
 
+        private void OnWeaponSwapped(WeaponSwappedEvent swap)
+        {
+            if (swap.CombatantId == _playerId) _swapFlashRemaining = 0.45f;
+        }
+
+        private void OnMeleeAttack(MeleeAttackEvent melee)
+        {
+            CombatantState? attacker = _simulation.Find(melee.AttackerId);
+            if (attacker is null) return;
+
+            float yaw = attacker.YawDegrees * Mathf.Deg2Rad;
+            var forward = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
+            Vector3 front = new Vector3(
+                attacker.Position.X,
+                attacker.Position.Y + 1.15f,
+                attacker.Position.Z) + forward * 0.95f;
+
+            bool finisher = melee.Step >= 3;
+            Color color = finisher
+                ? new Color(1f, 0.80f, 0.42f, 0.95f)
+                : new Color(0.62f, 0.96f, 1f, 0.9f);
+            _castFlashes.Add(new CastFlash(
+                new Vec3(front.x, front.y - 0.2f, front.z),
+                finisher ? 1.35f : 1.0f,
+                0f,
+                finisher ? 0.24f : 0.18f,
+                color));
+        }
+
+        private void OnShotFired(ShotFiredEvent shot)
+        {
+            CombatantState? attacker = _simulation.Find(shot.AttackerId);
+            if (attacker is null) return;
+
+            var aim = new Vector3(attacker.AimDirection.X, attacker.AimDirection.Y, attacker.AimDirection.Z);
+            if (aim.sqrMagnitude < 0.001f) aim = Vector3.forward;
+            aim.Normalize();
+
+            Vector3 start = FallbackMuzzle(attacker);
+            if (_humans.TryGetValue(shot.AttackerId, out CombatantHuman human) &&
+                human is not null &&
+                human.TryGetMuzzle(out Vector3 muzzle))
+            {
+                start = muzzle;
+            }
+
+            Color color = TraceColor(attacker);
+            CombatantState? target = shot.TargetId >= 0 ? _simulation.Find(shot.TargetId) : null;
+            Vector3 end;
+            if (shot.Hit && target is not null)
+            {
+                var targetPoint = new Vector3(
+                    target.Position.X,
+                    target.Position.Y + 1.15f,
+                    target.Position.Z);
+                Vector3 toTarget = targetPoint - start;
+                float distance = toTarget.magnitude;
+                end = distance > 0.4f ? targetPoint : start + aim * distance;
+            }
+            else
+            {
+                end = start + aim * TraceLength(start, aim, 28f);
+            }
+
+            if ((end - start).sqrMagnitude < 0.09f) end = start + aim * 1.5f;
+
+            SpawnTracer(start, end, color);
+            SpawnFlash(start, color, 0.22f, 0.055f);
+            if (shot.Hit && target is not null)
+            {
+                SpawnFlash(end, new Color(1f, 0.9f, 0.62f, 1f), 0.17f, 0.11f);
+            }
+        }
+
+        private Vector3 FallbackMuzzle(CombatantState attacker)
+        {
+            float yaw = attacker.YawDegrees * Mathf.Deg2Rad;
+            var forward = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
+            var right = new Vector3(Mathf.Cos(yaw), 0f, -Mathf.Sin(yaw));
+            return new Vector3(attacker.Position.X, attacker.Position.Y + 1.38f, attacker.Position.Z)
+                   + forward * 0.55f
+                   + right * 0.22f;
+        }
+
+        private Color TraceColor(CombatantState shooter)
+        {
+            // GDD 02 8.3: ally tracers are cyan/white, enemy tracers are
+            // orange/red. The local player's own tracers use VK-7 amber.
+            if (shooter.Id == _playerId) return new Color(1f, 0.76f, 0.32f, 1f);
+            return shooter.Team == TdmMatch.TeamA
+                ? new Color(0.58f, 0.93f, 1f, 1f)
+                : new Color(1f, 0.42f, 0.22f, 1f);
+        }
+
+        private float TraceLength(Vector3 start, Vector3 direction, float maxDistance)
+        {
+            if (_worldGrid is null) return maxDistance;
+
+            for (float distance = 1f; distance <= maxDistance; distance += 0.75f)
+            {
+                Vector3 point = start + direction * distance;
+                if (_worldGrid.IsSolidAt(point.x, point.y, point.z))
+                {
+                    return Mathf.Max(0.6f, distance - 0.6f);
+                }
+            }
+
+            return maxDistance;
+        }
+
+        private void SpawnTracer(Vector3 start, Vector3 end, Color color)
+        {
+            TracerFx? fx = null;
+            for (int i = 0; i < _tracerPool.Count; i++)
+            {
+                if (!_tracerPool[i].Active)
+                {
+                    fx = _tracerPool[i];
+                    break;
+                }
+            }
+
+            if (fx is null)
+            {
+                if (_tracerPool.Count >= 48) return;
+                fx = CreateTracer();
+                _tracerPool.Add(fx);
+            }
+
+            fx.Active = true;
+            fx.Age = 0f;
+            fx.Duration = 0.075f;
+            fx.Color = color;
+            fx.Line.enabled = true;
+            fx.Line.SetPosition(0, start);
+            fx.Line.SetPosition(1, end);
+            ApplyTracerColor(fx, 1f);
+            _activeTracers.Add(fx);
+        }
+
+        private TracerFx CreateTracer()
+        {
+            var go = new GameObject("ShotTracer");
+            go.transform.SetParent(transform, false);
+            var line = go.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 2;
+            line.alignment = LineAlignment.View;
+            line.textureMode = LineTextureMode.Stretch;
+            line.numCapVertices = 0;
+            line.numCornerVertices = 0;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            line.startWidth = 0.055f;
+            line.endWidth = 0.028f;
+
+            Material? material = EnsureTracerMaterial();
+            if (material is not null) line.sharedMaterial = material;
+            line.enabled = false;
+            return new TracerFx { Line = line };
+        }
+
+        private Material? EnsureTracerMaterial()
+        {
+            if (_tracerMaterial is not null) return _tracerMaterial;
+
+            Shader? shader = Shader.Find("Sprites/Default")
+                             ?? Shader.Find("Unlit/Color")
+                             ?? Shader.Find("Standard");
+            if (shader is null) return null;
+
+            _tracerMaterial = new Material(shader)
+            {
+                name = "ChaosDoomTracer",
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            if (_tracerMaterial.HasProperty("_Color")) _tracerMaterial.SetColor("_Color", Color.white);
+            return _tracerMaterial;
+        }
+
+        private static void ApplyTracerColor(TracerFx fx, float alpha)
+        {
+            Color color = fx.Color;
+            color.a = Mathf.Clamp01(alpha);
+            fx.Line.startColor = color;
+            Color tail = color;
+            tail.a *= 0.35f;
+            fx.Line.endColor = tail;
+        }
+
+        private void UpdateTracers(float deltaTime)
+        {
+            for (int i = _activeTracers.Count - 1; i >= 0; i--)
+            {
+                TracerFx fx = _activeTracers[i];
+                fx.Age += deltaTime;
+                if (fx.Age >= fx.Duration)
+                {
+                    fx.Active = false;
+                    fx.Line.enabled = false;
+                    _activeTracers.RemoveAt(i);
+                    continue;
+                }
+
+                ApplyTracerColor(fx, 1f - fx.Age / fx.Duration);
+            }
+        }
+
+        private void SpawnFlash(Vector3 position, Color color, float scale, float duration)
+        {
+            FlashFx? fx = null;
+            for (int i = 0; i < _flashPool.Count; i++)
+            {
+                if (!_flashPool[i].Active)
+                {
+                    fx = _flashPool[i];
+                    break;
+                }
+            }
+
+            if (fx is null)
+            {
+                if (_flashPool.Count >= 48) return;
+                fx = CreateFlash();
+                _flashPool.Add(fx);
+            }
+
+            fx.Active = true;
+            fx.Age = 0f;
+            fx.Duration = duration;
+            fx.StartScale = scale;
+            fx.Color = color;
+            fx.Root.transform.position = position;
+            fx.Root.transform.localScale = Vector3.one * scale;
+            fx.Root.SetActive(true);
+            SetFlashColor(fx.Material, color);
+            _activeFlashes.Add(fx);
+        }
+
+        private FlashFx CreateFlash()
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Collider collider = go.GetComponent<Collider>();
+            if (collider is not null) Destroy(collider);
+            go.name = "ShotFlash";
+            go.transform.SetParent(transform, false);
+
+            Shader? shader = Shader.Find("Unlit/Color")
+                             ?? Shader.Find("Sprites/Default")
+                             ?? Shader.Find("Standard");
+            var material = new Material(shader)
+            {
+                name = "ChaosDoomFlash",
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
+
+            MeshRenderer renderer = go.GetComponent<MeshRenderer>();
+            if (renderer is not null)
+            {
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+
+            go.SetActive(false);
+            return new FlashFx { Root = go, Material = material };
+        }
+
+        private static void SetFlashColor(Material material, Color color)
+        {
+            material.color = color;
+            if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+        }
+
+        private void UpdateFlashes(float deltaTime)
+        {
+            for (int i = _activeFlashes.Count - 1; i >= 0; i--)
+            {
+                FlashFx fx = _activeFlashes[i];
+                fx.Age += deltaTime;
+                if (fx.Age >= fx.Duration)
+                {
+                    fx.Active = false;
+                    fx.Root.SetActive(false);
+                    _activeFlashes.RemoveAt(i);
+                    continue;
+                }
+
+                float t = fx.Age / fx.Duration;
+                fx.Root.transform.localScale = Vector3.one * (fx.StartScale * Mathf.Lerp(1f, 0.45f, t));
+                Color color = fx.Color;
+                color.a = 1f - t;
+                SetFlashColor(fx.Material, color);
+            }
+        }
+
+        private void ClearTransientFx()
+        {
+            for (int i = 0; i < _activeTracers.Count; i++)
+            {
+                TracerFx fx = _activeTracers[i];
+                fx.Active = false;
+                fx.Line.enabled = false;
+            }
+            _activeTracers.Clear();
+
+            for (int i = 0; i < _activeFlashes.Count; i++)
+            {
+                FlashFx fx = _activeFlashes[i];
+                fx.Active = false;
+                fx.Root.SetActive(false);
+            }
+            _activeFlashes.Clear();
+        }
+
         private void ShowBanner(string text, Color color, float seconds)
         {
             _bannerText = text;
@@ -501,6 +865,8 @@ namespace ChaosDoom.Runtime
             bool ability1 = TakePending(ref _pendingAbility1);
             bool ability2 = TakePending(ref _pendingAbility2);
             bool ultimate = TakePending(ref _pendingUltimate);
+            bool melee = TakePending(ref _pendingMelee);
+            bool swap = TakePending(ref _pendingSwap);
 
             return new InputCommand(
                 player.Id,
@@ -514,7 +880,9 @@ namespace ChaosDoom.Runtime
                 reload: reload,
                 ability1: ability1,
                 ability2: ability2,
-                ultimate: ultimate);
+                ultimate: ultimate,
+                melee: melee,
+                swap: swap);
         }
 
         private void UpdateCamera()
@@ -1113,13 +1481,14 @@ namespace ChaosDoom.Runtime
         private void DrawHud(float viewW, float viewH)
         {
             bool touch = _touch.UiVisible;
-            float width = Mathf.Min(420f, viewW - 24f);
+            float width = Mathf.Min(460f, viewW - 24f);
             float x = 12f;
             float y = 12f;
             float textX = x + 14f;
-            float textW = width - 24f;
+            float textW = width - 28f;
+            float weaponTextW = width - 18f;
 
-            GUI.Box(new Rect(x, y, width, 152f), GUIContent.none);
+            GUI.Box(new Rect(x, y, width, 236f), GUIContent.none);
 
             GUI.Label(new Rect(textX, y + 6f, textW, 32f),
                 $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B",
@@ -1140,15 +1509,51 @@ namespace ChaosDoom.Runtime
                     $"Fuel {player.Jetpack.Fuel:0}   A1 {Cooldown(player, AbilitySlot.Ability1)}   " +
                     $"A2 {Cooldown(player, AbilitySlot.Ability2)}   ULT {Cooldown(player, AbilitySlot.Ultimate)}",
                     _small);
+
+                // Weapon panel: raised slot, name, magazine and swap/reload state.
+                // The ammo panel flashes for the 0.45 s swap raise lock.
+                WeaponState activeWeapon = player.Weapon;
+                string slotTag = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "SIDEARM" : "PRIMARY";
+                string weaponState = player.IsSwapping
+                    ? "RAISING"
+                    : activeWeapon.IsReloading
+                        ? $"RELOAD {activeWeapon.ReloadRemaining:0.0}s"
+                        : activeWeapon.Ammo == 0 ? "EMPTY" : "READY";
+                Color previousColor = GUI.color;
+                if (_swapFlashRemaining > 0f)
+                {
+                    float flash = Mathf.Clamp01(_swapFlashRemaining / 0.45f);
+                    GUI.color = Color.Lerp(Color.white, new Color(1f, 0.82f, 0.42f, 1f), flash);
+                }
+
+                string weaponLine = $"[{slotTag}] {activeWeapon.DisplayName} {activeWeapon.Ammo}/{activeWeapon.MagazineSize}  {weaponState}";
+                GUI.Label(new Rect(textX, y + 114f, weaponTextW, 34f),
+                    Fit(weaponLine, _weaponLabel!, weaponTextW),
+                    _weaponLabel);
+                GUI.color = previousColor;
+
+                WeaponState holstered = player.ActiveWeaponSlot == WeaponSlot.Sidearm
+                    ? player.PrimaryWeapon
+                    : player.Sidearm;
+                string holsterSlot = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "1 PRIMARY" : "2 SIDEARM";
+                GUI.Label(new Rect(textX, y + 152f, textW, 22f),
+                    $"{holsterSlot}  {holstered.DisplayName}   {holstered.Ammo}/{holstered.MagazineSize}",
+                    _small);
+                string meleeState = player.MeleeCooldownRemaining > 0f
+                    ? $"{player.MeleeCooldownRemaining:0.0}s"
+                    : player.MeleeComboStep == 2 ? "COMBO 2" : "READY";
+                GUI.Label(new Rect(textX, y + 178f, textW, 22f),
+                    $"RIFT FIST {meleeState}   SWAP 1 / 2 / Tab",
+                    _small);
             }
 
-            GUI.Label(new Rect(textX, y + 112f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
+            GUI.Label(new Rect(textX, y + 204f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
 
             if (_bannerRemaining > 0f && !string.IsNullOrEmpty(_bannerText))
             {
                 float bannerW = Mathf.Min(540f, viewW - 24f);
                 float bannerX = (viewW - bannerW) * 0.5f;
-                float bannerY = y + 164f;
+                float bannerY = y + 248f;
                 float fade = Mathf.Clamp01(_bannerRemaining / 0.3f);
                 Color previous = GUI.color;
                 GUI.color = new Color(1f, 1f, 1f, 0.92f * fade);
@@ -1172,8 +1577,8 @@ namespace ChaosDoom.Runtime
 
             if (!touch)
             {
-                GUI.Label(new Rect(viewW * 0.5f - 420f, viewH - 30f, 840f, 24f),
-                    "WASD move  ·  Space jump  ·  Shift jet  ·  Mouse aim & fire  ·  Q / E / F abilities  ·  R reload",
+                GUI.Label(new Rect(viewW * 0.5f - 480f, viewH - 30f, 960f, 24f),
+                    "WASD move  ·  Space jump  ·  Shift jet  ·  Mouse aim & fire  ·  Q / E / F abilities  ·  R reload  ·  V melee  ·  1 / 2 / Tab swap",
                     _centerSmall);
             }
         }
@@ -1380,6 +1785,14 @@ namespace ChaosDoom.Runtime
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false
+            };
+
+            _weaponLabel = new GUIStyle(_small)
+            {
+                fontSize = 17,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.90f, 0.66f) }
             };
         }
 

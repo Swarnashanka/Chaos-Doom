@@ -341,6 +341,70 @@ public sealed class ReplicationTests
     }
 
     [Fact]
+    public void Snapshot_CarriesWeaponSwapAndMeleeState()
+    {
+        MatchSimulation sim = CreateSimulation(seed: 27);
+        CombatantState actor = sim.Combatants[0];
+
+        // Swap to the M1 Tap, wait out the raise, fire once, then throw a punch.
+        sim.Tick(new[] { new InputCommand(actor.Id, 0f, 0f, actor.YawDegrees, 0f, swap: true) });
+        for (int i = 0; i < 16; i++) sim.Tick(Array.Empty<InputCommand>());
+        sim.Tick(new[]
+        {
+            new InputCommand(actor.Id, 0f, 0f, actor.YawDegrees, 0f, fire: true, melee: true)
+        });
+
+        MatchSnapshot snapshot = SnapshotCapture.From(sim);
+        CombatantSnapshot captured = snapshot.Find(actor.Id)!;
+        Assert.Equal(WeaponSlot.Sidearm, captured.ActiveWeaponSlot);
+        Assert.Equal(WeaponDefaults.M1TapId, captured.ActiveWeaponId);
+        Assert.Equal(actor.Sidearm.Ammo, captured.Ammo);
+        Assert.InRange(MathF.Abs(actor.MeleeCooldownRemaining - captured.MeleeCooldownRemaining), 0f, 0.04f);
+        Assert.Equal(actor.MeleeAttackCount, captured.MeleeAttackCount);
+        Assert.Equal(1, captured.MeleeAttackCount);
+
+        MatchSnapshot decoded = SnapshotCodec.Decode(SnapshotCodec.Encode(snapshot));
+        CombatantSnapshot roundTripped = decoded.Find(actor.Id)!;
+        Assert.Equal(WeaponSlot.Sidearm, roundTripped.ActiveWeaponSlot);
+        Assert.Equal(WeaponDefaults.M1TapId, roundTripped.ActiveWeaponId);
+        Assert.Equal(captured.Ammo, roundTripped.Ammo);
+        Assert.Equal(captured.MeleeAttackCount, roundTripped.MeleeAttackCount);
+    }
+
+    [Fact]
+    public void Delta_CarriesWeaponSwapAndMeleeChangesExactly()
+    {
+        MatchSimulation sim = CreateSimulation(seed: 28);
+        CombatantState actor = sim.Combatants[0];
+
+        // Swap tick flags Weapon + Swap.
+        MatchSnapshot baseline = SnapshotCapture.From(sim);
+        sim.Tick(new[] { new InputCommand(actor.Id, 0f, 0f, actor.YawDegrees, 0f, swap: true) });
+        MatchSnapshot afterSwap = SnapshotCapture.From(sim);
+
+        MatchSnapshotDelta swapDelta = SnapshotDelta.Compute(baseline, afterSwap);
+        CombatantDelta swapChange = swapDelta.Changes.Single(c => c.Id == actor.Id);
+        Assert.True((swapChange.Changed & SnapshotField.Weapon) != 0);
+        Assert.True((swapChange.Changed & SnapshotField.Swap) != 0);
+
+        MatchSnapshot swapRebuilt = SnapshotDelta.Apply(baseline, SnapshotDelta.Decode(SnapshotDelta.Encode(swapDelta)));
+        Assert.Equal(SnapshotCodec.Encode(afterSwap), SnapshotCodec.Encode(swapRebuilt));
+
+        // Once the raise finishes, a punch flags the Melee group.
+        for (int i = 0; i < 16; i++) sim.Tick(Array.Empty<InputCommand>());
+        MatchSnapshot meleeBaseline = SnapshotCapture.From(sim);
+        sim.Tick(new[] { new InputCommand(actor.Id, 0f, 0f, actor.YawDegrees, 0f, melee: true) });
+        MatchSnapshot afterMelee = SnapshotCapture.From(sim);
+
+        MatchSnapshotDelta meleeDelta = SnapshotDelta.Compute(meleeBaseline, afterMelee);
+        CombatantDelta meleeChange = meleeDelta.Changes.Single(c => c.Id == actor.Id);
+        Assert.True((meleeChange.Changed & SnapshotField.Melee) != 0);
+
+        MatchSnapshot meleeRebuilt = SnapshotDelta.Apply(meleeBaseline, SnapshotDelta.Decode(SnapshotDelta.Encode(meleeDelta)));
+        Assert.Equal(SnapshotCodec.Encode(afterMelee), SnapshotCodec.Encode(meleeRebuilt));
+    }
+
+    [Fact]
     public void InputLog_RoundTripsAndReplaysDeterministically()
     {
         MatchSimulation original = CreateSimulation(seed: 13);

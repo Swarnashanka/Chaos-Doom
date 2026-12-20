@@ -43,13 +43,18 @@ namespace ChaosDoom.Core.Content
         {
             if (dto is null) throw new ArgumentNullException(nameof(dto));
 
-            float spread = dto.Category switch
-            {
-                "Hitscan" when dto.Pellets > 1 => 6.0f,
-                "Hitscan" when dto.Rpm >= 700f => 5.5f,
-                "Hitscan" when dto.Rpm <= 200f => 1.2f,
-                _ => 4.5f
-            };
+            float spread = dto.SpreadDegrees > 0f
+                ? dto.SpreadDegrees
+                : dto.Category switch
+                {
+                    "Hitscan" when dto.Pellets > 1 => 6.0f,
+                    "Hitscan" when dto.Rpm >= 700f => 5.5f,
+                    "Hitscan" when dto.Rpm <= 200f => 1.2f,
+                    _ => 4.5f
+                };
+            float moveSpeed = dto.MoveSpeedMultiplier > 0f
+                ? dto.MoveSpeedMultiplier
+                : dto.Rpm >= 700f ? 1.05f : 1f;
 
             return new WeaponState(
                 dto.Id,
@@ -64,7 +69,19 @@ namespace ChaosDoom.Core.Content
                 dto.Magazine,
                 dto.ReloadSeconds,
                 spreadDegrees: spread,
-                moveSpeedMultiplier: dto.Rpm >= 700f ? 1.05f : 1f);
+                moveSpeedMultiplier: moveSpeed);
+        }
+
+        /// <summary>
+        /// Builds the universal M1 Tap sidearm from the catalog, falling back to
+        /// the built-in definition if the sidearm row is absent.
+        /// </summary>
+        public static WeaponState BuildSidearm(WeaponCatalogData catalog)
+        {
+            if (catalog is null) throw new ArgumentNullException(nameof(catalog));
+
+            WeaponEntryData? dto = catalog.Find(WeaponDefaults.M1TapId);
+            return dto is null ? WeaponDefaults.M1Tap() : BuildWeapon(dto);
         }
 
         /// <summary>Builds a combatant from catalog rows, including its full kit.</summary>
@@ -89,7 +106,8 @@ namespace ChaosDoom.Core.Content
                 baseSpeed: hero.Speed,
                 weapon: BuildWeapon(weapons, hero.Role, rosterIndex),
                 spawnPoint: spawnPoint,
-                abilities: AbilityCatalogLoader.BuildLoadout(abilities, hero.Id));
+                abilities: AbilityCatalogLoader.BuildLoadout(abilities, hero.Id),
+                sidearm: BuildSidearm(weapons));
         }
     }
 }

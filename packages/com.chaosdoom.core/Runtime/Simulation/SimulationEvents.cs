@@ -104,4 +104,55 @@ namespace ChaosDoom.Core.Simulation
             Reason = reason;
         }
     }
+
+    /// <summary>
+    /// A round left the barrel. Emitted for hits and misses so the presentation
+    /// layer can draw the muzzle flash and tracer; <see cref="TargetId"/> is -1
+    /// on a miss.
+    /// </summary>
+    public readonly struct ShotFiredEvent
+    {
+        public int AttackerId { get; }
+        public string WeaponId { get; }
+        public int TargetId { get; }
+        public bool Hit { get; }
+
+        public ShotFiredEvent(int attackerId, string weaponId, int targetId, bool hit)
+        {
+            AttackerId = attackerId;
+            WeaponId = weaponId;
+            TargetId = targetId;
+            Hit = hit;
+        }
+    }
+
+    /// <summary>A Rift Fist swing. <see cref="Step"/> is 1..3 for the light combo.</summary>
+    public readonly struct MeleeAttackEvent
+    {
+        public int AttackerId { get; }
+        public int Step { get; }
+        public int TargetId { get; }
+        public bool Hit { get; }
+
+        public MeleeAttackEvent(int attackerId, int step, int targetId, bool hit)
+        {
+            AttackerId = attackerId;
+            Step = step;
+            TargetId = targetId;
+            Hit = hit;
+        }
+    }
+
+    /// <summary>The combatant raised the other firearm slot.</summary>
+    public readonly struct WeaponSwappedEvent
+    {
+        public int CombatantId { get; }
+        public WeaponSlot Slot { get; }
+
+        public WeaponSwappedEvent(int combatantId, WeaponSlot slot)
+        {
+            CombatantId = combatantId;
+            Slot = slot;
+        }
+    }
 }

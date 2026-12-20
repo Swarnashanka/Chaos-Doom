@@ -41,7 +41,9 @@ public sealed class NetworkProtocolTests
             reload: false,
             ability1: true,
             ability2: false,
-            ultimate: true);
+            ultimate: true,
+            melee: true,
+            swap: true);
 
         InputCommand decoded = MatchProtocol.ReadInput(MatchProtocol.EncodeInput(input));
 
@@ -57,6 +59,8 @@ public sealed class NetworkProtocolTests
         Assert.True(decoded.Ability1);
         Assert.False(decoded.Ability2);
         Assert.True(decoded.Ultimate);
+        Assert.True(decoded.Melee);
+        Assert.True(decoded.Swap);
     }
 
     [Fact]

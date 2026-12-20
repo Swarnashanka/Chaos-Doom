@@ -20,7 +20,10 @@ namespace ChaosDoom.Tests
             AbilityCatalogData abilities = ContentCatalog.LoadAbilities();
 
             Assert.AreEqual(20, heroes.Heroes.Count);
-            Assert.AreEqual(12, weapons.Weapons.Count);
+            Assert.AreEqual(13, weapons.Weapons.Count);
+            Assert.AreEqual(12, weapons.Weapons.Count(w => w.Slot != "Sidearm"),
+                "Twelve primary weapons plus the universal M1 Tap sidearm.");
+            Assert.AreEqual("weapon.m1_tap", HeroLoadoutFactory.BuildSidearm(weapons).WeaponId);
             Assert.AreEqual(60, abilities.Abilities.Count);
             Assert.AreEqual(20, abilities.Abilities.Select(a => a.HeroId).Distinct().Count());
         }
@@ -84,6 +87,10 @@ namespace ChaosDoom.Tests
                 Assert.AreEqual(hero.Id, combatant.HeroId);
                 Assert.AreEqual(hero.Health, combatant.Health.MaxHealth);
                 Assert.NotNull(combatant.Weapon);
+                Assert.NotNull(combatant.PrimaryWeapon);
+                Assert.NotNull(combatant.Sidearm);
+                Assert.AreEqual("weapon.m1_tap", combatant.Sidearm.WeaponId);
+                Assert.AreEqual(ChaosDoom.Core.Simulation.WeaponSlot.Primary, combatant.ActiveWeaponSlot);
                 Assert.NotNull(combatant.Abilities.Ability1, $"{hero.Name} is missing Ability1");
                 Assert.NotNull(combatant.Abilities.Ability2, $"{hero.Name} is missing Ability2");
                 Assert.NotNull(combatant.Abilities.Ultimate, $"{hero.Name} is missing an Ultimate");

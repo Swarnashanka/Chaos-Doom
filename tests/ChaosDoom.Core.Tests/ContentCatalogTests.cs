@@ -72,11 +72,13 @@ public sealed class ContentCatalogTests
     public void Weapons_HaveTwelveValidEntries()
     {
         var catalog = TestData.Load<WeaponCatalog>("weapons.json");
+        var primaries = catalog.Weapons.Where(w => w.Slot != "Sidearm").ToList();
 
-        Assert.Equal(12, catalog.Weapons.Count);
-        Assert.Equal(12, catalog.Weapons.Select(w => w.Id).Distinct().Count());
+        Assert.Equal(12, primaries.Count);
+        Assert.Equal(13, catalog.Weapons.Count);
+        Assert.Equal(13, catalog.Weapons.Select(w => w.Id).Distinct().Count());
 
-        foreach (var weapon in catalog.Weapons)
+        foreach (var weapon in primaries)
         {
             Assert.True(Enum.TryParse<WeaponCategory>(weapon.Category, out _), $"{weapon.Name} has invalid category");
             Assert.True(weapon.Damage > 0f);
@@ -88,6 +90,35 @@ public sealed class ContentCatalogTests
             Assert.InRange(weapon.FalloffMin, 0f, 1f);
             Assert.StartsWith("weapon.", weapon.Id);
         }
+    }
+
+    [Fact]
+    public void Sidearm_MatchesM1TapDesignStats()
+    {
+        var catalog = TestData.Load<WeaponCatalog>("weapons.json");
+        var sidearms = catalog.Weapons.Where(w => w.Slot == "Sidearm").ToList();
+
+        Assert.Single(sidearms);
+        var m1 = sidearms[0];
+        Assert.Equal("weapon.m1_tap", m1.Id);
+        Assert.Equal("M1 Tap", m1.Name);
+        Assert.Equal(22f, m1.Damage);
+        Assert.Equal(300f, m1.Rpm);
+        Assert.Equal(12, m1.Magazine);
+        Assert.Equal(20f, m1.RangeOptimal);
+        Assert.Equal(35f, m1.RangeMax);
+        Assert.Equal(0.6f, m1.FalloffMin);
+        Assert.Equal(0.5f, m1.SpreadDegrees);
+
+        // The fallback used by hand-built combatants must not drift from the catalog.
+        var built = ChaosDoom.Core.Simulation.WeaponDefaults.M1Tap();
+        Assert.Equal(m1.Damage, built.Damage);
+        Assert.Equal(m1.Rpm, built.RoundsPerMinute);
+        Assert.Equal(m1.Magazine, built.MagazineSize);
+        Assert.Equal(m1.RangeOptimal, built.RangeOptimal);
+        Assert.Equal(m1.RangeMax, built.RangeMax);
+        Assert.Equal(m1.FalloffMin, built.FalloffMin);
+        Assert.Equal(m1.SpreadDegrees, built.SpreadDegrees);
     }
 
     [Fact]

@@ -168,6 +168,7 @@ accept if quality >= 0.65
 | Arc Coil | Projectile chain | 100 + 25 | 45 | 4 | 20/35 | 1.33 s |
 | Boomtube | Explosive rocket | 80 + 70 | 35 | 1 | 4 m splash | 1.7 s (2 direct) |
 | Lobber | Explosive GL | 60 (+15 direct) | 50 | 4 | 3.5 m splash | 2.4 s (3 hits) |
+| M1 Tap (sidearm) | Hitscan sidearm | 22 | 300 | 12 | 20/35 | 2.0 s |
 
 ### 3.3 Status Effects
 
@@ -361,6 +362,13 @@ Rules:
   }
 }
 ```
+
+`weapons.json` now holds **13** rows: the 12 primaries above plus the universal
+M1 Tap sidearm (`weapon.m1_tap`, `"slot": "Sidearm"`, 22 damage, 300 RPM,
+12-round magazine, 1.2 s reload, 20/35 m range, 0.5 degree base spread, 1.0 move
+speed multiplier). Both `Assets/_Project/Data/weapons.json` and the
+StreamingAssets copy stay in sync, and `docs/generated/BalanceReport.md` includes
+the sidearm in the direct-fire TTK table.
 
 ### 4.3 Ability Definition
 

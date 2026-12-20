@@ -56,6 +56,7 @@ TTK assumes every pellet hits, no reload, and no damage falloff. Headshot TTK ap
 | Ricochet | Projectile | 68 | 90 | 1.33 s | 0.67 s | 18/35 m |
 | Needler | Projectile | 24 | 270 | 1.78 s | 1.33 s | 15/30 m |
 | Arc Coil | Projectile | 100 | 45 | 1.33 s | 1.33 s | 20/35 m |
+| M1 Tap | Hitscan | 22 | 300 | 1.80 s | 1.00 s | 20/35 m |
 
 ### 3.2 Explosive weapons
 

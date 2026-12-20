@@ -223,7 +223,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (268 tests at time of writing)
+# Run the rules and content tests (292 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -333,11 +333,11 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
 - **Phone / tablet:** open the link, rotate to landscape, tap **TAP TO PLAY**
   (asks the browser for fullscreen and landscape lock), then move with the
   floating left stick, drag the right side to aim, and use **FIRE**, **JUMP**,
-  **JET**, **RELOAD**, **A1**, **A2** and **ULT**. A second **FIRE** button sits
+  **JET**, **RELOAD**, **SWAP**, **MELEE**, **A1**, **A2** and **ULT**. A second **FIRE** button sits
   just above the movement stick so the left thumb can shoot while the right
   thumb aims; holding the right-hand **FIRE** button and dragging that same
   thumb also aims. No install, no permissions.
-- **Desktop browser:** open the same link and use WASD + mouse + Q/E/F/R; a
+- **Desktop browser:** open the same link and use WASD + mouse + Q/E/F/R, plus V for Rift Fist melee and 1 / 2 / Tab to swap primary and M1 Tap sidearm; a
   Fullscreen button sits in the bottom-right corner.
 - The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
   excluded from WebGL because Photon Fusion does not run in browsers. Android
@@ -363,7 +363,8 @@ player-controlled; the other seven are bots.
 
 - WASD move, Space jump, Left Shift jetpack, mouse aim/fire
 - Q / E / F cast Ability 1 / Ability 2 / Ultimate
-- R reload, Enter rematch after the match ends
+- R reload, V Rift Fist melee, 1 / 2 / Tab swap primary and M1 Tap sidearm
+- Enter rematch after the match ends
 
 On phones and tablets (or with `-chaosTouch` / `?touch=1`) the same match is
 driven by `TouchControls`: a floating left stick with a second FIRE button
@@ -415,12 +416,30 @@ Animator from `CombatantState` every frame:
 | Layer | States | Driven by |
 | --- | --- | --- |
 | 0 `Locomotion` | `Locomotion` 1D blend (Idle → Walk → Jog → Sprint), `JumpStart` → `Air` → `Land` | horizontal speed, `IsGrounded`, `Velocity.Y` |
-| 1 `UpperBody` (masked to body, head, arms, fingers) | `Aim`, `Shoot`, `Reload` | `Weapon.IsReloading`, ammo drop per shot, shoot/reload clip speed matched to the weapon's fire interval and reload time |
+| 1 `UpperBody` (masked to body, head, arms, fingers) | `Aim`, `Shoot`, `Reload`, `Melee1/2/3` | `Weapon.IsReloading`, ammo drop per shot, shoot/reload clip speed matched to the weapon's fire interval and reload time, `MeleeAttackCount` advancing the Rift Fist combo |
 
 Each body faces its authoritative `YawDegrees` (so the held weapon lines up with
 the simulated shot ray) and takes a team tint — orange vs cyan, lightened for
 the local player — applied through a `MaterialPropertyBlock` so shared materials
 are never mutated.
+
+**M2 weapon handling (implemented).** Every combatant carries a primary and the
+M1 Tap sidearm (`weapon.m1_tap`, the 13th `weapons.json` row with
+`"slot": "Sidearm"`). `WeaponGripProfiles.cs` holds one right-hand grip profile
+per catalog weapon id; the VK-7 mesh stands in for the other primaries at
+per-weapon scale/offset, and the M1 Tap uses a lightweight procedural pistol
+because no authored sidearm mesh ships yet. Swapping locks firing and melee for
+0.45 s, cancels an in-progress reload, lowers and re-raises the weapon and
+remounts the new model; respawn resets to the primary. The masked upper-body
+layer adds `Melee1/2/3` (UAL `Punch_Jab`, `Punch_Cross`, `Sword_Attack`), fired
+from the simulation's monotonic `MeleeAttackCount` with the combo step mapped
+back from `MeleeComboStep`. Pooled `LineRenderer` tracers and sphere muzzle
+flashes are spawned from `MatchBootstrap.ShotFired` in `OnShotFired`, melee
+swings add a world-space ring flash, and the HUD panel shows the raised slot,
+weapon name, magazine, reload/raise state, holstered weapon, Rift Fist state
+and a swap flash. The core simulates the three-hit light combo (22 / 22 / 35
+damage, 3rd-hit knockback, +8% ultimate per hit, +15% per kill); heavy melee,
+air slam, grenades and pickups remain design-only.
 
 ```powershell
 # Rebuild the humanoid prefab, controller and mask from the source art
@@ -457,7 +476,9 @@ moves bytes.
    server's assignment.
 5. The client renders combatants and zones from snapshots; the host renders the
    authoritative state directly. The HUD shows role, session, snapshot counters,
-   tick, and the local combatant.
+   tick, the local combatant, and the raised weapon, ammo, swap/reload state and
+   Rift Fist cooldown; swap/melee input is carried in the same `InputCommand`
+   packets and reflected on the capsule views.
 
 `network.json` also holds `maxPlayers` (2–8) and is validated by
 `NetworkConfigTests` and the Unity EditMode suite. Client prediction and

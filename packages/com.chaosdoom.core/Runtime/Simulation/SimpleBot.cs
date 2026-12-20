@@ -125,6 +125,22 @@ namespace ChaosDoom.Core.Simulation
             bool ability2 = self.Abilities.Ability2 is { IsReady: true } && (tick + slot * 11) % 110 < 8;
             bool ultimate = self.UltimateReady && (tick + slot * 13) % 90 < 10;
 
+            // Rift Fist when the target is in reach, and fall back to the M1 Tap
+            // sidearm while the primary is reloading (or back to the primary
+            // once the sidearm runs dry).
+            bool melee = distance <= 2.2f
+                        && !target.IsProtected
+                        && (tick + slot * 5) % 12 < 3;
+            bool swap = !self.IsSwapping
+                        && ((self.ActiveWeaponSlot == WeaponSlot.Primary
+                             && self.PrimaryWeapon.IsReloading
+                             && self.Sidearm.Ammo > 0
+                             && distance < 14f)
+                            || (self.ActiveWeaponSlot == WeaponSlot.Sidearm
+                                && (self.Sidearm.IsReloading || self.Sidearm.Ammo == 0)
+                                && self.PrimaryWeapon.Ammo > 0
+                                && !self.PrimaryWeapon.IsReloading));
+
             return new InputCommand(
                 self.Id,
                 strafe,
@@ -137,7 +153,9 @@ namespace ChaosDoom.Core.Simulation
                 reload: self.Weapon.IsMagazineEmpty && !self.Weapon.IsReloading,
                 ability1: ability1,
                 ability2: ability2,
-                ultimate: ultimate);
+                ultimate: ultimate,
+                melee: melee,
+                swap: swap);
         }
 
         private static CombatantState? FindTarget(MatchSimulation simulation, CombatantState self)

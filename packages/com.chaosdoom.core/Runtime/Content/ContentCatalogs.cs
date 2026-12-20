@@ -78,5 +78,14 @@ namespace ChaosDoom.Core.Content
         public float FalloffMin { get; set; } = 0.6f;
         public float SplashDamage { get; set; }
         public float SplashRadius { get; set; }
+
+        /// <summary>"Primary" or "Sidearm"; the M1 Tap sidearm lives in the same catalog.</summary>
+        public string Slot { get; set; } = "Primary";
+
+        /// <summary>Optional explicit base spread in degrees (0 = derive from category/RPM).</summary>
+        public float SpreadDegrees { get; set; }
+
+        /// <summary>Optional explicit move-speed multiplier (0 = derive from RPM).</summary>
+        public float MoveSpeedMultiplier { get; set; }
     }
 }

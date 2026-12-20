@@ -71,6 +71,9 @@ namespace ChaosDoom.Core.Simulation
         public event Action<RespawnEvent>? Respawned;
         public event Action<AbilityCastEvent>? AbilityCast;
         public event Action<AbilityCastFailedEvent>? AbilityCastFailed;
+        public event Action<ShotFiredEvent>? ShotFired;
+        public event Action<MeleeAttackEvent>? MeleeAttack;
+        public event Action<WeaponSwappedEvent>? WeaponSwapped;
 
         public MatchSimulation(
             int seed = 1,
@@ -139,7 +142,13 @@ namespace ChaosDoom.Core.Simulation
                 InputCommand input = FindInput(inputs, combatant.Id) ?? InputCommand.Idle(combatant.Id, combatant.YawDegrees);
 
                 bool wasAlive = combatant.IsAlive;
+                WeaponSlot slotBefore = combatant.ActiveWeaponSlot;
                 combatant.Tick(TickSeconds, input);
+
+                if (combatant.IsAlive && combatant.ActiveWeaponSlot != slotBefore)
+                {
+                    WeaponSwapped?.Invoke(new WeaponSwappedEvent(combatant.Id, combatant.ActiveWeaponSlot));
+                }
 
                 if (wasAlive && !combatant.IsAlive)
                 {
@@ -179,7 +188,7 @@ namespace ChaosDoom.Core.Simulation
             for (int k = 0; k < _order.Count; k++)
             {
                 CombatantState attacker = _combatants[_order[k]];
-                if (!attacker.IsAlive) continue;
+                if (!attacker.IsAlive || attacker.IsSwapping) continue;
 
                 InputCommand? input = FindInput(inputs, attacker.Id);
                 if (input is null || !input.Value.Fire) continue;
@@ -188,6 +197,20 @@ namespace ChaosDoom.Core.Simulation
                 {
                     ResolveShot(attacker);
                 }
+            }
+
+            // 4b. Melee attacks (Rift Fist). Always available regardless of the
+            // raised firearm, but locked while swapping or on cooldown.
+            for (int k = 0; k < _order.Count; k++)
+            {
+                CombatantState attacker = _combatants[_order[k]];
+                if (!attacker.IsAlive) continue;
+
+                InputCommand? input = FindInput(inputs, attacker.Id);
+                if (input is null || !input.Value.Melee) continue;
+
+                int step = attacker.BeginMelee();
+                if (step > 0) ResolveMelee(attacker, step);
             }
 
             // 5. Respawn anyone whose timer has expired.
@@ -226,7 +249,12 @@ namespace ChaosDoom.Core.Simulation
                     Mix(ref hash, Quantize(c.Health.CurrentHealth));
                     Mix(ref hash, Quantize(c.TotalShield));
                     Mix(ref hash, Quantize(c.OvershieldRemaining));
-                    Mix(ref hash, c.Weapon.Ammo);
+                    Mix(ref hash, c.PrimaryWeapon.Ammo);
+                    Mix(ref hash, c.Sidearm.Ammo);
+                    Mix(ref hash, (int)c.ActiveWeaponSlot);
+                    Mix(ref hash, Quantize(c.SwapRemaining));
+                    Mix(ref hash, Quantize(c.MeleeCooldownRemaining));
+                    Mix(ref hash, c.MeleeComboStep);
                     Mix(ref hash, c.Kills);
                     Mix(ref hash, c.Deaths);
                     Mix(ref hash, c.IsAlive ? 1 : 0);
@@ -289,7 +317,11 @@ namespace ChaosDoom.Core.Simulation
                 }
             }
 
-            if (target is null) return;
+            if (target is null)
+            {
+                ShotFired?.Invoke(new ShotFiredEvent(attacker.Id, weapon.WeaponId, -1, false));
+                return;
+            }
 
             float damage = CombatMath.RangeFalloff(
                 weapon.Damage * weapon.Pellets,
@@ -304,6 +336,72 @@ namespace ChaosDoom.Core.Simulation
             }
 
             ApplyDamage(attacker, target, damage);
+            ShotFired?.Invoke(new ShotFiredEvent(attacker.Id, weapon.WeaponId, target.Id, true));
+        }
+
+        private const float MeleeConeDegrees = 55f;
+        private const float MeleeVerticalTolerance = 1.6f;
+
+        /// <summary>
+        /// Rift Fist light attack (GDD 02 §5.2). Step damage is 22 / 22 / 35,
+        /// range 1.8 / 1.8 / 2.0 m, and the finisher knocks the target back.
+        /// Melee hits grant 8% ultimate charge and kills grant 15% on top of
+        /// the normal damage charge.
+        /// </summary>
+        private void ResolveMelee(CombatantState attacker, int step)
+        {
+            float range = step >= 3 ? 2.0f : 1.8f;
+            float damage = step >= 3 ? 35f : 22f;
+
+            Vec3 aim = attacker.AimDirection;
+            Vec3 aimFlat = Flatten(aim);
+
+            // Small lunge toward the target direction.
+            attacker.ApplyDisplacement(aimFlat * 0.35f);
+
+            float minDot = MathF.Cos(MeleeConeDegrees * (MathF.PI / 180f));
+            CombatantState? target = null;
+            float bestDistance = float.MaxValue;
+
+            for (int i = 0; i < _combatants.Count; i++)
+            {
+                CombatantState candidate = _combatants[i];
+                if (candidate.Team == attacker.Team || !candidate.IsAlive || candidate.IsProtected) continue;
+
+                Vec3 toTarget = candidate.Position - attacker.Position;
+                if (MathF.Abs(toTarget.Y) > MeleeVerticalTolerance) continue;
+
+                float horizontal = MathF.Sqrt(toTarget.X * toTarget.X + toTarget.Z * toTarget.Z);
+                if (horizontal <= 0.001f || horizontal > range + CombatantState.BodyRadius) continue;
+
+                float dot = Vec3.Dot(aimFlat, Flatten(toTarget));
+                if (dot < minDot) continue;
+
+                if (horizontal < bestDistance)
+                {
+                    bestDistance = horizontal;
+                    target = candidate;
+                }
+            }
+
+            if (target is null)
+            {
+                MeleeAttack?.Invoke(new MeleeAttackEvent(attacker.Id, step, -1, false));
+                return;
+            }
+
+            float applied = ApplyDamage(attacker, target, damage);
+            if (applied > 0f)
+            {
+                attacker.AddUltimateCharge(attacker.UltimateCost * 0.08f);
+                if (!target.IsAlive) attacker.AddUltimateCharge(attacker.UltimateCost * 0.15f);
+                if (step >= 3)
+                {
+                    target.ApplyDisplacement(Flatten(target.Position - attacker.Position) * 2.5f);
+                }
+            }
+
+            MeleeAttack?.Invoke(new MeleeAttackEvent(attacker.Id, step, target.Id, applied > 0f));
         }
 
         /// <summary>

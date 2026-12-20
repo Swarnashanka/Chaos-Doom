@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using ChaosDoom.Core.Abilities;
 using ChaosDoom.Core.Numerics;
+using ChaosDoom.Core.Simulation;
 using ChaosDoom.Core.Status;
 
 namespace ChaosDoom.Core.Replication
@@ -58,7 +59,7 @@ namespace ChaosDoom.Core.Replication
     /// </summary>
     public static class SnapshotCodec
     {
-        public const byte Version = 2;
+        public const byte Version = 3;
 
         public static byte[] Encode(MatchSnapshot snapshot)
         {
@@ -140,6 +141,12 @@ namespace ChaosDoom.Core.Replication
             writer.WriteByte(combatant.IsGrounded ? (byte)1 : (byte)0);
             writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.ProtectionRemaining));
             writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.RespawnRemaining));
+            writer.WriteByte((byte)combatant.ActiveWeaponSlot);
+            writer.WriteString(combatant.ActiveWeaponId);
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.SwapRemaining));
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.MeleeCooldownRemaining));
+            writer.WriteByte((byte)combatant.MeleeComboStep);
+            writer.WriteVarUInt((uint)combatant.MeleeAttackCount);
             WriteStatuses(writer, combatant.Statuses);
             WriteAbilities(writer, combatant.Abilities);
         }
@@ -165,8 +172,19 @@ namespace ChaosDoom.Core.Replication
                 JetpackNormalized = SnapshotQuantization.DequantizeNormalized(reader.ReadByte()),
                 IsGrounded = reader.ReadByte() != 0,
                 ProtectionRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
-                RespawnRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt())
+                RespawnRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                ActiveWeaponSlot = (WeaponSlot)reader.ReadByte(),
+                ActiveWeaponId = reader.ReadString(),
+                SwapRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                MeleeCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                MeleeComboStep = reader.ReadByte(),
+                MeleeAttackCount = (int)reader.ReadVarUInt()
             };
+
+            if (!Enum.IsDefined(typeof(WeaponSlot), combatant.ActiveWeaponSlot))
+            {
+                throw new FormatException($"Unknown weapon slot {(int)combatant.ActiveWeaponSlot}.");
+            }
 
             combatant.Statuses = ReadStatuses(reader);
             combatant.Abilities = ReadAbilities(reader);

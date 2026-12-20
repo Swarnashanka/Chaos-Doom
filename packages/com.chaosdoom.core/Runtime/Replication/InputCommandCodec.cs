@@ -28,6 +28,11 @@ namespace ChaosDoom.Core.Replication
             if (input.Ability2) actions |= 1 << 5;
             if (input.Ultimate) actions |= 1 << 6;
             writer.WriteByte(actions);
+
+            byte extra = 0;
+            if (input.Melee) extra |= 1 << 0;
+            if (input.Swap) extra |= 1 << 1;
+            writer.WriteByte(extra);
         }
 
         public static InputCommand Read(SnapshotReader reader)
@@ -38,6 +43,7 @@ namespace ChaosDoom.Core.Replication
             float yaw = ReadFloat(reader);
             float pitch = ReadFloat(reader);
             byte actions = reader.ReadByte();
+            byte extra = reader.ReadByte();
 
             return new InputCommand(
                 id,
@@ -51,7 +57,9 @@ namespace ChaosDoom.Core.Replication
                 reload: (actions & (1 << 3)) != 0,
                 ability1: (actions & (1 << 4)) != 0,
                 ability2: (actions & (1 << 5)) != 0,
-                ultimate: (actions & (1 << 6)) != 0);
+                ultimate: (actions & (1 << 6)) != 0,
+                melee: (extra & (1 << 0)) != 0,
+                swap: (extra & (1 << 1)) != 0);
         }
 
         private static void WriteFloat(SnapshotWriter writer, float value)

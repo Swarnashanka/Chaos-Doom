@@ -7,12 +7,12 @@ namespace ChaosDoom.Runtime
     /// <summary>
     /// On-screen touch controls for phones and tablets: a floating left stick
     /// for movement with a second FIRE button just above it, drag-anywhere-else
-    /// to aim, and a right-hand cluster for fire, jump, jetpack, reload and the
-    /// three abilities. The right-hand FIRE button also acts as a look stick:
-    /// hold it to shoot and drag that same thumb to turn the camera, while the
-    /// left FIRE button lets the right thumb aim freely. The desktop
-    /// keyboard/mouse path in <see cref="MatchBootstrap"/> keeps working next
-    /// to it.
+    /// to aim, and a right-hand cluster for fire, jump, jetpack, reload, weapon
+    /// swap, Rift Fist melee and the three abilities. The right-hand FIRE
+    /// button also acts as a look stick: hold it to shoot and drag that same
+    /// thumb to turn the camera, while the left FIRE button lets the right
+    /// thumb aim freely. The desktop keyboard/mouse path in
+    /// <see cref="MatchBootstrap"/> keeps working next to it.
     ///
     /// Everything is laid out in logical units at a fixed height of 720 and
     /// scaled by <see cref="UiScale"/> so the controls are the same physical
@@ -49,6 +49,8 @@ namespace ChaosDoom.Runtime
         private readonly TouchButton _jump = new() { Label = "JUMP", Tint = new Color(0.30f, 0.55f, 0.95f) };
         private readonly TouchButton _jet = new() { Label = "JET", Tint = new Color(0.30f, 0.75f, 0.80f) };
         private readonly TouchButton _reload = new() { Label = "RELOAD", Tint = new Color(0.55f, 0.55f, 0.60f) };
+        private readonly TouchButton _swap = new() { Label = "SWAP", Tint = new Color(0.82f, 0.74f, 0.52f) };
+        private readonly TouchButton _melee = new() { Label = "MELEE", Tint = new Color(0.35f, 0.80f, 0.62f) };
         private readonly TouchButton _ability1 = new() { Label = "A1", Tint = new Color(0.95f, 0.78f, 0.25f) };
         private readonly TouchButton _ability2 = new() { Label = "A2", Tint = new Color(0.75f, 0.45f, 0.95f) };
         private readonly TouchButton _ultimate = new() { Label = "ULT", Tint = new Color(1f, 0.25f, 0.35f) };
@@ -81,7 +83,11 @@ namespace ChaosDoom.Runtime
 
         public TouchControls()
         {
-            _buttons = new[] { _fire, _fire2, _jump, _jet, _reload, _ability1, _ability2, _ultimate };
+            _buttons = new[]
+            {
+                _fire, _fire2, _jump, _jet, _reload, _swap, _melee,
+                _ability1, _ability2, _ultimate
+            };
             _forced = CommandLineOptions.Has("-chaosTouch") || HasQueryFlag("touch");
             _uiVisible = Application.isMobilePlatform || _forced ||
                          (Input.touchSupported && SystemInfo.deviceType == DeviceType.Handheld);
@@ -128,6 +134,8 @@ namespace ChaosDoom.Runtime
         }
 
         public bool ConsumeReload() => Consume(_reload);
+        public bool ConsumeSwap() => Consume(_swap);
+        public bool ConsumeMelee() => Consume(_melee);
         public bool ConsumeAbility1() => Consume(_ability1);
         public bool ConsumeAbility2() => Consume(_ability2);
         public bool ConsumeUltimate() => Consume(_ultimate);
@@ -137,6 +145,8 @@ namespace ChaosDoom.Runtime
         public void DiscardPresses()
         {
             _reload.Pressed = false;
+            _swap.Pressed = false;
+            _melee.Pressed = false;
             _ability1.Pressed = false;
             _ability2.Pressed = false;
             _ultimate.Pressed = false;
@@ -201,6 +211,8 @@ namespace ChaosDoom.Runtime
                 Place(_jump, 0.950f * w, 0.345f * h, 56f, w);
                 Place(_jet, 0.960f * w, 0.530f * h, 56f, w);
                 Place(_reload, 0.615f * w, 0.125f * h, 46f, w);
+                Place(_swap, 0.83f * w, 0.125f * h, 50f, w);
+                Place(_melee, 0.50f * w, 0.16f * h, 54f, w);
                 Place(_ability1, 0.705f * w, 0.205f * h, 54f, w);
                 Place(_ability2, 0.755f * w, 0.415f * h, 54f, w);
                 Place(_ultimate, 0.845f * w, 0.575f * h, 60f, w);
@@ -208,13 +220,16 @@ namespace ChaosDoom.Runtime
             else
             {
                 // Narrower (16:9 phones, 4:3 tablets) keep the compact
-                // bottom-right cluster so the circles never overlap.
+                // bottom-right cluster so the circles never overlap. SWAP sits
+                // low in the bottom-centre gap and MELEE just right of the stick.
                 _stickHome = new Vector2(0.1375f * w, 0.272f * h);
                 Place(_fire, w - 118f, 198f, 88f, w);
                 Place(_fire2, _stickHome.x, 0.56f * h, 60f, w);
                 Place(_jump, w - 272f, 112f, 62f, w);
                 Place(_jet, w - 208f, 352f, 62f, w);
                 Place(_reload, w - 342f, 246f, 48f, w);
+                Place(_melee, _stickHome.x + 250f, 96f, 54f, w);
+                Place(_swap, w * 0.5f + 12f, 58f, 46f, w);
                 Place(_ability1, w - 438f, 110f, 56f, w);
                 Place(_ability2, w - 454f, 256f, 56f, w);
                 Place(_ultimate, w - 366f, 390f, 64f, w);

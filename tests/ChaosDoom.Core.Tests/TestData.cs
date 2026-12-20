@@ -60,6 +60,9 @@ internal sealed class WeaponDto
     public float FalloffMin { get; set; }
     public float SplashDamage { get; set; }
     public float SplashRadius { get; set; }
+    public string Slot { get; set; } = "Primary";
+    public float SpreadDegrees { get; set; }
+    public float MoveSpeedMultiplier { get; set; }
 }
 
 internal sealed class MapCatalog

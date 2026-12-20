@@ -103,6 +103,16 @@ namespace ChaosDoom.Core.Simulation
             return true;
         }
 
+        /// <summary>
+        /// Stops a reload in progress without refilling. Used when the weapon is
+        /// holstered so a swapped-away reload cannot finish off-screen.
+        /// </summary>
+        public void CancelReload()
+        {
+            IsReloading = false;
+            ReloadRemaining = 0f;
+        }
+
         public void Tick(float deltaTime)
         {
             if (deltaTime < 0f) throw new ArgumentOutOfRangeException(nameof(deltaTime));

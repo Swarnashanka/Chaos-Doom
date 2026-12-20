@@ -635,3 +635,38 @@ No stat bonuses. Mastery is visible prestige.
 - [ ] Every weapon has a clear audio signature.
 - [ ] Mastery rewards are cosmetic only.
 - [ ] Damage, reloads, and hit validation are server-authoritative in online play.
+
+---
+
+## 10. Implemented Weapon Handling (M2)
+
+The Unity demo and the engine-independent core now implement the M2 weapon-handling
+slice of this document:
+
+- **Primary / sidearm slots:** every combatant carries a primary weapon and the
+  M1 Tap sidearm (`weapon.m1_tap`, the 13th row in `weapons.json` with
+  `"slot": "Sidearm"`). Swapping takes 0.45 s, cancels an in-progress reload and
+  locks firing and melee until the raise completes; respawn resets to the primary
+  with full magazines.
+- **Controls:** desktop uses `1` / `2` to select primary / sidearm, `Tab` to
+  toggle, `V` for Rift Fist; touch adds a `SWAP` button and a `MELEE` button
+  beside the existing movement, fire, reload and ability cluster.
+- **Rift Fist combo:** the three light attacks (22 / 22 / 35 damage,
+  1.8 / 1.8 / 2.0 m, 0.35 / 0.35 / 0.6 s cooldown, 0.7 s combo window, 55 degree
+  cone, 0.35 m lunge, 2.5 m step-3 knockback) are simulated in `MatchSimulation`.
+  Hits grant +8% ultimate and kills +15%.
+- **Replication:** snapshots and deltas carry active slot, active weapon id,
+  swap lock, melee cooldown, combo step and a monotonic melee attack counter;
+  client input packets carry `melee` and `swap` flags; input logs record them too.
+- **Presentation:** the humanoid mounts a per-weapon grip profile (the VK-7 mesh
+  stands in for the other primaries; the M1 Tap uses a procedural sidearm
+  placeholder), lowers the weapon during swaps and punches, plays masked
+  `Melee1/2/3` clips on the upper-body layer, spawns pooled tracer and
+  muzzle-flash effects, and shows weapon, ammo and swap/melee state in the HUD
+  and Fusion panel.
+- **Fusion path:** input packets forward swap/melee; host and client views show
+  the raised slot and melee swing; the Fusion HUD lists weapon, ammo, state and
+  Rift Fist cooldown.
+
+Still design-only in this slice: heavy melee, air slam, grenades, ammo pickups,
+authored meshes for the 11 non-VK-7 primaries, and weapon mastery/skins.

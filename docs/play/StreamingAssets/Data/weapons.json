@@ -172,6 +172,23 @@
       "falloffMin": 0.8,
       "splashDamage": 60,
       "splashRadius": 3.5
+    },
+    {
+      "id": "weapon.m1_tap",
+      "name": "M1 Tap",
+      "category": "Hitscan",
+      "slot": "Sidearm",
+      "damage": 22,
+      "pellets": 1,
+      "headshotMultiplier": 1.6,
+      "rpm": 300,
+      "magazine": 12,
+      "reloadSeconds": 1.2,
+      "rangeOptimal": 20,
+      "rangeMax": 35,
+      "falloffMin": 0.6,
+      "spreadDegrees": 0.5,
+      "moveSpeedMultiplier": 1.0
     }
   ]
 }

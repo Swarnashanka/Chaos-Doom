@@ -62,6 +62,9 @@ namespace ChaosDoom.Editor
         private const string ClipPistolIdle = "Pistol_Idle_Loop";
         private const string ClipPistolShoot = "Pistol_Shoot";
         private const string ClipPistolReload = "Pistol_Reload";
+        private const string ClipPunchJab = "Punch_Jab";
+        private const string ClipPunchCross = "Punch_Cross";
+        private const string ClipPunchFinisher = "Sword_Attack";
 
         // Animator parameter names (must match CombatantHuman).
         public const string ParamMoveSpeed = "MoveSpeed";
@@ -73,6 +76,9 @@ namespace ChaosDoom.Editor
         public const string ParamShoot = "Shoot";
         public const string ParamShootSpeed = "ShootSpeed";
         public const string ParamReloadSpeed = "ReloadSpeed";
+        public const string ParamMelee = "Melee";
+        public const string ParamMeleeStep = "MeleeStep";
+        public const string ParamMeleeSpeed = "MeleeSpeed";
 
         /// <summary>
         /// Right-hand grip solved against the Pistol_Idle_Loop aim pose: the
@@ -403,6 +409,9 @@ namespace ChaosDoom.Editor
             controller.AddParameter(ParamShoot, AnimatorControllerParameterType.Trigger);
             controller.AddParameter(ParamShootSpeed, AnimatorControllerParameterType.Float);
             controller.AddParameter(ParamReloadSpeed, AnimatorControllerParameterType.Float);
+            controller.AddParameter(ParamMelee, AnimatorControllerParameterType.Trigger);
+            controller.AddParameter(ParamMeleeStep, AnimatorControllerParameterType.Int);
+            controller.AddParameter(ParamMeleeSpeed, AnimatorControllerParameterType.Float);
 
             // ---- Layer 0: Locomotion -------------------------------------
             AnimatorControllerLayer[] layers = controller.layers;
@@ -493,6 +502,37 @@ namespace ChaosDoom.Editor
             reload.speedParameter = ParamReloadSpeed;
 
             upperStateMachine.defaultState = aim;
+
+            // Rift Fist light combo: Jab (1), Cross (2), heavy finisher (3).
+            // Melee transitions sit above Shoot/Reload so a punch wins while
+            // the player is still holding the trigger.
+            AnimatorState melee1 = AddState(upperStateMachine, "Melee1", new Vector3(820f, -140f, 0f));
+            SetClip(melee1, clips, ClipPunchJab);
+            AnimatorState melee2 = AddState(upperStateMachine, "Melee2", new Vector3(820f, 0f, 0f));
+            SetClip(melee2, clips, ClipPunchCross);
+            AnimatorState melee3 = AddState(upperStateMachine, "Melee3", new Vector3(820f, 140f, 0f));
+            SetClip(melee3, clips, ClipPunchFinisher);
+
+            AnimatorState[] meleeStates = { melee1, melee2, melee3 };
+            for (int i = 0; i < meleeStates.Length; i++)
+            {
+                AnimatorState state = meleeStates[i];
+                state.writeDefaultValues = false;
+                state.speedParameterActive = true;
+                state.speedParameter = ParamMeleeSpeed;
+
+                AnimatorStateTransition anyToMelee = upperStateMachine.AddAnyStateTransition(state);
+                anyToMelee.hasExitTime = false;
+                anyToMelee.canTransitionToSelf = true;
+                anyToMelee.duration = 0.04f;
+                anyToMelee.AddCondition(AnimatorConditionMode.If, 0f, ParamMelee);
+                anyToMelee.AddCondition(AnimatorConditionMode.Equals, i + 1f, ParamMeleeStep);
+
+                AnimatorStateTransition meleeToAim = state.AddTransition(aim);
+                meleeToAim.hasExitTime = true;
+                meleeToAim.exitTime = 0.82f;
+                meleeToAim.duration = 0.08f;
+            }
 
             AnimatorStateTransition anyToShoot = upperStateMachine.AddAnyStateTransition(shoot);
             anyToShoot.hasExitTime = false;
@@ -602,10 +642,13 @@ namespace ChaosDoom.Editor
             float reloadClip = RequireClip(clips, ClipPistolReload).length;
             human.reloadClipSeconds = reloadClip;
             human.shootClipSeconds = shootClip;
+            human.meleeJabClipSeconds = RequireClip(clips, ClipPunchJab).length;
+            human.meleeCrossClipSeconds = RequireClip(clips, ClipPunchCross).length;
+            human.meleeFinisherClipSeconds = RequireClip(clips, ClipPunchFinisher).length;
 
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             UnityEngine.Object.DestroyImmediate(root);
-            Debug.Log($"[ChaosDoom.Character] prefab saved: {PrefabPath} (shootClip={shootClip:0.00}s reloadClip={reloadClip:0.00}s)");
+            Debug.Log($"[ChaosDoom.Character] prefab saved: {PrefabPath} (shootClip={shootClip:0.00}s reloadClip={reloadClip:0.00}s jab={human.meleeJabClipSeconds:0.00}s cross={human.meleeCrossClipSeconds:0.00}s finisher={human.meleeFinisherClipSeconds:0.00}s)");
         }
 
         private static Bounds ComputeRendererBounds(GameObject go)
@@ -731,6 +774,9 @@ namespace ChaosDoom.Editor
                 ("Aim", ClipPistolIdle, 0.3f),
                 ("Shoot", ClipPistolShoot, 0.08f),
                 ("Reload", ClipPistolReload, 0.5f),
+                ("Jab", ClipPunchJab, 0.22f),
+                ("Cross", ClipPunchCross, 0.25f),
+                ("Finisher", ClipPunchFinisher, 0.30f),
             };
 
             int columns = 4;

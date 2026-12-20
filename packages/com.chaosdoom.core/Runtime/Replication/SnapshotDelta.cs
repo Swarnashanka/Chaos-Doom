@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using ChaosDoom.Core.Abilities;
+using ChaosDoom.Core.Simulation;
 
 namespace ChaosDoom.Core.Replication
 {
@@ -288,6 +289,25 @@ namespace ChaosDoom.Core.Replication
 
             if (!StatusesEqual(a.Statuses, b.Statuses)) changed |= SnapshotField.Statuses;
             if (!AbilitiesEqual(a.Abilities, b.Abilities)) changed |= SnapshotField.Abilities;
+
+            if (a.ActiveWeaponSlot != b.ActiveWeaponSlot
+                || !string.Equals(a.ActiveWeaponId, b.ActiveWeaponId, StringComparison.Ordinal))
+            {
+                changed |= SnapshotField.Weapon;
+            }
+
+            if (SnapshotQuantization.Ticks(a.SwapRemaining) != SnapshotQuantization.Ticks(b.SwapRemaining))
+            {
+                changed |= SnapshotField.Swap;
+            }
+
+            if (SnapshotQuantization.Ticks(a.MeleeCooldownRemaining) != SnapshotQuantization.Ticks(b.MeleeCooldownRemaining)
+                || a.MeleeComboStep != b.MeleeComboStep
+                || a.MeleeAttackCount != b.MeleeAttackCount)
+            {
+                changed |= SnapshotField.Melee;
+            }
+
             return changed;
         }
 
@@ -385,6 +405,20 @@ namespace ChaosDoom.Core.Replication
             if ((changed & SnapshotField.Grounded) != 0) writer.WriteByte(value.IsGrounded ? (byte)1 : (byte)0);
             if ((changed & SnapshotField.Protection) != 0) writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.ProtectionRemaining));
             if ((changed & SnapshotField.Respawn) != 0) writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.RespawnRemaining));
+            if ((changed & SnapshotField.Weapon) != 0)
+            {
+                writer.WriteByte((byte)value.ActiveWeaponSlot);
+                writer.WriteString(value.ActiveWeaponId);
+            }
+
+            if ((changed & SnapshotField.Swap) != 0) writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.SwapRemaining));
+            if ((changed & SnapshotField.Melee) != 0)
+            {
+                writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.MeleeCooldownRemaining));
+                writer.WriteByte((byte)value.MeleeComboStep);
+                writer.WriteVarUInt((uint)value.MeleeAttackCount);
+            }
+
             if ((changed & SnapshotField.Statuses) != 0) SnapshotCodec.WriteStatuses(writer, value.Statuses);
             if ((changed & SnapshotField.Abilities) != 0) SnapshotCodec.WriteAbilities(writer, value.Abilities);
         }
@@ -412,6 +446,25 @@ namespace ChaosDoom.Core.Replication
             if ((changed & SnapshotField.Grounded) != 0) value.IsGrounded = reader.ReadByte() != 0;
             if ((changed & SnapshotField.Protection) != 0) value.ProtectionRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
             if ((changed & SnapshotField.Respawn) != 0) value.RespawnRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+            if ((changed & SnapshotField.Weapon) != 0)
+            {
+                value.ActiveWeaponSlot = (WeaponSlot)reader.ReadByte();
+                if (!Enum.IsDefined(typeof(WeaponSlot), value.ActiveWeaponSlot))
+                {
+                    throw new FormatException($"Unknown weapon slot {(int)value.ActiveWeaponSlot}.");
+                }
+
+                value.ActiveWeaponId = reader.ReadString();
+            }
+
+            if ((changed & SnapshotField.Swap) != 0) value.SwapRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+            if ((changed & SnapshotField.Melee) != 0)
+            {
+                value.MeleeCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+                value.MeleeComboStep = reader.ReadByte();
+                value.MeleeAttackCount = (int)reader.ReadVarUInt();
+            }
+
             if ((changed & SnapshotField.Statuses) != 0) value.Statuses = SnapshotCodec.ReadStatuses(reader);
             if ((changed & SnapshotField.Abilities) != 0) value.Abilities = SnapshotCodec.ReadAbilities(reader);
             return value;
@@ -439,6 +492,20 @@ namespace ChaosDoom.Core.Replication
             if ((changed & SnapshotField.Grounded) != 0) target.IsGrounded = value.IsGrounded;
             if ((changed & SnapshotField.Protection) != 0) target.ProtectionRemaining = value.ProtectionRemaining;
             if ((changed & SnapshotField.Respawn) != 0) target.RespawnRemaining = value.RespawnRemaining;
+            if ((changed & SnapshotField.Weapon) != 0)
+            {
+                target.ActiveWeaponSlot = value.ActiveWeaponSlot;
+                target.ActiveWeaponId = value.ActiveWeaponId;
+            }
+
+            if ((changed & SnapshotField.Swap) != 0) target.SwapRemaining = value.SwapRemaining;
+            if ((changed & SnapshotField.Melee) != 0)
+            {
+                target.MeleeCooldownRemaining = value.MeleeCooldownRemaining;
+                target.MeleeComboStep = value.MeleeComboStep;
+                target.MeleeAttackCount = value.MeleeAttackCount;
+            }
+
             if ((changed & SnapshotField.Statuses) != 0) target.Statuses = value.Statuses;
             if ((changed & SnapshotField.Abilities) != 0) target.Abilities = value.Abilities;
         }

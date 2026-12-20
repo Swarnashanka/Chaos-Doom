@@ -51,8 +51,44 @@ namespace ChaosDoom.Core.Simulation
         public HealthState Health { get; }
         public JetpackState Jetpack { get; }
         public StatusEffectSet Statuses { get; } = new();
-        public WeaponState Weapon { get; }
+
+        /// <summary>The equipped primary firearm (12-weapon catalog).</summary>
+        public WeaponState PrimaryWeapon { get; }
+
+        /// <summary>The universal M1 Tap pistol (GDD 02 §5.1).</summary>
+        public WeaponState Sidearm { get; }
+
+        /// <summary>Which firearm is currently raised. Melee is always available.</summary>
+        public WeaponSlot ActiveWeaponSlot { get; private set; } = WeaponSlot.Primary;
+
+        /// <summary>The raised firearm. All shooting and reload logic uses this.</summary>
+        public WeaponState Weapon => ActiveWeaponSlot == WeaponSlot.Primary ? PrimaryWeapon : Sidearm;
+
         public AbilityLoadout Abilities { get; }
+
+        /// <summary>Weapon-swap raise time (GDD 01: 0.45 s).</summary>
+        public const float SwapSeconds = 0.45f;
+
+        /// <summary>Combo window after a light melee hit before the chain resets.</summary>
+        public const float MeleeComboWindowSeconds = 0.7f;
+
+        /// <summary>Remaining raise time after a swap. Shooting and melee are locked.</summary>
+        public float SwapRemaining { get; private set; }
+
+        /// <summary>Remaining cooldown before the next Rift Fist attack.</summary>
+        public float MeleeCooldownRemaining { get; private set; }
+
+        /// <summary>1-based step of the last light attack (0 = chain idle).</summary>
+        public int MeleeComboStep { get; private set; }
+
+        /// <summary>Remaining time to chain the next light attack.</summary>
+        public float MeleeComboWindowRemaining { get; private set; }
+
+        /// <summary>Monotonic swing counter so snapshots can detect remote melee animations.</summary>
+        public int MeleeAttackCount { get; private set; }
+
+        public bool IsSwapping => SwapRemaining > 0f;
+        public bool CanMelee => IsAlive && SwapRemaining <= 0f && MeleeCooldownRemaining <= 0f && Statuses.CanMove;
 
         public bool IsGrounded { get; private set; } = true;
         public bool IsAlive => Health.IsAlive;
@@ -86,6 +122,9 @@ namespace ChaosDoom.Core.Simulation
 
         public Vec3 AimDirection => Vec3.FromYawPitch(YawDegrees, PitchDegrees);
 
+        // Rising-edge tracker so a held swap key only toggles once per press.
+        private bool _swapHeld;
+
         public CombatantState(
             int id,
             int team,
@@ -103,7 +142,8 @@ namespace ChaosDoom.Core.Simulation
             float jetpackAcceleration = 45f,
             float maxFallSpeed = 30f,
             AbilityLoadout? abilities = null,
-            float maxShield = 0f)
+            float maxShield = 0f,
+            WeaponState? sidearm = null)
         {
             if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
             if (team < 0) throw new ArgumentOutOfRangeException(nameof(team));
@@ -127,7 +167,8 @@ namespace ChaosDoom.Core.Simulation
             Name = name ?? heroId;
             Role = role;
             BaseSpeed = baseSpeed;
-            Weapon = weapon ?? throw new ArgumentNullException(nameof(weapon));
+            PrimaryWeapon = weapon ?? throw new ArgumentNullException(nameof(weapon));
+            Sidearm = sidearm ?? WeaponDefaults.M1Tap();
             SpawnPoint = spawnPoint;
             DamageResistance = damageResistance;
             UltimateCost = ultimateCost;
@@ -168,7 +209,20 @@ namespace ChaosDoom.Core.Simulation
 
             Weapon.Tick(deltaTime);
             Abilities.Tick(deltaTime);
-            if (input.Reload) Weapon.StartReload();
+
+            if (SwapRemaining > 0f) SwapRemaining = MathF.Max(0f, SwapRemaining - deltaTime);
+            if (MeleeCooldownRemaining > 0f) MeleeCooldownRemaining = MathF.Max(0f, MeleeCooldownRemaining - deltaTime);
+            if (MeleeComboWindowRemaining > 0f)
+            {
+                MeleeComboWindowRemaining = MathF.Max(0f, MeleeComboWindowRemaining - deltaTime);
+                if (MeleeComboWindowRemaining <= 0f) MeleeComboStep = 0;
+            }
+
+            bool swapPressed = input.Swap && !_swapHeld;
+            _swapHeld = input.Swap;
+            if (swapPressed) TrySwapWeapon();
+
+            if (input.Reload && !IsSwapping) Weapon.StartReload();
 
             ApplyRateEffects(deltaTime);
             if (!IsAlive) return;
@@ -212,6 +266,38 @@ namespace ChaosDoom.Core.Simulation
             if (!UltimateReady) return false;
             UltimateCharge = 0f;
             return true;
+        }
+
+        /// <summary>
+        /// Toggles between the primary and the sidearm. The outgoing weapon's
+        /// reload is canceled and both weapons are locked for the raise time.
+        /// </summary>
+        public bool TrySwapWeapon()
+        {
+            if (!IsAlive || SwapRemaining > 0f) return false;
+
+            Weapon.CancelReload();
+            ActiveWeaponSlot = ActiveWeaponSlot == WeaponSlot.Primary ? WeaponSlot.Sidearm : WeaponSlot.Primary;
+            SwapRemaining = SwapSeconds;
+            return true;
+        }
+
+        /// <summary>
+        /// Starts the next Rift Fist light attack and returns its 1-based combo
+        /// step (0 when the fighter cannot attack). Cooldowns and the combo
+        /// window follow GDD 02 §5.2: 0.35 s / 0.35 s / 0.6 s, chain within
+        /// 0.7 s, then the chain resets.
+        /// </summary>
+        internal int BeginMelee()
+        {
+            if (!CanMelee) return 0;
+
+            MeleeAttackCount++;
+            int step = MeleeComboWindowRemaining > 0f ? Math.Min(3, MeleeComboStep + 1) : 1;
+            MeleeComboStep = step == 3 ? 0 : step;
+            MeleeComboWindowRemaining = step == 3 ? 0f : MeleeComboWindowSeconds;
+            MeleeCooldownRemaining = step == 3 ? 0.6f : 0.35f;
+            return step;
         }
 
         public void ApplyEffect(in StatusEffect effect) => Statuses.Apply(effect);
@@ -310,7 +396,14 @@ namespace ChaosDoom.Core.Simulation
         {
             Deaths++;
             RespawnRemaining = 4f;
-            Weapon.Reset();
+            PrimaryWeapon.Reset();
+            Sidearm.Reset();
+            ActiveWeaponSlot = WeaponSlot.Primary;
+            SwapRemaining = 0f;
+            MeleeCooldownRemaining = 0f;
+            MeleeComboStep = 0;
+            MeleeComboWindowRemaining = 0f;
+            _swapHeld = false;
             Statuses.Clear();
             Overshield = 0f;
             OvershieldRemaining = 0f;
@@ -334,7 +427,14 @@ namespace ChaosDoom.Core.Simulation
             IsGrounded = true;
             Health.Reset();
             Jetpack.Reset();
-            Weapon.Reset();
+            PrimaryWeapon.Reset();
+            Sidearm.Reset();
+            ActiveWeaponSlot = WeaponSlot.Primary;
+            SwapRemaining = 0f;
+            MeleeCooldownRemaining = 0f;
+            MeleeComboStep = 0;
+            MeleeComboWindowRemaining = 0f;
+            _swapHeld = false;
             Abilities.Reset();
             Statuses.Clear();
             Overshield = 0f;

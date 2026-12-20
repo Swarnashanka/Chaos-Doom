@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using ChaosDoom.Core.Abilities;
 using ChaosDoom.Core.Numerics;
+using ChaosDoom.Core.Simulation;
 using ChaosDoom.Core.Status;
 
 namespace ChaosDoom.Core.Replication
@@ -105,6 +106,13 @@ namespace ChaosDoom.Core.Replication
         public bool IsReloading { get; set; }
         public float ReloadRemaining { get; set; }
 
+        public WeaponSlot ActiveWeaponSlot { get; set; }
+        public string ActiveWeaponId { get; set; } = string.Empty;
+        public float SwapRemaining { get; set; }
+        public float MeleeCooldownRemaining { get; set; }
+        public int MeleeComboStep { get; set; }
+        public int MeleeAttackCount { get; set; }
+
         public bool IsAlive { get; set; }
         public int Kills { get; set; }
         public int Deaths { get; set; }
@@ -132,6 +140,12 @@ namespace ChaosDoom.Core.Replication
                 Ammo = Ammo,
                 IsReloading = IsReloading,
                 ReloadRemaining = ReloadRemaining,
+                ActiveWeaponSlot = ActiveWeaponSlot,
+                ActiveWeaponId = ActiveWeaponId,
+                SwapRemaining = SwapRemaining,
+                MeleeCooldownRemaining = MeleeCooldownRemaining,
+                MeleeComboStep = MeleeComboStep,
+                MeleeAttackCount = MeleeAttackCount,
                 IsAlive = IsAlive,
                 Kills = Kills,
                 Deaths = Deaths,
@@ -216,9 +230,12 @@ namespace ChaosDoom.Core.Replication
         Respawn = 1u << 14,
         Statuses = 1u << 15,
         Abilities = 1u << 16,
+        Weapon = 1u << 17,
+        Swap = 1u << 18,
+        Melee = 1u << 19,
 
         /// <summary>Sentinel bit: the combatant left the match.</summary>
-        Removed = 1u << 17,
+        Removed = 1u << 20,
 
         /// <summary>Every field bit, excluding <see cref="Removed"/>.</summary>
         All = Removed - 1u

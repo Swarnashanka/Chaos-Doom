@@ -1320,6 +1320,9 @@ MonoBehaviour:
   speedDampSeconds: 0.09
   reloadClipSeconds: 1.6666667
   shootClipSeconds: 0.6333334
+  meleeJabClipSeconds: 0.86666673
+  meleeCrossClipSeconds: 1
+  meleeFinisherClipSeconds: 1.5333334
 --- !u!1 &3178883450518100296
 GameObject:
   m_ObjectHideFlags: 0

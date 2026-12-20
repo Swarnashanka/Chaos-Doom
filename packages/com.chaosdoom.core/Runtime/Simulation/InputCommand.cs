@@ -24,6 +24,12 @@ namespace ChaosDoom.Core.Simulation
         public bool Ability2 { get; }
         public bool Ultimate { get; }
 
+        /// <summary>Request one Rift Fist attack. The simulation advances the combo.</summary>
+        public bool Melee { get; }
+
+        /// <summary>Toggle primary/sidearm. Edge-detected by the simulation.</summary>
+        public bool Swap { get; }
+
         public InputCommand(
             int combatantId,
             float moveX,
@@ -36,7 +42,9 @@ namespace ChaosDoom.Core.Simulation
             bool reload = false,
             bool ability1 = false,
             bool ability2 = false,
-            bool ultimate = false)
+            bool ultimate = false,
+            bool melee = false,
+            bool swap = false)
         {
             if (combatantId < 0) throw new ArgumentOutOfRangeException(nameof(combatantId));
             if (float.IsNaN(yawDegrees) || float.IsInfinity(yawDegrees))
@@ -57,6 +65,8 @@ namespace ChaosDoom.Core.Simulation
             Ability1 = ability1;
             Ability2 = ability2;
             Ultimate = ultimate;
+            Melee = melee;
+            Swap = swap;
         }
 
         /// <summary>Stationary input used for disconnected players and tests.</summary>
