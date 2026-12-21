@@ -236,6 +236,101 @@ namespace ChaosDoom.Tests
             yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator MainMenu_StartsSoloMatchPausesAndReturnsToMenu()
+        {
+            // Earlier tests in the same play session may have spawned a match.
+            foreach (MatchBootstrap existing in Object.FindObjectsByType<MatchBootstrap>(FindObjectsSortMode.None))
+            {
+                Object.Destroy(existing.gameObject);
+            }
+            foreach (MainMenuBootstrap existingMenu in Object.FindObjectsByType<MainMenuBootstrap>(FindObjectsSortMode.None))
+            {
+                Object.Destroy(existingMenu.gameObject);
+            }
+            yield return null;
+            yield return null;
+
+            // Menu Awake applies the saved preset; restore the editor's active
+            // quality asset afterwards so the test leaves no project diff.
+            object[] qualityBefore = CaptureQuality();
+            var root = new GameObject("Test Main Menu");
+            MainMenuBootstrap menu = root.AddComponent<MainMenuBootstrap>();
+            yield return null;
+
+            Assert.IsTrue(menu.MenuVisible, "The menu should be visible before PLAY.");
+            menu.StartSoloMatch();
+            yield return null;
+
+            MatchBootstrap match = Object.FindAnyObjectByType<MatchBootstrap>();
+            Assert.NotNull(match, "PLAY should spawn the match bootstrap.");
+            Assert.IsFalse(menu.MenuVisible, "The menu should hide while a match is running.");
+
+            yield return WaitForSimulation(match);
+            Assert.NotNull(match.Simulation);
+            Assert.AreEqual(8, match.Simulation.Combatants.Count);
+
+            // Pausing freezes the authoritative simulation clock.
+            MethodInfo setPaused = typeof(MatchBootstrap).GetMethod(
+                "SetPaused", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(setPaused);
+            setPaused!.Invoke(match, new object[] { true });
+            int before = match.Simulation.TickCount;
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(before, match.Simulation.TickCount, "A paused match must not tick.");
+            setPaused.Invoke(match, new object[] { false });
+            yield return new WaitForSeconds(0.2f);
+            Assert.Greater(match.Simulation.TickCount, before, "Resuming should restart the match clock.");
+
+            // Main Menu destroys the match and brings the front-end back.
+            MethodInfo exitToMenu = typeof(MatchBootstrap).GetMethod(
+                "ExitToMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(exitToMenu);
+            exitToMenu!.Invoke(match, null);
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(menu.MenuVisible, "The menu should return after Main Menu.");
+            Assert.IsTrue(match == null, "The match object should be gone after Main Menu.");
+            Assert.IsNull(Object.FindAnyObjectByType<MatchBootstrap>(), "No other match should remain.");
+
+            Object.Destroy(root);
+            yield return null;
+            RestoreQuality(qualityBefore);
+        }
+
+        private static object[] CaptureQuality() => new object[]
+        {
+            QualitySettings.shadows,
+            QualitySettings.shadowResolution,
+            QualitySettings.shadowDistance,
+            QualitySettings.shadowCascades,
+            QualitySettings.antiAliasing,
+            QualitySettings.pixelLightCount,
+            QualitySettings.lodBias,
+            QualitySettings.globalTextureMipmapLimit,
+            QualitySettings.anisotropicFiltering,
+            QualitySettings.realtimeReflectionProbes,
+            QualitySettings.vSyncCount,
+            Application.targetFrameRate
+        };
+
+        private static void RestoreQuality(object[] q)
+        {
+            QualitySettings.shadows = (ShadowQuality)q[0];
+            QualitySettings.shadowResolution = (ShadowResolution)q[1];
+            QualitySettings.shadowDistance = (float)q[2];
+            QualitySettings.shadowCascades = (int)q[3];
+            QualitySettings.antiAliasing = (int)q[4];
+            QualitySettings.pixelLightCount = (int)q[5];
+            QualitySettings.lodBias = (float)q[6];
+            QualitySettings.globalTextureMipmapLimit = (int)q[7];
+            QualitySettings.anisotropicFiltering = (AnisotropicFiltering)q[8];
+            QualitySettings.realtimeReflectionProbes = (bool)q[9];
+            QualitySettings.vSyncCount = (int)q[10];
+            Application.targetFrameRate = (int)q[11];
+        }
+
         private static IEnumerator WaitForSimulation(MatchBootstrap bootstrap)
         {
             float deadline = Time.realtimeSinceStartup + 10f;

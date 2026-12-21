@@ -331,14 +331,19 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
 **https://swarnashanka.github.io/Chaos-Doom/play/**
 
 - **Phone / tablet:** open the link, rotate to landscape, tap **TAP TO PLAY**
-  (asks the browser for fullscreen and landscape lock), then move with the
+  (asks the browser for fullscreen and landscape lock), then choose **PLAY** on
+  the Chaos Doom menu. In the match, move with the
   floating left stick, drag the right side to aim, and use **FIRE**, **JUMP**,
   **JET**, **RELOAD**, **SWAP**, **MELEE**, **A1**, **A2** and **ULT**. A second **FIRE** button sits
   just above the movement stick so the left thumb can shoot while the right
   thumb aims; holding the right-hand **FIRE** button and dragging that same
-  thumb also aims. No install, no permissions.
-- **Desktop browser:** open the same link and use WASD + mouse + Q/E/F/R, plus V for Rift Fist melee and 1 / 2 / Tab to swap primary and M1 Tap sidearm; a
-  Fullscreen button sits in the bottom-right corner.
+  thumb also aims. The HUD **MENU** button (or Esc on desktop) opens the pause
+  overlay with Resume, Restart Match and Main Menu. No install, no permissions.
+- **Desktop browser:** open the same link and choose **PLAY** (Enter also
+  starts), or open CONTROLS / GRAPHICS from the menu; in the match use WASD +
+  mouse + Q/E/F/R, plus V for Rift Fist melee and 1 / 2 / Tab to swap primary
+  and M1 Tap sidearm; a Fullscreen button sits in the bottom-right corner.
+  The game is landscape-only: portrait phone viewports get a rotate prompt.
 - The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
   excluded from WebGL because Photon Fusion does not run in browsers. Android
   Build Support is installed through `tools/android/Install-UnityAndroidModule.ps1`,
@@ -356,15 +361,44 @@ settings and output path.
 
 ### Play it in Unity
 
-Open `game/` in Unity 6.6, open any scene, and press Play. `MatchBootstrap`
-auto-creates itself after the scene loads, reads the catalogs from
-`Assets/_Project/Data`, and starts a 4v4 TDM. The first team-A hero is
-player-controlled; the other seven are bots.
+Open `game/` in Unity 6.6, open any scene, and press Play. `MainMenuBootstrap`
+auto-creates itself after the scene loads and shows the front-end menu over the
+Riftyard arena; pressing **PLAY** (or Enter) spawns `MatchBootstrap`, which reads
+the catalogs from `Assets/_Project/Data` and starts a 4v4 TDM. The first
+team-A hero is player-controlled; the other seven are bots.
 
 - WASD move, Space jump, Left Shift jetpack, mouse aim/fire
 - Q / E / F cast Ability 1 / Ability 2 / Ultimate
 - R reload, V Rift Fist melee, 1 / 2 / Tab swap primary and M1 Tap sidearm
-- Enter rematch after the match ends
+- Esc opens the pause overlay (Resume, Restart Match, Main Menu); the HUD
+  top-left **MENU** button does the same with mouse or touch
+- Enter or the REMATCH button starts another match on the result screen;
+  MAIN MENU returns to the front-end
+
+**Front-end menu, landscape lock and graphics presets.**
+`MainMenuBootstrap.cs` draws a landscape layout (720 logical units tall, the
+same scale as the HUD) with the live Riftyard blockout behind it on a slow orbit
+camera: Play (solo vs 7 bots), Controls (desktop and touch reference), Graphics
+(Low / Medium / High), and Quit on desktop. The menu and the pause /
+result overlays match the in-game art direction (amber, cyan, cream on dark
+slate). The whole game is landscape only: `BuildScript` sets Android's default
+interface orientation to landscape with portrait auto-rotate disabled,
+`AppSettings.EnforceLandscape()` re-asserts it at runtime, `TouchControls` shows
+an in-game rotate prompt in portrait, and the WebGL template shows a full-screen
+"Rotate your device to landscape" overlay for portrait viewports.
+
+Graphics preferences are **performance/quality presets only** — no mod hooks and
+no runtime loading of user files. `AppSettings.Graphics` persists the choice in
+`PlayerPrefs` (`chaos.graphicsPreset`, default Medium) and
+`GraphicsQuality.Apply` sets shadows (disable / hard-only / cascaded),
+anti-aliasing, texture mip limit, LOD bias, pixel light count, anisotropic
+filtering and reflection probes. The preset applies immediately, also to an
+active match, and is re-applied on every launch.
+
+Network and headless paths bypass the menu: `-chaosSkipMenu`, `-chaosMode
+host|client|server`, `-chaosHost`, `-chaosClient` and `-chaosServer` make
+`MatchBootstrap` auto-create itself directly (portrait/landscape is still
+locked). `AppFlow.MenuEnabled` encapsulates this decision.
 
 On phones and tablets (or with `-chaosTouch` / `?touch=1`) the same match is
 driven by `TouchControls`: a floating left stick with a second FIRE button

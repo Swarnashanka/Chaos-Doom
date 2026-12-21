@@ -68,6 +68,14 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _centerSmall;
         private GUIStyle? _bannerStyle;
         private GUIStyle? _weaponLabel;
+        private GUIStyle? _menuHudButton;
+        private GUIStyle? _pauseButton;
+
+        private bool _paused;
+        private bool _pendingPause;
+        private bool _pendingResume;
+        private bool _pendingRestart;
+        private bool _pendingExitToMenu;
 
         private const float GridCellSize = 0.5f;
         private const float ArenaMinX = -31f;
@@ -145,6 +153,9 @@ namespace ChaosDoom.Runtime
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoCreate()
         {
+            // The front-end menu owns the first screen in normal play; network
+            // and headless switches bypass it and start a match directly.
+            if (AppFlow.MenuEnabled) return;
             if (FindAnyObjectByType<MatchBootstrap>() is not null) return;
 
             var root = new GameObject("Chaos Doom Match");
@@ -153,6 +164,7 @@ namespace ChaosDoom.Runtime
 
         private void Awake()
         {
+            AppSettings.Initialize();
             Input.multiTouchEnabled = true;
             Application.targetFrameRate = 60;
             _touch = new TouchControls();
@@ -286,15 +298,80 @@ namespace ChaosDoom.Runtime
 #endif
         }
 
+        private void SetPaused(bool paused)
+        {
+            if (_paused == paused) return;
+            _paused = paused;
+            _touch.ResetInput();
+            ClearPendingPresses();
+            if (!TouchMode)
+            {
+                SetCursorLocked(!paused);
+            }
+        }
+
+        /// <summary>
+        /// Destroys this match object so the front-end menu can rebuild its
+        /// backdrop. Everything the match spawned is parented under this root.
+        /// </summary>
+        private void ExitToMenu()
+        {
+            SetCursorLocked(false);
+            if (_touch is not null) _touch.ResetInput();
+            Destroy(gameObject);
+        }
+
         private bool TouchMode => _touch is not null && _touch.UiVisible;
 
         private void Update()
         {
+            if (_pendingExitToMenu)
+            {
+                _pendingExitToMenu = false;
+                ExitToMenu();
+                return;
+            }
+
+            if (_pendingRestart)
+            {
+                _pendingRestart = false;
+                SetPaused(false);
+                StartMatch(seed + 1);
+                return;
+            }
+
+            if (_pendingResume)
+            {
+                _pendingResume = false;
+                SetPaused(false);
+            }
+
+            if (_pendingPause)
+            {
+                _pendingPause = false;
+                SetPaused(true);
+            }
+
+            if (_paused)
+            {
+                if (!TouchMode && Input.GetKeyDown(KeyCode.Escape))
+                {
+                    SetPaused(false);
+                }
+                return;
+            }
+
             _touch.Update();
             TickFeedback(Time.deltaTime);
 
+            bool inMatch = _ready && _simulation is not null && !_simulation.IsOver;
             if (!TouchMode)
             {
+                if (Input.GetKeyDown(KeyCode.Escape) && inMatch)
+                {
+                    SetPaused(true);
+                    return;
+                }
                 if (Input.GetKeyDown(KeyCode.Escape))
                 {
                     SetCursorLocked(false);
@@ -367,6 +444,11 @@ namespace ChaosDoom.Runtime
         private void StartMatch(int newSeed)
         {
             seed = newSeed;
+            _paused = false;
+            _pendingPause = false;
+            _pendingResume = false;
+            _pendingRestart = false;
+            _pendingExitToMenu = false;
             _simulation = MatchRoster.CreateSimulation(seed, _heroes, _weapons, _abilities);
             if (_worldGrid is not null) _simulation.World = _worldGrid;
 
@@ -965,6 +1047,7 @@ namespace ChaosDoom.Runtime
             {
                 var cameraObject = new GameObject("Main Camera");
                 cameraObject.tag = "MainCamera";
+                cameraObject.transform.SetParent(transform, false);
                 _camera = cameraObject.AddComponent<Camera>();
             }
 
@@ -1382,7 +1465,7 @@ namespace ChaosDoom.Runtime
         /// with the always-included lit/unlit shaders so the whole arena renders
         /// the same on WebGL and desktop and survives shader stripping.
         /// </summary>
-        private static void RecolorMap(GameObject yard)
+        internal static void RecolorMap(GameObject yard)
         {
             Shader? litShader = Shader.Find("Universal Render Pipeline/Lit")
                                 ?? Shader.Find("Legacy Shaders/Diffuse")
@@ -1470,9 +1553,14 @@ namespace ChaosDoom.Runtime
                 DrawResult(viewW, viewH);
             }
 
-            if (_touch.UiVisible)
+            if (_touch.UiVisible && !_paused)
             {
                 _touch.Draw();
+            }
+
+            if (_paused)
+            {
+                DrawPause(viewW, viewH);
             }
 
             GUI.matrix = previousMatrix;
@@ -1493,6 +1581,12 @@ namespace ChaosDoom.Runtime
             GUI.Label(new Rect(textX, y + 6f, textW, 32f),
                 $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B",
                 _label);
+
+            if (!_simulation.IsOver &&
+                GUI.Button(new Rect(x + width - 90f, y + 8f, 78f, 28f), "MENU", _menuHudButton))
+            {
+                _pendingPause = true;
+            }
 
             GUI.Label(new Rect(textX, y + 40f, textW, 22f),
                 $"Time {FormatClock(_simulation.Match.RemainingSeconds)}   Tick {_simulation.TickCount:N0}   Seed {seed}",
@@ -1677,6 +1771,39 @@ namespace ChaosDoom.Runtime
             _ringTexture = texture;
         }
 
+        private void DrawPause(float viewW, float viewH)
+        {
+            float cx = viewW * 0.5f;
+            float cy = viewH * 0.5f;
+
+            Color previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.62f);
+            GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            GUI.Box(new Rect(cx - 230f, cy - 170f, 460f, 336f), GUIContent.none);
+            GUI.Label(new Rect(cx - 210f, cy - 154f, 420f, 42f), "PAUSED", _centerLabel);
+            GUI.Label(new Rect(cx - 210f, cy - 108f, 420f, 24f),
+                "Riftyard  ·  4v4 Team Deathmatch",
+                _centerSmall);
+
+            if (GUI.Button(new Rect(cx - 150f, cy - 66f, 300f, 50f), "RESUME", _pauseButton))
+            {
+                _pendingResume = true;
+            }
+            if (GUI.Button(new Rect(cx - 150f, cy - 4f, 300f, 50f), "RESTART MATCH", _pauseButton))
+            {
+                _pendingRestart = true;
+            }
+            if (GUI.Button(new Rect(cx - 150f, cy + 58f, 300f, 50f), "MAIN MENU", _pauseButton))
+            {
+                _pendingExitToMenu = true;
+            }
+            GUI.Label(new Rect(cx - 210f, cy + 128f, 420f, 22f),
+                TouchMode ? "Tap a button to continue" : "Esc  resume",
+                _centerSmall);
+        }
+
         private void DrawResult(float viewW, float viewH)
         {
             string result = _simulation.Match.WinningTeam switch
@@ -1688,10 +1815,22 @@ namespace ChaosDoom.Runtime
 
             float cx = viewW * 0.5f;
             float cy = viewH * 0.5f;
-            GUI.Box(new Rect(cx - 190f, cy - 72f, 380f, 124f), GUIContent.none);
-            GUI.Label(new Rect(cx - 180f, cy - 62f, 360f, 36f), result, _centerLabel);
-            GUI.Label(new Rect(cx - 180f, cy - 20f, 360f, 26f),
-                _touch.UiVisible ? "Tap REMATCH to play again" : "Press Enter for a rematch",
+            GUI.Box(new Rect(cx - 230f, cy - 96f, 460f, 184f), GUIContent.none);
+            GUI.Label(new Rect(cx - 220f, cy - 84f, 440f, 38f), result, _centerLabel);
+            GUI.Label(new Rect(cx - 220f, cy - 44f, 440f, 24f),
+                _touch.UiVisible ? "Tap REMATCH to play again" : "Enter or REMATCH for another match",
+                _centerSmall);
+
+            if (GUI.Button(new Rect(cx - 196f, cy + 4f, 184f, 48f), "REMATCH", _pauseButton))
+            {
+                _pendingRestart = true;
+            }
+            if (GUI.Button(new Rect(cx + 12f, cy + 4f, 184f, 48f), "MAIN MENU", _pauseButton))
+            {
+                _pendingExitToMenu = true;
+            }
+            GUI.Label(new Rect(cx - 220f, cy + 62f, 440f, 20f),
+                "Esc pauses during a match",
                 _centerSmall);
         }
 
@@ -1793,6 +1932,18 @@ namespace ChaosDoom.Runtime
                 fontStyle = FontStyle.Bold,
                 wordWrap = false,
                 normal = { textColor = new Color(1f, 0.90f, 0.66f) }
+            };
+
+            _menuHudButton = new GUIStyle(GUI.skin.button)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Bold
+            };
+
+            _pauseButton = new GUIStyle(GUI.skin.button)
+            {
+                fontSize = 18,
+                fontStyle = FontStyle.Bold
             };
         }
 

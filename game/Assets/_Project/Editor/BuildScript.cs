@@ -38,6 +38,7 @@ namespace ChaosDoom.Editor
                 EnsureBootScene();
                 ContentBuildSync.Sync();
 
+                ApplyLandscapeSettings();
                 PlayerSettings.WebGL.template = WebGLTemplate;
                 PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
                 PlayerSettings.WebGL.decompressionFallback = true;
@@ -96,6 +97,7 @@ namespace ChaosDoom.Editor
             try
             {
                 EnsureBootScene();
+                ApplyLandscapeSettings();
                 EnsureDirectory(Path.GetDirectoryName(WindowsOutput)!);
 
                 var options = new BuildPlayerOptions
@@ -157,7 +159,7 @@ namespace ChaosDoom.Editor
                 PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidApplicationId);
                 PlayerSettings.bundleVersion = "0.1.0";
                 PlayerSettings.Android.bundleVersionCode = 1;
-                PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+                ApplyLandscapeSettings();
                 PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
                 EditorUserBuildSettings.buildAppBundle = false;
 
@@ -198,6 +200,20 @@ namespace ChaosDoom.Editor
                 if (batch) EditorApplication.Exit(1);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// The whole game (menu and match) is landscape only. Portrait is
+        /// refused at the OS level on phones; both landscape directions stay
+        /// allowed so either way the device is held works.
+        /// </summary>
+        private static void ApplyLandscapeSettings()
+        {
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
         }
 
         private static void EnsureBootScene()

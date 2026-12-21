@@ -655,6 +655,28 @@ Construction notes:
 - Rarity: color + shape + label, not color alone.
 - Icons: thick strokes, 2 px minimum at 1×; tested at 24 px.
 
+**Implemented demo front-end (v0.2).** `MainMenuBootstrap` draws the front-end in the
+same 720-unit-tall landscape logical space as the HUD, over the live Riftyard arena on
+a slow orbit camera: title, **PLAY** (solo vs 7 bots), **CONTROLS** (desktop and touch
+reference), **GRAPHICS** and desktop **QUIT**. Controls use amber/cyan/cream on dark
+slate translucent panels matching the in-match HUD palette. During a match, **Esc** or
+the HUD **MENU** button opens a pause overlay (Resume, Restart Match, Main Menu), and
+the result screen offers Rematch / Main Menu. Returning to the menu destroys the match
+root so all match-spawned objects are cleaned up.
+
+The whole game is landscape only. The front-end, pause overlay, touch controls and
+result screen all adapt to the logical viewport; portrait viewports show a rotate
+prompt (WebGL template overlay and in-game touch HUD).
+
+**Graphics prefs are performance/quality presets only.** Players pick Low, Medium or
+High; the choice is stored in local `PlayerPrefs` and only changes visual cost
+(shadows, shadow distance/cascades, anti-aliasing, texture mip limit, LOD bias, pixel
+light count, anisotropic filtering, reflection probes, frame target). Every player
+sees the same arena, heroes, weapons and animations. There are no mod hooks, no
+user-replaceable art packs and no runtime loading of visuals from user folders or
+StreamingAssets. Network/headless launch switches bypass the menu and start a match
+directly.
+
 ### 13.8 Audio Direction
 
 - Adaptive music: menu lo-fi broadcast, match percussion layered by score difference, final 30 seconds intensifies.

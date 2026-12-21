@@ -194,6 +194,8 @@ Aim assist is disabled in spectator mode and in ranked above Diamond if the play
 - **Reload:** automatic when empty; manual reload by tapping ammo panel.
 - **Ping:** tap the minimap or ping button; contextual "enemy here," "going here," "need help."
 
+**Implemented in the v0.2 demo:** the touch HUD uses dedicated **SWAP**, **RELOAD** and **MELEE** buttons, both **FIRE** buttons shoot, and a **MENU** button in the top-left HUD panel opens the pause overlay. The whole game (menu, match and results) is landscape only: Android portrait auto-rotate is disabled in build settings and re-asserted at runtime, and portrait viewports get a rotate prompt. Swap and reload no longer use the ammo panel; minimap, ping, grenade, dodge and double jump are not in the demo yet.
+
 ### 5.2 Input Rules
 
 - Dead zone: 0.12 inner, 0.92 outer.

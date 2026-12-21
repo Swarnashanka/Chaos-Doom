@@ -152,6 +152,12 @@ namespace ChaosDoom.Runtime
             _ultimate.Pressed = false;
         }
 
+        /// <summary>Releases every held/pressed input, e.g. when opening the pause overlay.</summary>
+        public void ResetInput()
+        {
+            ReleaseGameButtons();
+        }
+
         private static bool Consume(TouchButton button)
         {
             if (!button.Pressed) return false;

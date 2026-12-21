@@ -84,7 +84,7 @@
     @keyframes tilt { 0%, 20% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
     #rotate-overlay p { font-size: 17px; letter-spacing: 0.05em; color: #f4efe6; margin: 0; }
     #rotate-overlay small { display: block; margin-top: 8px; color: #93a2b3; font-size: 13px; }
-    @media (orientation: portrait) and (pointer: coarse) {
+    @media (orientation: portrait) {
       #rotate-overlay { display: flex; }
     }
   </style>
@@ -109,7 +109,7 @@
       <button id="start-button" type="button">TAP TO PLAY</button>
       <div class="hint">
         Left thumb moves &middot; drag the right side to aim<br>
-        Native fullscreen on phones &middot; plays best in landscape
+        Native fullscreen on phones &middot; landscape only
       </div>
     </div>
   </div>
