@@ -556,8 +556,9 @@ MonoBehaviour:
   animator: {fileID: 2704634668530868017}
   defaultWeaponResource: Weapons/VK7_Chatter
   weaponHandPosition: {x: 0, y: 0.13, z: 0.02}
-  weaponHandEuler: {x: 15.1, y: 89.2, z: 277.5}
+  weaponHandEuler: {x: 352.73, y: 177.21, z: 285.24}
   weaponHandScale: {x: 1, y: 1, z: 1}
+  useRookGrips: 1
   referenceSpeed: 6.2
   speedDampSeconds: 0.09
   reloadClipSeconds: 1.6666667

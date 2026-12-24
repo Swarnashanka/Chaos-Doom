@@ -487,7 +487,8 @@ combatants use the shared dummy. The shared mesh, rig and animation clips are
 - **Animation clips:** Quaternius *Universal Animation Library* —
   `Art/Animations/UAL/AnimationLibrary_Unity_Standard.fbx` (46 humanoid takes,
   licence in `License.txt`).
-- **Held weapon:** our own `VK7_Chatter.fbx`, copied into `Resources/Weapons/`.
+- **Held weapon:** `Art/Weapons/VK7_Chatter/VK7_Chatter.fbx`, built into
+  `Resources/Weapons/VK7_Chatter.prefab` (see *Prototype hero weapons* below).
 
 `ChaosDoom.Editor.CharacterPipeline.BuildHuman` configures the humanoid
 importers (looping clips, baked root motion, Humanoid avatars), creates the
@@ -535,11 +536,49 @@ model. The source is a single 50,000-tri AI-generated mesh with three packed
   `MatchBootstrap` spawns this prefab for `hero.rook` and falls back to
   `Human_Base` if the prefab is absent.
 
+**Prototype hero weapons — VK-7 Chatter + Lobber (implemented).** The
+prototype folder's `Weapons\VK-7 Chatter.glb` and `Weapons\Lobber.glb` replace
+the old placeholder VK-7 mesh and give the Lobber its own hero model. Both
+sources are single 50,000-tri AI-generated meshes with one material and three
+packed 4096 PBR maps. The build pipeline lives in `game/ArtSource/scripts/`:
+
+- `weapon_export.py` imports each GLB, scales it to real-world length (VK-7
+  0.82 m, Lobber 0.36 m), turns it 180° about Z so Unity's X flip lands the
+  muzzle at −X with the top rail at +Z, moves the pistol-grip palm point to the
+  origin, strips the packed textures from the material and exports
+  `Art/Weapons/VK7_Chatter/VK7_Chatter.fbx` and `Art/Weapons/Lobber/Lobber.fbx`.
+- `weapon_textures.py` bakes 2048 `T_<Name>_BaseColor.jpg`, `T_<Name>_Normal.png`
+  and `T_<Name>_MetallicSmoothness.png` maps (R metallic, G occlusion = 1,
+  B = 0, A = 1 − roughness) from the packed GLB images.
+- `ChaosDoom.Editor.WeaponPipeline.BuildWeapons` (menu **Chaos Doom → Weapons →
+  Rebuild VK-7 Chatter + Lobber**) configures the texture importers, builds the
+  Standard-shaded `VK7_Armor.mat` and `Lobber_Armor.mat`, remaps the FBX
+  materials, removes the legacy `Resources/Weapons/VK7_Chatter.fbx` placeholder
+  and saves `Resources/Weapons/VK7_Chatter.prefab` and
+  `Resources/Weapons/Lobber.prefab` (root → `Model` child, one renderer each).
+  `RenderPreviewSheet` (without `-nographics`) renders both weapons standalone
+  and in Rook's and Human_Base's hands to `game/artifacts/weapon-preview/`.
+- **Grips:** `WeaponGripProfiles` resolves `weapon.vk7_chatter` → the VK-7
+  prefab and `weapon.lobber` → the Lobber prefab on both rigs. Muzzle (−X) and
+  top rail (+Z) are aligned with character forward/up against
+  `Pistol_Idle_Loop`: `Human_Base` position `(0.005, 0, -0.09)`, Euler
+  `(284.1, 159, 114)`; Rook's prefab sets `useRookGrips`, swapping in position
+  `(0, 0.13, 0.02)`, Euler `(352.73, 177.21, 285.24)`. The M1 Tap sidearm stays
+  procedural, and the other nine primaries still reuse the VK-7 mesh at
+  per-weapon scale.
+- **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` issues the Lobber to the
+  Support role, so Lumen and Oasis carry it in the shipped 4v4 roster (Rook and
+  the other Tanks/Fighters keep the VK-7, Assassins the Pocket Storm). The
+  Lobber's catalog splash fields (60 splash / 3.5 m) are not simulated yet — it
+  currently lands direct hits like the hitscan primaries; explosive projectile
+  and splash resolution are the follow-up.
+
 **M2 weapon handling (implemented).** Every combatant carries a primary and the
 M1 Tap sidearm (`weapon.m1_tap`, the 13th `weapons.json` row with
 `"slot": "Sidearm"`). `WeaponGripProfiles.cs` holds one right-hand grip profile
-per catalog weapon id; the VK-7 mesh stands in for the other primaries at
-per-weapon scale/offset, and the M1 Tap uses a lightweight procedural pistol
+per catalog weapon id; the authored VK-7 and Lobber prefabs cover those two
+weapons, the VK-7 mesh stands in for the remaining primaries at per-weapon
+scale/offset, and the M1 Tap uses a lightweight procedural pistol
 because no authored sidearm mesh ships yet. Swapping locks firing and melee for
 0.45 s, cancels an in-progress reload, lowers and re-raises the weapon and
 remounts the new model; respawn resets to the primary. The masked upper-body
@@ -577,6 +616,19 @@ python game\ArtSource\scripts\rook_textures.py
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -quit -projectPath game `
   -executeMethod ChaosDoom.Editor.RookPipeline.RenderPreviewSheet -logFile rook-preview.log
+
+# Rebuild the VK-7 Chatter + Lobber weapon source + textures (Blender 5.2 / Python)
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
+  --python game\ArtSource\scripts\weapon_export.py
+python game\ArtSource\scripts\weapon_textures.py
+
+# Build the Standard materials and Resource prefabs, then the held preview sheet
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.WeaponPipeline.BuildWeapons -logFile weapon-build.log
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.WeaponPipeline.RenderPreviewSheet -logFile weapon-preview.log
 ```
 
 ### Play online (Fusion)

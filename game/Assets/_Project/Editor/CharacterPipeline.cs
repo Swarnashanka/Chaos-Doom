@@ -45,8 +45,8 @@ namespace ChaosDoom.Editor
         public const string MaskPath = ResourcesCharacters + "/HumanUpperBody.mask";
         public const string PrefabPath = ResourcesCharacters + "/Human_Base.prefab";
 
-        public const string WeaponSourcePath = "Assets/_Project/Art/Props/FBX/VK7_Chatter.fbx";
-        public const string WeaponResourcePath = ResourcesWeapons + "/VK7_Chatter.fbx";
+        public const string WeaponSourcePath = "Assets/_Project/Art/Weapons/VK7_Chatter/VK7_Chatter.fbx";
+        public const string WeaponResourcePath = ResourcesWeapons + "/VK7_Chatter.prefab";
         public const string DefaultWeaponResource = "Weapons/VK7_Chatter";
 
         public const float TargetHeight = 1.8f;
@@ -83,11 +83,11 @@ namespace ChaosDoom.Editor
         /// <summary>
         /// Right-hand grip solved against the Pistol_Idle_Loop aim pose: the
         /// gun's muzzle (model -X) points along the character's forward axis
-        /// and its pistol grip sits at the hand bone origin. Tuned via the
-        /// preview sheet.
+        /// and its pistol grip sits in the right palm. Shared with the runtime
+        /// grip table so the prefab defaults and per-weapon profiles agree.
         /// </summary>
-        public static readonly Vector3 WeaponHandPosition = new(0.019f, 0.180f, 0.029f);
-        public static readonly Vector3 WeaponHandEuler = new(354.3f, 272.3f, 12.9f);
+        public static readonly Vector3 WeaponHandPosition = WeaponGripProfiles.HumanHandPosition;
+        public static readonly Vector3 WeaponHandEuler = WeaponGripProfiles.HumanHandEuler;
         public static readonly Vector3 WeaponHandScale = Vector3.one;
 
         [MenuItem("Chaos Doom/Characters/Rebuild Human (import, rig, animator, prefab)")]
@@ -101,7 +101,6 @@ namespace ChaosDoom.Editor
                 Directory.CreateDirectory(ResourcesCharacters);
                 Directory.CreateDirectory(ResourcesWeapons);
 
-                CopyWeapon();
                 ConfigureTextureImporters();
                 Material bodyMaterial = CreateCharacterMaterial("Human_Body", "T_Superhero_Male_BaseColor.png", "T_Superhero_Male_Normal.png", 0.38f, Color.white);
                 Material eyeMaterial = CreateCharacterMaterial("Human_Eyes", "T_Eye_Brown.png", "T_Eye_Normal.png", 0.85f, Color.white);
@@ -343,29 +342,6 @@ namespace ChaosDoom.Editor
                 result[name] = clip;
             }
             return result;
-        }
-
-        private static void CopyWeapon()
-        {
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(WeaponSourcePath) is null)
-            {
-                throw new InvalidOperationException($"Weapon source missing at {WeaponSourcePath}");
-            }
-
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(WeaponResourcePath) is null)
-            {
-                AssetDatabase.CopyAsset(WeaponSourcePath, WeaponResourcePath);
-                AssetDatabase.ImportAsset(WeaponResourcePath, ImportAssetOptions.ForceSynchronousImport);
-                var importer = (ModelImporter)AssetImporter.GetAtPath(WeaponResourcePath);
-                if (importer is not null)
-                {
-                    importer.importAnimation = false;
-                    importer.importCameras = false;
-                    importer.importLights = false;
-                    importer.addCollider = false;
-                    importer.SaveAndReimport();
-                }
-            }
         }
 
         // ------------------------------------------------------------------

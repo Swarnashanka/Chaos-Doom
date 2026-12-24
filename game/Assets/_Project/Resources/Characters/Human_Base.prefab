@@ -1313,9 +1313,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: ChaosDoom.Runtime::ChaosDoom.Runtime.CombatantHuman
   animator: {fileID: 4963180901720328523}
   defaultWeaponResource: Weapons/VK7_Chatter
-  weaponHandPosition: {x: 0.019, y: 0.18, z: 0.029}
-  weaponHandEuler: {x: 354.3, y: 272.3, z: 12.9}
+  weaponHandPosition: {x: 0.005, y: 0, z: -0.09}
+  weaponHandEuler: {x: 284.1, y: 159, z: 114}
   weaponHandScale: {x: 1, y: 1, z: 1}
+  useRookGrips: 0
   referenceSpeed: 6.2
   speedDampSeconds: 0.09
   reloadClipSeconds: 1.6666667

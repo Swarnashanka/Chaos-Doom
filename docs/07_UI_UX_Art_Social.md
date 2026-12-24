@@ -684,12 +684,59 @@ Construction notes:
 - **Animation and grip:** the prefab uses the shared `HumanAnimator.controller`
   and `CombatantHuman` timings. Rook's wider glove needed its own right-hand
   grip solved against the `Pistol_Idle_Loop` aim pose: position `(0, 0.13,
-  0.02)` (from wrist toward the palm), Euler `(15.1, 89.2, 277.5)`, which puts
-  the VK-7 origin in the palm and its muzzle along character forward. Team tint
-  and the swap/raise dip flow through the same `CombatantHuman` code.
+  0.02)` (from wrist toward the palm), Euler `(352.73, 177.21, 285.24)` (the
+  `useRookGrips` prefab flag), which puts the shared weapon convention (muzzle
+  −X, top rail +Z) in the palm, muzzle along character forward and top rail
+  up. Team tint and the swap/raise dip flow through the same `CombatantHuman`
+  code.
 - **Known follow-ups:** static open/relaxed glove pose (no finger bones yet),
   single LOD, and the hammer/shield prototypes in the folder are not rigged or
   socketed. Kestrel, Wisp and Lumen still use the shared dummy.
+
+#### 13.4.3 Prototype hero weapons - VK-7 Chatter + Lobber
+
+The prototype folder's `Weapons/VK-7 Chatter.glb` and `Weapons/Lobber.glb` are
+the first authored weapon meshes in the build: the VK-7 replaces the earlier
+3-part placeholder FBX and the Lobber gets its own prefab (the prototype art is
+a compact one-handed launcher pistol even though the design bible illustrates a
+break-action drum launcher).
+
+| Item | VK-7 Chatter | Lobber |
+|---|---|---|
+| Source | `..\Prototype Images for Chaos Doom\Weapons\VK-7 Chatter.glb` | `..\Prototype Images for Chaos Doom\Weapons\Lobber.glb` |
+| FBX | `game/Assets/_Project/Art/Weapons/VK7_Chatter/VK7_Chatter.fbx` | `game/Assets/_Project/Art/Weapons/Lobber/Lobber.fbx` |
+| Size | 0.82 × 0.077 × 0.299 m | 0.36 × 0.073 × 0.264 m |
+| Material | `VK7_Armor.mat` (Standard, 2048 base/normal/metallic-smoothness) | `Lobber_Armor.mat` (Standard, 2048 maps) |
+| Prefab | `Resources/Weapons/VK7_Chatter.prefab` | `Resources/Weapons/Lobber.prefab` |
+| Build scripts | `game/ArtSource/scripts/weapon_export.py`, `weapon_textures.py` | same |
+| Unity import | `game/Assets/_Project/Editor/WeaponPipeline.cs` | same |
+| Issued to | Tanks, Fighters and the fallback primary | Supports (Lumen, Oasis in the MVP roster) |
+
+Construction notes:
+
+- **Axes:** both prototypes import upright in Blender (+Z up) with the muzzle
+  at −X; Unity's FBX import flips X, which would leave the muzzle at +X.
+  `weapon_export.py` turns each mesh 180° about Z before export, so Unity gets
+  muzzle −X, top rail +Z, thickness Y, with the pistol-grip palm point at the
+  prefab origin - matching `CombatantHuman.ComputeMuzzle` and the procedural
+  sidearm.
+- **Meshes and materials:** each source is one 50,000-triangle mesh (34,830
+  VK-7 verts, 36,074 Lobber verts) with one material and three packed 4096
+  maps. The FBX carries no textures; `WeaponPipeline.BuildWeapons` configures
+  the 2048 texture importers, builds the Standard materials, remaps the FBX
+  material by name, deletes the legacy placeholder FBX and saves a prefab with
+  one `Model` child and one renderer.
+- **Grips:** solved against `Pistol_Idle_Loop` so muzzle and top rail match the
+  character's forward/up. `Human_Base`: position `(0.005, 0, -0.09)`, Euler
+  `(284.1, 159, 114)`. Rook: position `(0, 0.13, 0.02)`, Euler `(352.73,
+  177.21, 285.24)`. `WeaponPipeline.RenderPreviewSheet` renders both weapons
+  standalone and in both rigs' hands and warns if a grip stops aiming forward.
+- **Loadouts and known follow-ups:** `HeroLoadoutFactory.DefaultWeaponId` gives
+  the Lobber to the Support role so it appears in the 4v4 roster; the other
+  nine primaries still reuse the VK-7 mesh at per-weapon scale. The Lobber's
+  catalog splash fields (60 splash / 3.5 m) are not simulated yet - it
+  currently lands direct hits like the hitscan primaries, and the prototypes
+  inherit the shared Pistol idle/shoot/reload clips.
 
 
 ### 13.5 Environment Art

@@ -44,8 +44,8 @@ namespace ChaosDoom.Editor
         // Grip solved against the shared HumanAnimator controller's Pistol_Idle
         // aim pose. Tuned with the preview sheet so the VK-7's pistol grip sits
         // in Rook's right palm and the muzzle runs along the aim axis.
-        public static readonly Vector3 WeaponHandPosition = new(0f, 0.13f, 0.02f);
-        public static readonly Vector3 WeaponHandEuler = new(15.1f, 89.2f, 277.5f);
+        public static readonly Vector3 WeaponHandPosition = WeaponGripProfiles.RookHandPosition;
+        public static readonly Vector3 WeaponHandEuler = WeaponGripProfiles.RookHandEuler;
         public static readonly Vector3 WeaponHandScale = Vector3.one;
 
         [MenuItem("Chaos Doom/Characters/Rebuild Rook (import, material, prefab)")]
@@ -279,6 +279,7 @@ namespace ChaosDoom.Editor
             human.weaponHandPosition = WeaponHandPosition;
             human.weaponHandEuler = WeaponHandEuler;
             human.weaponHandScale = WeaponHandScale;
+            human.useRookGrips = true;
             human.referenceSpeed = template.referenceSpeed;
             human.speedDampSeconds = template.speedDampSeconds;
             human.reloadClipSeconds = template.reloadClipSeconds;

@@ -6,9 +6,10 @@ namespace ChaosDoom.Runtime
     /// <summary>
     /// How a held weapon sits in the right-hand socket. One profile exists per
     /// catalog weapon id so the animation layer can present the whole roster on
-    /// the shared humanoid without per-weapon prefabs. Primaries currently share
-    /// the VK-7 placeholder mesh scaled and gripped per silhouette; the M1 Tap
-    /// sidearm uses its own lightweight procedural pistol.
+    /// the shared humanoid without per-weapon prefabs. VK-7 Chatter and Lobber
+    /// use their baked prototype hero meshes; the other catalog primaries reuse
+    /// the VK-7 mesh scaled and gripped per silhouette, and the M1 Tap sidearm
+    /// uses its own lightweight procedural pistol.
     /// </summary>
     public readonly struct WeaponGripProfile
     {
@@ -38,93 +39,87 @@ namespace ChaosDoom.Runtime
     public static class WeaponGripProfiles
     {
         public const string Vk7Resource = "Weapons/VK7_Chatter";
+        public const string LobberResource = "Weapons/Lobber";
         public const string M1TapId = "weapon.m1_tap";
 
         /// <summary>
-        /// Solved right-hand grip for the VK-7 rifle against Pistol_Idle_Loop:
-        /// the gun's muzzle (model -X) points along the character's forward axis
-        /// and its pistol grip sits at the hand bone origin.
+        /// Solved right-hand grip against Pistol_Idle_Loop for the prototype
+        /// weapon meshes, which all share the convention: muzzle along local -X,
+        /// top rail along local +Z, pistol-grip palm point at the origin. The
+        /// hand offset puts that palm point in the right glove; the rotation
+        /// aligns muzzle with character forward and the top rail with character
+        /// up.
         /// </summary>
-        public static readonly Vector3 DefaultHandPosition = new(0.019f, 0.180f, 0.029f);
-        public static readonly Vector3 DefaultHandEuler = new(354.3f, 272.3f, 12.9f);
+        public static readonly Vector3 HumanHandPosition = new(0.005f, 0.0f, -0.09f);
+        public static readonly Vector3 HumanHandEuler = new(284.1f, 159.0f, 114.0f);
+
+        /// <summary>
+        /// Rook's hand bone frame differs from Human_Base, so the hero rig
+        /// resolves its own wrist-to-palm offset. Both authored hero weapons
+        /// share the muzzle -X / palm-origin convention, so the same solved
+        /// grip works for the VK-7 and Lobber.
+        /// </summary>
+        public static readonly Vector3 RookHandPosition = new(0f, 0.13f, 0.02f);
+        public static readonly Vector3 RookHandEuler = new(352.73f, 177.21f, 285.24f);
+
+        // Kept as the older Human_Base profile aliases for any callers that
+        // still read the defaults directly.
+        public static readonly Vector3 DefaultHandPosition = HumanHandPosition;
+        public static readonly Vector3 DefaultHandEuler = HumanHandEuler;
         public static readonly Vector3 DefaultScale = Vector3.one;
 
         private static readonly WeaponGripProfile DefaultProfile = new(
-            Vk7Resource, DefaultHandPosition, DefaultHandEuler, DefaultScale);
+            Vk7Resource, HumanHandPosition, HumanHandEuler, DefaultScale);
 
         // Per-weapon silhouette tuning keyed by catalog id. Scale X stretches
         // along the barrel (muzzle is -X); Y/Z thicken the body.
         private static readonly WeaponGripProfile Vk7 = new(
-            Vk7Resource,
-            new Vector3(0.019f, 0.180f, 0.029f),
-            new Vector3(354.3f, 272.3f, 12.9f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.00f, 1.00f, 1.00f));
 
         private static readonly WeaponGripProfile PocketStorm = new(
-            Vk7Resource,
-            new Vector3(0.020f, 0.172f, 0.026f),
-            new Vector3(352.5f, 271.5f, 13.5f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(0.82f, 0.90f, 0.88f));
 
         private static readonly WeaponGripProfile DoubleTrouble = new(
-            Vk7Resource,
-            new Vector3(0.020f, 0.182f, 0.030f),
-            new Vector3(354.0f, 272.0f, 11.5f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.06f, 1.12f, 1.08f));
 
         private static readonly WeaponGripProfile Longlook = new(
-            Vk7Resource,
-            new Vector3(0.019f, 0.184f, 0.030f),
-            new Vector3(354.5f, 272.5f, 12.0f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.18f, 0.92f, 0.92f));
 
         private static readonly WeaponGripProfile Naildriver = new(
-            Vk7Resource,
-            new Vector3(0.019f, 0.182f, 0.030f),
-            new Vector3(354.0f, 272.3f, 12.0f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.12f, 1.12f, 1.10f));
 
         private static readonly WeaponGripProfile Whisper = new(
-            Vk7Resource,
-            new Vector3(0.019f, 0.186f, 0.032f),
-            new Vector3(354.8f, 272.6f, 12.4f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.30f, 0.88f, 0.88f));
 
         private static readonly WeaponGripProfile Pulsebow = new(
-            Vk7Resource,
-            new Vector3(0.019f, 0.180f, 0.030f),
-            new Vector3(354.3f, 272.3f, 12.9f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.08f, 0.95f, 0.95f));
 
         private static readonly WeaponGripProfile Ricochet = new(
-            Vk7Resource,
-            new Vector3(0.020f, 0.178f, 0.030f),
-            new Vector3(354.0f, 272.0f, 13.2f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.00f, 1.10f, 1.10f));
 
         private static readonly WeaponGripProfile Needler = new(
-            Vk7Resource,
-            new Vector3(0.020f, 0.175f, 0.028f),
-            new Vector3(353.0f, 271.8f, 13.0f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(0.90f, 1.05f, 1.02f));
 
         private static readonly WeaponGripProfile ArcCoil = new(
-            Vk7Resource,
-            new Vector3(0.019f, 0.184f, 0.030f),
-            new Vector3(354.5f, 272.5f, 12.5f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.10f, 1.05f, 1.02f));
 
         private static readonly WeaponGripProfile Boomtube = new(
-            Vk7Resource,
-            new Vector3(0.022f, 0.195f, 0.032f),
-            new Vector3(354.0f, 272.0f, 11.0f),
+            Vk7Resource, HumanHandPosition, HumanHandEuler,
             new Vector3(1.05f, 1.38f, 1.32f));
 
         private static readonly WeaponGripProfile Lobber = new(
-            Vk7Resource,
-            new Vector3(0.022f, 0.190f, 0.032f),
-            new Vector3(354.0f, 272.0f, 11.5f),
-            new Vector3(1.00f, 1.28f, 1.24f));
+            LobberResource, HumanHandPosition, HumanHandEuler,
+            new Vector3(1.00f, 1.00f, 1.00f));
 
         private static readonly WeaponGripProfile M1Tap = new(
             string.Empty,
@@ -135,9 +130,9 @@ namespace ChaosDoom.Runtime
 
         public static WeaponGripProfile Default => DefaultProfile;
 
-        public static WeaponGripProfile Resolve(string? weaponId)
+        public static WeaponGripProfile Resolve(string? weaponId, bool rookRig = false)
         {
-            return weaponId switch
+            WeaponGripProfile profile = weaponId switch
             {
                 "weapon.vk7_chatter" => Vk7,
                 "weapon.pocket_storm" => PocketStorm,
@@ -154,6 +149,13 @@ namespace ChaosDoom.Runtime
                 "weapon.m1_tap" => M1Tap,
                 _ => DefaultProfile
             };
+
+            if (!rookRig || profile.ProceduralSidearm) return profile;
+            return new WeaponGripProfile(
+                profile.ResourcePath,
+                RookHandPosition,
+                RookHandEuler,
+                profile.Scale);
         }
     }
 }

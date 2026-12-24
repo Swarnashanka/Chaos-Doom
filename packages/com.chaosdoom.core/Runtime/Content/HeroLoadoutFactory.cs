@@ -13,9 +13,10 @@ namespace ChaosDoom.Core.Content
     public static class HeroLoadoutFactory
     {
         /// <summary>
-        /// Default weapon for a role. Assassins and marksmen get their signature
-        /// guns; everyone else alternates between the rifle and a marksman pick so
-        /// a mixed team still has range.
+        /// Default weapon for a role. Assassins, marksmen and supports get their
+        /// signature guns (Pocket Storm, Longlook and the Lobber zone-denial
+        /// launcher); tanks and fighters alternate between the VK-7 rifle and a
+        /// marksman pick so a mixed team still has range.
         /// </summary>
         public static string DefaultWeaponId(string role, int index)
         {
@@ -23,6 +24,7 @@ namespace ChaosDoom.Core.Content
             {
                 "Assassin" => "weapon.pocket_storm",
                 "Marksman" => "weapon.longlook",
+                "Support" => "weapon.lobber",
                 _ => index % 3 == 2 ? "weapon.longlook" : "weapon.vk7_chatter"
             };
         }

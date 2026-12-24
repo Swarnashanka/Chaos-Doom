@@ -190,6 +190,12 @@ namespace ChaosDoom.Tests
             Assert.AreEqual("weapon.pocket_storm", human.MountedWeaponId, "Primaries should remount through their grip profile.");
             Assert.AreEqual("Weapons/VK7_Chatter", human.MountedWeaponResource);
 
+            human.MountWeaponFor("weapon.lobber");
+            Assert.AreEqual("weapon.lobber", human.MountedWeaponId, "The Lobber should mount its own prototype prefab.");
+            Assert.AreEqual("Weapons/Lobber", human.MountedWeaponResource);
+            Assert.IsNotNull(human.WeaponInstance);
+            Assert.IsTrue(human.TryGetMuzzle(out _), "The Lobber prefab should expose a muzzle point.");
+
             Animator animator = human.animator;
             Assert.IsNotNull(animator);
             Assert.IsNotNull(animator.runtimeAnimatorController);
