@@ -1054,7 +1054,7 @@ namespace ChaosDoom.Runtime
             _camera.fieldOfView = 65f;
             _camera.nearClipPlane = 0.1f;
             _camera.farClipPlane = 400f;
-            _camera.clearFlags = CameraClearFlags.SolidColor;
+            _camera.clearFlags = CameraClearFlags.Skybox;
             _camera.backgroundColor = new Color(0.03f, 0.035f, 0.05f);
 
             GameObject? yard = null;
@@ -1085,15 +1085,9 @@ namespace ChaosDoom.Runtime
             // underground corridor.
             _worldGrid = BuildWorldGrid(yard);
 
-            var sun = new GameObject("Sun");
-            sun.transform.SetParent(transform);
-            sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
-            Light light = sun.AddComponent<Light>();
-            light.type = LightType.Directional;
-            light.intensity = 1.2f;
-            light.color = new Color(1f, 0.93f, 0.82f);
-
-            RenderSettings.ambientLight = new Color(0.24f, 0.27f, 0.34f);
+            // Atmosphere and lighting rig (skybox, fog, ambient, sun, fill and the
+            // cyan rift glow lights) are shared with the menu backdrop.
+            RiftyardArt.CreateLighting(transform);
         }
 
         /// <summary>
@@ -1461,9 +1455,12 @@ namespace ChaosDoom.Runtime
         };
 
         /// <summary>
-        /// The Riftyard blockout FBX carries its own flat materials; rebuild them
-        /// with the always-included lit/unlit shaders so the whole arena renders
-        /// the same on WebGL and desktop and survives shader stripping.
+        /// The Riftyard FBX carries its own flat materials. When the built-in
+        /// pipeline is active this swaps in the baked textured Standard
+        /// materials from Resources/Maps/Riftyard (see Editor/RiftyardArtSetup.cs);
+        /// if those assets are absent it rebuilds flat colours with the
+        /// always-included lit/unlit shaders so the arena still renders the same
+        /// on WebGL and desktop and survives shader stripping.
         /// </summary>
         internal static void RecolorMap(GameObject yard)
         {
@@ -1473,6 +1470,9 @@ namespace ChaosDoom.Runtime
                                 ?? Shader.Find("Sprites/Default");
             Shader? glowShader = Shader.Find("Unlit/Color") ?? litShader;
             if (litShader is null) return;
+
+            RiftyardAmbience ambience = yard.GetComponent<RiftyardAmbience>() ?? yard.AddComponent<RiftyardAmbience>();
+            bool useTextures = RiftyardArt.TexturedMaterialsSupported;
 
             var materials = new Dictionary<string, Material>();
             foreach (Renderer renderer in yard.GetComponentsInChildren<Renderer>(true))
@@ -1488,17 +1488,25 @@ namespace ChaosDoom.Runtime
                     }
                 }
 
-                if (!materials.TryGetValue(key, out Material? material))
+                if (!materials.TryGetValue(key, out Material? material) || material is null)
                 {
-                    (Color color, bool glow) = MapColor(key);
-                    material = new Material(glow && glowShader is not null ? glowShader : litShader);
-                    if (material.HasProperty("_Color")) material.SetColor("_Color", color);
-                    material.color = color;
+                    material = useTextures ? ambience.CreateTexturedMaterial(key) : null;
+                    if (material is null)
+                    {
+                        (Color color, bool glow) = MapColor(key);
+                        material = ambience.Own(new Material(glow && glowShader is not null ? glowShader : litShader));
+                        if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+                        material.color = color;
+                    }
                     materials[key] = material;
                 }
 
                 renderer.sharedMaterial = material;
             }
+
+            materials.TryGetValue("RF_RiftCyan", out Material? rift);
+            materials.TryGetValue("RF_VoidWater", out Material? water);
+            ambience.Bind(rift, water);
         }
 
         private static (Color Color, bool Glow) MapColor(string key)

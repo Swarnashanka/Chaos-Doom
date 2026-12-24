@@ -377,7 +377,7 @@ team-A hero is player-controlled; the other seven are bots.
 
 **Front-end menu, landscape lock and graphics presets.**
 `MainMenuBootstrap.cs` draws a landscape layout (720 logical units tall, the
-same scale as the HUD) with the live Riftyard blockout behind it on a slow orbit
+same scale as the HUD) with the live textured Riftyard arena behind it on a slow orbit
 camera: Play (solo vs 7 bots), Controls (desktop and touch reference), Graphics
 (Low / Medium / High), and Quit on desktop. The menu and the pause /
 result overlays match the in-game art direction (amber, cyan, cream on dark
@@ -418,8 +418,55 @@ and keeps their text in memory once at boot before the synchronous loader runs.
 Desktop and the editor read the files directly. Combatants render as rigged
 humanoids driven by the simulation (see the human character pipeline below);
 a capsule primitive remains only as a fallback when the human prefab is
-absent. The maps are still blockout placeholders for the authored levels; the
+absent. Riftyard ships with generated PBR textures (below); the other nine
+maps are still catalog entries waiting for authored levels, while the
 simulation, input loop, and catalog loading are the real systems.
+
+### Riftyard arena art
+
+Riftyard's geometry is the authored blockout FBX (`Resources/Riftyard_Blockout.fbx`,
+245 meshes, 11.7k tris) with the same object names and bounds the collision
+builder reads. Its flat blockout colours were replaced by a small, fully
+procedural PBR texture set — no downloaded assets, everything regenerated from
+source:
+
+| Material | Texture set | Tile |
+| --- | --- | --- |
+| Deck / DeckDark | concrete armour plates: seams, bolts, aggregate, cracks, damp patches | 4 m |
+| Steel | painted steel panels, rivets, chipped paint, scratches | 2 m |
+| Rust | corroded scrapyard metal, flaking plates, pitting | 2 m |
+| Container ×4 (orange, red, teal, yellow) | neutral corrugated skin tinted per colour, dirt and wear | 2 m |
+| CraneYellow | yellow enamel with wear and grime | 2 m |
+| Hazard | chipped orange/black chevrons with a faint emissive glow | 1.5 m |
+| RiftCyan | emissive cyan energy veins, pulsed at runtime | 1 m |
+| VoidWater | dark water with drifting ripple normals | 6 m |
+| Label | flat painted off-white | — |
+
+- **Textures:** `game/ArtSource/maps/riftyard_textures.py` (Python + numpy + PIL,
+  fixed seeds) writes albedo, OpenGL-style normal and mask maps (R metallic,
+  G occlusion, A smoothness) to `Assets/_Project/Art/Maps/Riftyard/Textures/`.
+  Run it with `python game/ArtSource/maps/riftyard_textures.py`.
+- **UVs:** `game/ArtSource/maps/riftyard_uv_export.py` (Blender) rewrites every
+  mesh's UV map with a world-space box projection at the per-material tile
+  sizes above, so tiling lines up seamlessly across objects, and re-exports
+  the FBX. It imports the shipped FBX and verifies object names, vertex/tri
+  counts, bounds and material names against it before replacing it.
+- **Materials:** `ChaosDoom.Editor.RiftyardArtSetup.Configure` (menu
+  **Chaos Doom → Riftyard Art → Configure Textures and Materials**) sets the
+  texture importers, builds the Standard materials and the custom dusk skybox
+  (`Art/Maps/Riftyard/Shaders/RiftyardSky.shader` — indigo zenith, warm sunset
+  band and sun disc on the sun side) under `Resources/Maps/Riftyard/`, and
+  keeps the exponential-squared fog shader variants in builds
+  (`GraphicsSettings` fog stripping set to Custom).
+- **Runtime:** `RiftyardArt` loads the baked materials and owns the shared
+  atmosphere (skybox, three-band ambient, distance fog) plus the lighting rig
+  (warm shadow-casting sun, cool fill, two cyan rift glow lights).
+  `RiftyardAmbience` makes private runtime copies of the materials, pulses the
+  rift emission and scrolls the water normal, and destroys them with the
+  arena. `MatchBootstrap.RecolorMap` swaps the FBX materials for these textured
+  materials and falls back to the original flat blockout colours whenever the
+  assets are missing or a non-built-in pipeline is active — the arena always
+  boots.
 
 Opening `game/` in Unity resolves the local core package automatically. The
 project has been verified with **Unity 6.6 (6000.6.12f1)**; the manifest pins the

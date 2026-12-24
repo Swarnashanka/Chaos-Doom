@@ -404,6 +404,8 @@ Three main lanes around a central **Magnet Crane** platform. North and south spa
 
 **Why it works:** Riftyard teaches the core verbs: shoot, jump, jetpack, use cover, avoid hazard. The crane creates unscripted changes without destroying readability.
 
+**Implemented in the v0.2 demo:** the blockout arena (crane, containers with colour-coded corrugated skins, catwalks, spawn docks, compactor pit with ramps, rift strips and void water) is textured with the generated PBR set and lit by a dusk skybox, fog, a warm shadow-casting sun and cyan rift glow lights. Geometry, object names and bounds are unchanged from the authored blockout, so collision and spawns match the original layout; the crane auto-drop, destructible containers and zipline are still design-only.
+
 ---
 
 ## 13. Ember Spire

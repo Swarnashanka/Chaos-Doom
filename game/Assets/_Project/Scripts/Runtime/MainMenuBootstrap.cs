@@ -217,18 +217,10 @@ namespace ChaosDoom.Runtime
             _camera.fieldOfView = 52f;
             _camera.nearClipPlane = 0.1f;
             _camera.farClipPlane = 400f;
-            _camera.clearFlags = CameraClearFlags.SolidColor;
+            _camera.clearFlags = CameraClearFlags.Skybox;
             _camera.backgroundColor = new Color(0.03f, 0.035f, 0.05f);
 
-            var sunGo = new GameObject("Menu Sun");
-            sunGo.transform.SetParent(_backdrop.transform, false);
-            sunGo.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
-            Light sun = sunGo.AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.intensity = 1.2f;
-            sun.color = new Color(1f, 0.93f, 0.82f);
-
-            RenderSettings.ambientLight = new Color(0.24f, 0.27f, 0.34f);
+            RiftyardArt.CreateLighting(_backdrop.transform);
             UpdateBackdropCamera();
         }
 

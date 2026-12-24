@@ -214,6 +214,8 @@ namespace ChaosDoom.Editor
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            // Runtime fog needs its shader variants in the player; keep them.
+            RiftyardArtSetup.ConfigureStripping();
         }
 
         private static void EnsureBootScene()
