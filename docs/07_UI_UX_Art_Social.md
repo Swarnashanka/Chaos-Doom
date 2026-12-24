@@ -641,6 +641,56 @@ Construction notes:
   are soft at close range, and the face reads stylised rather than photoreal at
   extreme close range, which is a sculpting job and not a procedural one.
 
+#### 13.4.2 Prototype Rook rig — in-game hero model
+
+The prototype folder's `Heroes/Rook.glb` (orange exo-armour, exposed head) is
+now the rigged, animated Rook that appears in matches, replacing the generic
+humanoid dummy for `hero.rook` only.
+
+| Item | Value |
+|---|---|
+| Source | `..\Prototype Images for Chaos Doom\Heroes\Rook.glb` (read-only reference; single mesh, 50,000 tris, 1 material, three packed 4096 PBR maps) |
+| Rigged FBX | `game/Assets/_Project/Art/Characters/Rook/Rook_Rigged.fbx` (1.8 m rest height, 24 deform bones) |
+| Blender source | `game/ArtSource/work/Rook_Rigged.blend` |
+| Build scripts | `game/ArtSource/scripts/rook_rig.py`, `game/ArtSource/scripts/rook_textures.py` |
+| Unity import | `game/Assets/_Project/Editor/RookPipeline.cs` → `Resources/Characters/Rook_Rigged.prefab` |
+| Material | `Art/Characters/Rook/Materials/Rook_Armor.mat` (Standard; 2048 base, normal, metallic/smoothness) |
+
+Construction notes:
+
+- **Mesh cleanup:** the AI-generated GLB arrives with every seam split (40,855
+  verts, 2,057 loose parts, 28,024 boundary edges). Welding at 1e-5 yields one
+  closed 24,980-vert / 50,000-tri mesh with the single UV map and material
+  intact; this is what makes bone-heat binding possible.
+- **Skeleton:** 24 deform bones reusing the Quaternius `Human_Base` names so the
+  existing `HumanAnimator.controller` drives Rook unchanged — root, pelvis,
+  spine_01..03, neck_01, Head, clavicle/upperarm/lowerarm/hand and
+  thigh/calf/foot/ball/ball_leaf for `_l`/`_r`. Unity's auto-mapper lands all
+  22 humanoid slots, including optional Chest, UpperChest and Toes. Fingers are
+  not present; the prototype gloves are static A-pose hands that ride the hand
+  bones.
+- **Skinning:** Blender bone-heat automatic weights, limited to 4 influences
+  per vertex and normalised, zero unweighted vertices. Armour plates bend at
+  the joints without the rigid-piece detaching seen with envelope weights.
+  The armature and mesh are rotated 180° about Z and scaled to 1.80 m before
+  FBX export so Unity sees the same facing as `Human_Base`.
+- **Textures:** the GLB's 4096 maps are downsampled to 2048. Base colour becomes
+  `T_Rook_BaseColor.jpg`; the normal map stays OpenGL +Y as
+  `T_Rook_Normal.png`; the glTF metallic-roughness map (G roughness, B metallic)
+  is repacked to Unity Standard as `T_Rook_MetallicSmoothness.png` (R metallic,
+  G occlusion = 1, A smoothness = 1 − roughness). The source has almost no
+  metalness (max 0.13) and high roughness (~0.84), so the Standard material
+  relies on the normal map and the painted base colour for its read.
+- **Animation and grip:** the prefab uses the shared `HumanAnimator.controller`
+  and `CombatantHuman` timings. Rook's wider glove needed its own right-hand
+  grip solved against the `Pistol_Idle_Loop` aim pose: position `(0, 0.13,
+  0.02)` (from wrist toward the palm), Euler `(15.1, 89.2, 277.5)`, which puts
+  the VK-7 origin in the palm and its muzzle along character forward. Team tint
+  and the swap/raise dip flow through the same `CombatantHuman` code.
+- **Known follow-ups:** static open/relaxed glove pose (no finger bones yet),
+  single LOD, and the hammer/shield prototypes in the folder are not rigged or
+  socketed. Kestrel, Wisp and Lumen still use the shared dummy.
+
 
 ### 13.5 Environment Art
 

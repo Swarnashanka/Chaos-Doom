@@ -53,7 +53,11 @@ namespace ChaosDoom.Runtime
         private readonly Dictionary<int, CombatantHuman> _humans = new();
         private readonly List<InputCommand> _inputs = new();
         private GameObject? _humanPrefab;
-        private bool _humanPrefabChecked;
+        private GameObject? _rookPrefab;
+        private bool _characterPrefabsChecked;
+
+        private const string RookHeroId = "hero.rook";
+        private const string RookPrefabResource = "Characters/Rook_Rigged";
 
         private int _playerId;
         private float _yaw = 90f;
@@ -1330,13 +1334,18 @@ namespace ChaosDoom.Runtime
             _views.Clear();
             _humans.Clear();
 
-            if (!_humanPrefabChecked)
+            if (!_characterPrefabsChecked)
             {
-                _humanPrefabChecked = true;
+                _characterPrefabsChecked = true;
                 _humanPrefab = Resources.Load<GameObject>("Characters/Human_Base");
+                _rookPrefab = Resources.Load<GameObject>(RookPrefabResource);
                 if (_humanPrefab is null)
                 {
                     Debug.LogWarning("Human_Base prefab not found in Resources/Characters; falling back to capsule views.");
+                }
+                else if (_rookPrefab is null)
+                {
+                    Debug.LogWarning("Rook_Rigged prefab not found in Resources/Characters; Rook uses the Human_Base dummy.");
                 }
             }
 
@@ -1373,9 +1382,16 @@ namespace ChaosDoom.Runtime
 
         private GameObject? CreateHumanView(CombatantState combatant)
         {
-            if (_humanPrefab is null) return null;
+            // Rook ships with a rigged hero model; the other heroes keep the
+            // shared humanoid dummy until their own rigs land.
+            GameObject? prefab = _humanPrefab;
+            if (_rookPrefab is not null && string.Equals(combatant.HeroId, RookHeroId, StringComparison.Ordinal))
+            {
+                prefab = _rookPrefab;
+            }
+            if (prefab is null) return null;
 
-            GameObject view = Instantiate(_humanPrefab, transform);
+            GameObject view = Instantiate(prefab, transform);
             view.name = $"{combatant.Name} [{combatant.Team}]";
             view.transform.SetPositionAndRotation(
                 new Vector3(combatant.Position.X, combatant.Position.Y, combatant.Position.Z),

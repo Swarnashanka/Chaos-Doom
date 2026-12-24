@@ -474,9 +474,11 @@ package versions bundled with that editor.
 
 ### Human character pipeline
 
-All eight combatants share one rigged humanoid dummy; the simulation stays the
-brain and `CombatantHuman` only projects its state onto the rig. The shared mesh,
-rig and animation clips are **CC0** (public domain) source art:
+All eight combatants share one humanoid animation stack; the simulation stays
+the brain and `CombatantHuman` only projects its state onto the rig. Rook swaps
+in the rigged prototype hero model (`Rook_Rigged`, below); the other seven
+combatants use the shared dummy. The shared mesh, rig and animation clips are
+**CC0** (public domain) source art:
 
 - **Body + rig:** Quaternius *Universal Base Characters* —
   `Art/Characters/Human/Human_Base.fbx` (humanoid avatar; PBR textures under
@@ -503,6 +505,35 @@ Each body faces its authoritative `YawDegrees` (so the held weapon lines up with
 the simulated shot ray) and takes a team tint — orange vs cyan, lightened for
 the local player — applied through a `MaterialPropertyBlock` so shared materials
 are never mutated.
+
+**Rook prototype rig (implemented).** The prototype Rook from
+`..\Prototype Images for Chaos Doom\Heroes\Rook.glb` is now the playable Rook
+model. The source is a single 50,000-tri AI-generated mesh with three packed
+4096 PBR maps and no skeleton; it arrives split along UV seams (40,855 verts,
+2,057 loose parts, 28,024 boundary edges). The build pipeline lives in
+`game/ArtSource/scripts/`:
+
+- `rook_rig.py` welds the seam duplicates at 1e-5 into one closed 24,980-vert /
+  50,000-tri mesh, scales it to 1.8 m, fits a 24-deform-bone skeleton using the
+  `Human_Base` bone names (`pelvis`, `spine_01..03`, `neck_01`, `Head`,
+  `clavicle/upperarm/lowerarm/hand` and `thigh/calf/foot/ball/ball_leaf`, `_l`
+  / `_r`), binds it with Blender bone-heat weights (max 4 influences,
+  normalised, zero unweighted vertices) and exports
+  `Art/Characters/Rook/Rook_Rigged.fbx`. Fingers are intentionally omitted;
+  Unity treats them as optional and the static gloves ride the hand bones.
+- `rook_textures.py` bakes the packed maps to 2048 px Unity textures:
+  `T_Rook_BaseColor.jpg`, `T_Rook_Normal.png` (OpenGL +Y) and
+  `T_Rook_MetallicSmoothness.png` (R = metallic, G = occlusion, A = 1 −
+  roughness, repacked from the glTF G/B channels).
+- `ChaosDoom.Editor.RookPipeline.BuildRook` imports the FBX as a Humanoid
+  avatar (Unity maps all 22 bones — Hips, Spine, Chest, UpperChest, Neck, Head,
+  both shoulders/arms/hands and legs/feet/toes), builds the Standard-shaded
+  `Rook_Armor.mat`, and saves `Resources/Characters/Rook_Rigged.prefab` using
+  the existing `HumanAnimator.controller` and `CombatantHuman`. The right-hand
+  grip is solved against the `Pistol_Idle_Loop` aim pose (weapon origin at the
+  palm, +0.13 m along the hand bone, muzzle along character forward).
+  `MatchBootstrap` spawns this prefab for `hero.rook` and falls back to
+  `Human_Base` if the prefab is absent.
 
 **M2 weapon handling (implemented).** Every combatant carries a primary and the
 M1 Tap sidearm (`weapon.m1_tap`, the 13th `weapons.json` row with
@@ -533,6 +564,19 @@ air slam, grenades and pickups remain design-only.
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -quit -projectPath game `
   -executeMethod ChaosDoom.Editor.CharacterPipeline.RenderPreviewSheet -logFile character-preview.log
+
+# Rebuild the Rook rig source + textures (Blender 5.2 / Python), then the prefab
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
+  --python game\ArtSource\scripts\rook_rig.py
+python game\ArtSource\scripts\rook_textures.py
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.RookPipeline.BuildRook -logFile rook-build.log
+
+# Rook pose sheet (no -nographics) -> game/artifacts/rook-preview/
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.RookPipeline.RenderPreviewSheet -logFile rook-preview.log
 ```
 
 ### Play online (Fusion)
