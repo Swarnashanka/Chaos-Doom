@@ -691,8 +691,8 @@ Construction notes:
   same `CombatantHuman` code.
 - **Known follow-ups:** static open/relaxed glove pose (no finger bones yet),
   single LOD, and the hammer/shield prototypes in the folder are not rigged or
-  socketed. Lumen still uses the shared dummy; Kestrel and Wisp have their own
-  rigs (13.4.4, 13.4.5).
+  socketed. Kestrel, Wisp and Lumen have their own rigs (13.4.4–13.4.6); the
+  four Team B heroes still use the shared dummy.
 
 #### 13.4.3 Prototype hero weapons - VK-7 Chatter + Lobber
 
@@ -732,8 +732,10 @@ Construction notes:
   `(284.1, 159, 114)`. Rook: position `(0, 0.13, 0.02)`, Euler `(352.73,
   177.21, 285.24)`. Kestrel: position `(0, 0.13, 0.02)`, Euler `(347.61,
   210.17, 282.00)`. Wisp: position `(0, 0.13, 0.02)`, Euler `(346.88, 246.48,
-  274.90)`. Each hero prefab selects its frame through
-  `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` / `Kestrel` / `Wisp`).
+  274.90)`. Lumen: position `(0, 0.13, 0.02)`, Euler `(343.72, 254.53, 282.40)`.
+  Each hero prefab selects its frame through
+  `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` / `Kestrel` / `Wisp` /
+  `Lumen`).
   `WeaponPipeline.RenderPreviewSheet` renders both weapons standalone and in
   Rook's and Human_Base's hands and warns if a grip stops aiming forward.
 - **Loadouts and known follow-ups:** `HeroLoadoutFactory.DefaultWeaponId` gives
@@ -790,9 +792,8 @@ Construction notes:
   top rail +Z) at `dotFwd = 1.00`, `dotUp = 1.00` in `Pistol_Idle_Loop`.
   `MatchBootstrap` spawns `Kestrel_Rigged.prefab` for `hero.kestrel` (with the
   same fallback to `Human_Base` if the prefab is missing).
-- **Known follow-ups:** static glove hands (no finger bones), single LOD, the
-  prototype shotguns in `Hero_Weapons/` not yet rigged or socketed, and Lumen
-  still on the shared dummy.
+- **Known follow-ups:** static glove hands (no finger bones), single LOD, and
+  the prototype shotguns in `Hero_Weapons/` not yet rigged or socketed.
 
 #### 13.4.5 Prototype Wisp rig — in-game hero model
 
@@ -838,8 +839,63 @@ Construction notes:
   spawns `Wisp_Rigged.prefab` for `hero.wisp` (with the same fallback to
   `Human_Base` if the prefab is missing).
 - **Known follow-ups:** static relaxed hands (no finger bones), single LOD,
-  the twin rift daggers are not yet separate meshes, and Lumen is the last
-  launch hero still on the shared dummy.
+  and the twin rift daggers are not yet separate meshes.
+
+#### 13.4.6 Prototype Lumen rig — in-game hero model
+
+The prototype folder's `Heroes/Lumen.glb` (teal-and-gold ceremonial coat, dark
+trousers and boots, twin brass shoulder lanterns) is rigged to the same
+Humanoid stack and replaces the generic dummy for `hero.lumen`, the fourth
+rigged hero model in matches. With her all four Team A launch heroes have their
+own prototype rigs; the four Team B heroes remain on `Human_Base`.
+
+| Item | Value |
+|---|---|
+| Source | `..\Prototype Images for Chaos Doom\Heroes\Lumen.glb` (read-only reference; single connected 49,986-tri mesh, 1 material, three packed 4096 PBR maps) |
+| Rigged FBX | `game/Assets/_Project/Art/Characters/Lumen/Lumen_Rigged.fbx` (24,977 verts, 24 deform bones) |
+| Blender source | `game/ArtSource/work/Lumen_Rigged.blend` |
+| Build scripts | `game/ArtSource/scripts/lumen_rig.py`, `game/ArtSource/scripts/lumen_textures.py` |
+| Unity import | `game/Assets/_Project/Editor/LumenPipeline.cs` → `Resources/Characters/Lumen_Rigged.prefab` |
+| Material | `Art/Characters/Lumen/Materials/Lumen_Armor.mat` (Standard; 2048 `T_Lumen_*` base/normal/metallic-smoothness) |
+| Preview sheet | `game/artifacts/lumen-preview/` (gitignored; 11 poses) |
+
+Construction notes:
+
+- **Mesh cleanup:** the GLB arrives split along UV seams (35,242 verts) but is
+  one connected component; welding at 1e-5 yields a closed 24,977-vert /
+  49,986-tri mesh with its UV map and material intact.
+- **Skeleton:** the same 24 deform bones and `Human_Base` names as Rook,
+  Kestrel and Wisp (`root` non-deforming, pelvis, spine_01..03, neck_01, Head,
+  clavicle/upperarm/lowerarm/hand and thigh/calf/foot/ball/ball_leaf for
+  `_l`/`_r`). Joint centres were fitted to Lumen's own 1.70 m proportions from
+  orthographic renders and vertex slices: symmetric A-pose, narrower shoulders
+  and a straight-legged stance. Unity's auto-mapper fills all 22 humanoid slots.
+- **Skinning:** Blender bone-heat automatic weights with two pinned accessory
+  regions, limited to 4 influences and normalised with zero unweighted
+  vertices. The flared coat skirt (293 UV islands wholly below the belt, z
+  0.395–0.735 in prototype space; 6,040 vertices) is pinned rigidly to
+  `pelvis` so thigh motion cannot split or stretch it. The twin-lantern pack
+  behind the shoulders (`y > 0.080`, `z > 0.640`; 2,947 vertices) is pinned
+  rigidly to `spine_03` so arm and head motion cannot drag it. The mesh is
+  rotated 180° about Z and scaled to 1.80 m before FBX export, matching the
+  earlier rigs and `Human_Base`.
+- **Textures:** `lumen_textures.py` downsamples the packed 4096 maps to 2048
+  and repacks them exactly like Rook, Kestrel and Wisp:
+  `T_Lumen_BaseColor.jpg`, `T_Lumen_Normal.png` (OpenGL +Y) and
+  `T_Lumen_MetallicSmoothness.png` (R metallic, G occlusion = 1, A smoothness =
+  1 − roughness).
+- **Animation and grip:** shared `HumanAnimator.controller` and
+  `CombatantHuman` timings. Lumen's hand bone frame differs from the four
+  earlier rigs, so `WeaponGripProfiles` gained `HeroGripRig.Lumen` and her own
+  solved profile: position `(0, 0.13, 0.02)`, Euler
+  `(343.72, 254.53, 282.40)`, verified to put the shared weapon convention
+  (muzzle −X, top rail +Z) at `dotFwd = 1.00`, `dotUp = 1.00` in
+  `Pistol_Idle_Loop`. `MatchBootstrap` spawns `Lumen_Rigged.prefab` for
+  `hero.lumen` (with the same fallback to `Human_Base` if the prefab is
+  missing).
+- **Known follow-ups:** static relaxed hands (no finger bones), single LOD,
+  and the coat skirt is pinned rigidly rather than cloth-simulated or given
+  dedicated skirt bones, so extreme leg raises can clip through the hem.
 
 
 ### 13.5 Environment Art

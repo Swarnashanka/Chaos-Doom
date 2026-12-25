@@ -95,7 +95,7 @@ namespace ChaosDoom.Tests
         }
 
         [UnityTest]
-        public IEnumerator Bootstrap_SwapsRiggedKestrelWispAndRookViews()
+        public IEnumerator Bootstrap_SwapsRiggedKestrelWispLumenAndRookViews()
         {
             yield return null;
 
@@ -133,11 +133,21 @@ namespace ChaosDoom.Tests
             Assert.IsNotNull(wisp[0].RightHand);
             Assert.IsNotNull(wisp[0].WeaponInstance, "Wisp should mount her primary.");
 
+            CombatantHuman[] lumen = humans.Where(h => h.gripRig == HeroGripRig.Lumen).ToArray();
+            Assert.AreEqual(1, lumen.Length, "hero.lumen should use the Lumen_Rigged prefab.");
+            Assert.IsNotNull(lumen[0].animator.avatar);
+            Assert.IsTrue(lumen[0].animator.avatar.isValid && lumen[0].animator.avatar.isHuman);
+            SkinnedMeshRenderer lumenMesh = lumen[0].GetComponentInChildren<SkinnedMeshRenderer>(true);
+            Assert.IsNotNull(lumenMesh);
+            Assert.AreEqual("Lumen_Armor", lumenMesh.sharedMaterial.name);
+            Assert.IsNotNull(lumen[0].RightHand);
+            Assert.IsNotNull(lumen[0].WeaponInstance, "Lumen should mount her primary.");
+
             CombatantHuman[] rook = humans.Where(h => h.gripRig == HeroGripRig.Rook).ToArray();
             Assert.AreEqual(1, rook.Length, "hero.rook should keep the Rook_Rigged prefab.");
             Assert.AreEqual("Rook_Armor", rook[0].GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMaterial.name);
 
-            Assert.AreEqual(5, humans.Count(h => h.gripRig == HeroGripRig.Human), "The other five heroes stay on Human_Base.");
+            Assert.AreEqual(4, humans.Count(h => h.gripRig == HeroGripRig.Human), "The other four heroes stay on Human_Base.");
         }
 
         [UnityTest]

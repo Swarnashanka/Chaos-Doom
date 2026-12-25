@@ -476,9 +476,10 @@ package versions bundled with that editor.
 
 All eight combatants share one humanoid animation stack; the simulation stays
 the brain and `CombatantHuman` only projects its state onto the rig. Rook,
-Kestrel and Wisp swap in their rigged prototype hero models (`Rook_Rigged`,
-`Kestrel_Rigged` and `Wisp_Rigged`, below); the other five combatants use the
-shared dummy. The shared mesh, rig and animation clips are
+Kestrel, Wisp and Lumen swap in their rigged prototype hero models
+(`Rook_Rigged`, `Kestrel_Rigged`, `Wisp_Rigged` and `Lumen_Rigged`, below); the
+other four combatants use the shared dummy. The shared mesh, rig and animation
+clips are
 **CC0** (public domain) source art:
 
 - **Body + rig:** Quaternius *Universal Base Characters* —
@@ -588,6 +589,34 @@ The source is one connected 50,004-tri mesh (36,147 seam-split verts,
   character forward/up (`dotFwd = 1.00`, `dotUp = 1.00`). `MatchBootstrap`
   spawns this prefab for `hero.wisp`.
 
+**Lumen prototype rig (implemented).** The prototype Lumen from
+`..\Prototype Images for Chaos Doom\Heroes\Lumen.glb` (teal-and-gold ceremonial
+coat with flared skirt, dark trousers, boots and twin shoulder lanterns) is now
+the rigged `hero.lumen` model. The source is one connected 49,986-tri mesh
+(35,242 seam-split verts, 1 material, three packed 4096 PBR maps):
+
+- `lumen_rig.py` welds the seams at 1e-5 into a closed 24,977-vert / 49,986-tri
+  mesh, fits the same 24-deform-bone `Human_Base` skeleton to Lumen's own
+  symmetric A-pose and stance, binds with bone-heat weights (max 4 influences,
+  zero unweighted verts), pins the 6,040 coat-skirt vertices (293 UV islands
+  below the belt) rigidly to `pelvis` and the 2,947 lantern-pack vertices
+  (`y > 0.080`, `z > 0.640`) rigidly to `spine_03`, scales to 1.8 m and exports
+  `Art/Characters/Lumen/Lumen_Rigged.fbx`.
+- `lumen_textures.py` bakes `T_Lumen_BaseColor.jpg`, `T_Lumen_Normal.png` and
+  `T_Lumen_MetallicSmoothness.png` at 2048 px with the same Standard packing as
+  the earlier rigs.
+- `ChaosDoom.Editor.LumenPipeline.BuildLumen` imports the FBX as a Humanoid
+  avatar (all 22 humanoid slots mapped), builds `Lumen_Armor.mat` and saves
+  `Resources/Characters/Lumen_Rigged.prefab` on the shared
+  `HumanAnimator.controller`; `RenderPreviewSheet` renders the 11-pose sheet to
+  `game/artifacts/lumen-preview/`. Her hand bone frame differs from the four
+  earlier rigs, so `HeroGripRig.Lumen` selects position `(0, 0.13, 0.02)`, Euler
+  `(343.72, 254.53, 282.40)`, aligning the shared weapon convention with
+  character forward/up (`dotFwd = 1.00`, `dotUp = 1.00`). `MatchBootstrap`
+  spawns this prefab for `hero.lumen`. All four Team A launch heroes (Rook,
+  Kestrel, Wisp, Lumen) now use their own prototype rigs; the four Team B
+  heroes (Magmara, Volt, Shade, Oasis) remain on `Human_Base`.
+
 **Prototype hero weapons — VK-7 Chatter + Lobber (implemented).** The
 prototype folder's `Weapons\VK-7 Chatter.glb` and `Weapons\Lobber.glb` replace
 the old placeholder VK-7 mesh and give the Lobber its own hero model. Both
@@ -619,7 +648,9 @@ packed 4096 PBR maps. The build pipeline lives in `game/ArtSource/scripts/`:
   Kestrel's prefab sets `gripRig = HeroGripRig.Kestrel`, position
   `(0, 0.13, 0.02)`, Euler `(347.61, 210.17, 282.00)`; Wisp's prefab sets
   `gripRig = HeroGripRig.Wisp`, position `(0, 0.13, 0.02)`, Euler
-  `(346.88, 246.48, 274.90)`. The M1 Tap sidearm stays procedural, and the
+  `(346.88, 246.48, 274.90)`; Lumen's prefab sets
+  `gripRig = HeroGripRig.Lumen`, position `(0, 0.13, 0.02)`, Euler
+  `(343.72, 254.53, 282.40)`. The M1 Tap sidearm stays procedural, and the
   other nine primaries still reuse the VK-7 mesh at per-weapon scale.
 - **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` issues the Lobber to the
   Support role, so Lumen and Oasis carry it in the shipped 4v4 roster (Rook and
@@ -697,6 +728,19 @@ python game\ArtSource\scripts\wisp_textures.py
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -quit -projectPath game `
   -executeMethod ChaosDoom.Editor.WispPipeline.RenderPreviewSheet -logFile wisp-preview.log
+
+# Rebuild the Lumen rig source + textures (Blender 5.2 / Python), then the prefab
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
+  --python game\ArtSource\scripts\lumen_rig.py
+python game\ArtSource\scripts\lumen_textures.py
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.LumenPipeline.BuildLumen -logFile lumen-build.log
+
+# Lumen pose sheet (no -nographics) -> game/artifacts/lumen-preview/
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.LumenPipeline.RenderPreviewSheet -logFile lumen-preview.log
 
 # Rebuild the VK-7 Chatter + Lobber weapon source + textures (Blender 5.2 / Python)
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
