@@ -21,6 +21,7 @@ namespace ChaosDoom.Runtime
         Human = 0,
         Rook = 1,
         Kestrel = 2,
+        Wisp = 3,
     }
 
     public readonly struct WeaponGripProfile
@@ -84,6 +85,14 @@ namespace ChaosDoom.Runtime
         /// </summary>
         public static readonly Vector3 KestrelHandPosition = new(0f, 0.13f, 0.02f);
         public static readonly Vector3 KestrelHandEuler = new(347.61f, 210.17f, 282.00f);
+
+        /// <summary>
+        /// Wisp's hand bone frame differs again from Human_Base, Rook and
+        /// Kestrel, so her rig resolves its own wrist-to-palm offset and aim
+        /// rotation. Verified with the Wisp preview sheet.
+        /// </summary>
+        public static readonly Vector3 WispHandPosition = new(0f, 0.13f, 0.02f);
+        public static readonly Vector3 WispHandEuler = new(346.88f, 246.48f, 274.90f);
 
         // Kept as the older Human_Base profile aliases for any callers that
         // still read the defaults directly.
@@ -180,6 +189,8 @@ namespace ChaosDoom.Runtime
                     profile.ResourcePath, RookHandPosition, RookHandEuler, profile.Scale),
                 HeroGripRig.Kestrel => new WeaponGripProfile(
                     profile.ResourcePath, KestrelHandPosition, KestrelHandEuler, profile.Scale),
+                HeroGripRig.Wisp => new WeaponGripProfile(
+                    profile.ResourcePath, WispHandPosition, WispHandEuler, profile.Scale),
                 _ => profile,
             };
         }

@@ -691,8 +691,8 @@ Construction notes:
   same `CombatantHuman` code.
 - **Known follow-ups:** static open/relaxed glove pose (no finger bones yet),
   single LOD, and the hammer/shield prototypes in the folder are not rigged or
-  socketed. Wisp and Lumen still use the shared dummy; Kestrel has her own rig
-  (13.4.4).
+  socketed. Lumen still uses the shared dummy; Kestrel and Wisp have their own
+  rigs (13.4.4, 13.4.5).
 
 #### 13.4.3 Prototype hero weapons - VK-7 Chatter + Lobber
 
@@ -731,8 +731,9 @@ Construction notes:
   character's forward/up. `Human_Base`: position `(0.005, 0, -0.09)`, Euler
   `(284.1, 159, 114)`. Rook: position `(0, 0.13, 0.02)`, Euler `(352.73,
   177.21, 285.24)`. Kestrel: position `(0, 0.13, 0.02)`, Euler `(347.61,
-  210.17, 282.00)`. Each hero prefab selects its frame through
-  `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` / `Kestrel`).
+  210.17, 282.00)`. Wisp: position `(0, 0.13, 0.02)`, Euler `(346.88, 246.48,
+  274.90)`. Each hero prefab selects its frame through
+  `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` / `Kestrel` / `Wisp`).
   `WeaponPipeline.RenderPreviewSheet` renders both weapons standalone and in
   Rook's and Human_Base's hands and warns if a grip stops aiming forward.
 - **Loadouts and known follow-ups:** `HeroLoadoutFactory.DefaultWeaponId` gives
@@ -790,8 +791,55 @@ Construction notes:
   `MatchBootstrap` spawns `Kestrel_Rigged.prefab` for `hero.kestrel` (with the
   same fallback to `Human_Base` if the prefab is missing).
 - **Known follow-ups:** static glove hands (no finger bones), single LOD, the
-  prototype shotguns in `Hero_Weapons/` not yet rigged or socketed, and Wisp /
-  Lumen still on the shared dummy.
+  prototype shotguns in `Hero_Weapons/` not yet rigged or socketed, and Lumen
+  still on the shared dummy.
+
+#### 13.4.5 Prototype Wisp rig — in-game hero model
+
+The prototype folder's `Heroes/Wisp.glb` (purple-and-black hoodie, cargo pants,
+trailing scarf) is rigged to the same Humanoid stack and now replaces the
+generic dummy for `hero.wisp`, the third rigged hero model in matches.
+
+| Item | Value |
+|---|---|
+| Source | `..\Prototype Images for Chaos Doom\Heroes\Wisp.glb` (read-only reference; single connected 50,004-tri mesh, 1 material, three packed 4096 PBR maps) |
+| Rigged FBX | `game/Assets/_Project/Art/Characters/Wisp/Wisp_Rigged.fbx` (24,928 verts, 24 deform bones) |
+| Blender source | `game/ArtSource/work/Wisp_Rigged.blend` |
+| Build scripts | `game/ArtSource/scripts/wisp_rig.py`, `game/ArtSource/scripts/wisp_textures.py` |
+| Unity import | `game/Assets/_Project/Editor/WispPipeline.cs` → `Resources/Characters/Wisp_Rigged.prefab` |
+| Material | `Art/Characters/Wisp/Materials/Wisp_Armor.mat` (Standard; 2048 `T_Wisp_*` base/normal/metallic-smoothness) |
+| Preview sheet | `game/artifacts/wisp-preview/` (gitignored; 11 poses) |
+
+Construction notes:
+
+- **Mesh cleanup:** the GLB arrives split along UV seams but is one connected
+  component; welding at 1e-5 yields a closed 24,928-vert / 50,004-tri mesh
+  with its UV map and material intact.
+- **Skeleton:** the same 24 deform bones and `Human_Base` names as Rook and
+  Kestrel. Joint centres were fitted to Wisp's own proportions from
+  orthographic renders and vertex slices: slimmer 1.68 m frame, asymmetric
+  A-pose (the right sleeve sits wider than the left) and a wide stance with the
+  left foot further in. Unity's auto-mapper fills all 22 humanoid slots.
+- **Skinning:** Blender bone-heat automatic weights after pinning the 1,623
+  trailing-scarf vertices (`y > 0.086`, `z > 0.70` in prototype space) rigidly
+  to `spine_03`, limited to 4 influences and normalised with zero unweighted
+  vertices. The mesh is rotated 180° about Z and scaled to 1.80 m before FBX
+  export, matching Rook, Kestrel and `Human_Base`.
+- **Textures:** `wisp_textures.py` downsamples the packed 4096 maps to 2048 and
+  repacks them exactly like Rook and Kestrel: `T_Wisp_BaseColor.jpg`,
+  `T_Wisp_Normal.png` (OpenGL +Y) and `T_Wisp_MetallicSmoothness.png`
+  (R metallic, G occlusion = 1, A smoothness = 1 − roughness).
+- **Animation and grip:** shared `HumanAnimator.controller` and
+  `CombatantHuman` timings. Wisp's hand bone frame differs from all three
+  earlier rigs, so `WeaponGripProfiles` gained `HeroGripRig.Wisp` and her own
+  solved profile: position `(0, 0.13, 0.02)`, Euler `(346.88, 246.48, 274.90)`,
+  verified to put the shared weapon convention (muzzle −X, top rail +Z) at
+  `dotFwd = 1.00`, `dotUp = 1.00` in `Pistol_Idle_Loop`. `MatchBootstrap`
+  spawns `Wisp_Rigged.prefab` for `hero.wisp` (with the same fallback to
+  `Human_Base` if the prefab is missing).
+- **Known follow-ups:** static relaxed hands (no finger bones), single LOD,
+  the twin rift daggers are not yet separate meshes, and Lumen is the last
+  launch hero still on the shared dummy.
 
 
 ### 13.5 Environment Art

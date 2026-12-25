@@ -155,6 +155,11 @@ namespace ChaosDoom.Tests
             Assert.AreEqual(WeaponGripProfiles.KestrelHandPosition, lobberKestrel.HandPosition);
             Assert.AreEqual(WeaponGripProfiles.KestrelHandEuler, lobberKestrel.HandEuler);
 
+            WeaponGripProfile lobberWisp = WeaponGripProfiles.Resolve("weapon.lobber", HeroGripRig.Wisp);
+            Assert.AreEqual("Weapons/Lobber", lobberWisp.ResourcePath);
+            Assert.AreEqual(WeaponGripProfiles.WispHandPosition, lobberWisp.HandPosition);
+            Assert.AreEqual(WeaponGripProfiles.WispHandEuler, lobberWisp.HandEuler);
+
             WeaponGripProfile vk7 = WeaponGripProfiles.Resolve("weapon.vk7_chatter");
             Assert.AreEqual("Weapons/VK7_Chatter", vk7.ResourcePath);
             Assert.AreEqual(WeaponGripProfiles.HumanHandPosition, vk7.HandPosition);
@@ -163,11 +168,14 @@ namespace ChaosDoom.Tests
             WeaponGripProfile sidearm = WeaponGripProfiles.Resolve("weapon.m1_tap");
             WeaponGripProfile sidearmRook = WeaponGripProfiles.Resolve("weapon.m1_tap", HeroGripRig.Rook);
             WeaponGripProfile sidearmKestrel = WeaponGripProfiles.Resolve("weapon.m1_tap", HeroGripRig.Kestrel);
+            WeaponGripProfile sidearmWisp = WeaponGripProfiles.Resolve("weapon.m1_tap", HeroGripRig.Wisp);
             Assert.IsTrue(sidearm.ProceduralSidearm, "M1 Tap stays procedural");
             Assert.AreEqual(sidearm.HandPosition, sidearmRook.HandPosition, "The procedural sidearm keeps its own grip on every rig");
             Assert.AreEqual(sidearm.HandEuler, sidearmRook.HandEuler);
             Assert.AreEqual(sidearm.HandPosition, sidearmKestrel.HandPosition);
             Assert.AreEqual(sidearm.HandEuler, sidearmKestrel.HandEuler);
+            Assert.AreEqual(sidearm.HandPosition, sidearmWisp.HandPosition);
+            Assert.AreEqual(sidearm.HandEuler, sidearmWisp.HandEuler);
         }
 
         [Test]

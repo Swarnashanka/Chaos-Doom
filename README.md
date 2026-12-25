@@ -475,10 +475,10 @@ package versions bundled with that editor.
 ### Human character pipeline
 
 All eight combatants share one humanoid animation stack; the simulation stays
-the brain and `CombatantHuman` only projects its state onto the rig. Rook and
-Kestrel swap in their rigged prototype hero models (`Rook_Rigged` and
-`Kestrel_Rigged`, below); the other six combatants use the shared dummy. The
-shared mesh, rig and animation clips are
+the brain and `CombatantHuman` only projects its state onto the rig. Rook,
+Kestrel and Wisp swap in their rigged prototype hero models (`Rook_Rigged`,
+`Kestrel_Rigged` and `Wisp_Rigged`, below); the other five combatants use the
+shared dummy. The shared mesh, rig and animation clips are
 **CC0** (public domain) source art:
 
 - **Body + rig:** Quaternius *Universal Base Characters* —
@@ -563,6 +563,31 @@ connected 49,990-tri mesh (40,918 seam-split verts, 1 material, three packed
   shared weapon convention with character forward/up. `MatchBootstrap` spawns
   this prefab for `hero.kestrel`.
 
+**Wisp prototype rig (implemented).** The prototype Wisp from
+`..\Prototype Images for Chaos Doom\Heroes\Wisp.glb` (purple hoodie, cargo
+pants, floating scarf, twin rift daggers) is now the rigged `hero.wisp` model.
+The source is one connected 50,004-tri mesh (36,147 seam-split verts,
+1 material, three packed 4096 PBR maps):
+
+- `wisp_rig.py` welds the seams at 1e-5 into a closed 24,928-vert / 50,004-tri
+  mesh, fits the same 24-deform-bone `Human_Base` skeleton to Wisp's own
+  asymmetric A-pose and wide stance, binds with bone-heat weights (max 4
+  influences, zero unweighted verts), pins the 1,623 trailing-scarf vertices
+  rigidly to `spine_03`, scales to 1.8 m and exports
+  `Art/Characters/Wisp/Wisp_Rigged.fbx`.
+- `wisp_textures.py` bakes `T_Wisp_BaseColor.jpg`, `T_Wisp_Normal.png` and
+  `T_Wisp_MetallicSmoothness.png` at 2048 px with the same Standard packing as
+  Rook and Kestrel.
+- `ChaosDoom.Editor.WispPipeline.BuildWisp` imports the FBX as a Humanoid
+  avatar (all 22 humanoid slots mapped), builds `Wisp_Armor.mat` and saves
+  `Resources/Characters/Wisp_Rigged.prefab` on the shared
+  `HumanAnimator.controller`; `RenderPreviewSheet` renders the 11-pose sheet to
+  `game/artifacts/wisp-preview/`. Her hand bone frame differs from all three
+  earlier rigs, so `HeroGripRig.Wisp` selects position `(0, 0.13, 0.02)`, Euler
+  `(346.88, 246.48, 274.90)`, aligning the shared weapon convention with
+  character forward/up (`dotFwd = 1.00`, `dotUp = 1.00`). `MatchBootstrap`
+  spawns this prefab for `hero.wisp`.
+
 **Prototype hero weapons — VK-7 Chatter + Lobber (implemented).** The
 prototype folder's `Weapons\VK-7 Chatter.glb` and `Weapons\Lobber.glb` replace
 the old placeholder VK-7 mesh and give the Lobber its own hero model. Both
@@ -592,9 +617,10 @@ packed 4096 PBR maps. The build pipeline lives in `game/ArtSource/scripts/`:
   `(284.1, 159, 114)`; Rook's prefab sets `gripRig = HeroGripRig.Rook`,
   swapping in position `(0, 0.13, 0.02)`, Euler `(352.73, 177.21, 285.24)`;
   Kestrel's prefab sets `gripRig = HeroGripRig.Kestrel`, position
-  `(0, 0.13, 0.02)`, Euler `(347.61, 210.17, 282.00)`. The M1 Tap sidearm stays
-  procedural, and the other nine primaries still reuse the VK-7 mesh at
-  per-weapon scale.
+  `(0, 0.13, 0.02)`, Euler `(347.61, 210.17, 282.00)`; Wisp's prefab sets
+  `gripRig = HeroGripRig.Wisp`, position `(0, 0.13, 0.02)`, Euler
+  `(346.88, 246.48, 274.90)`. The M1 Tap sidearm stays procedural, and the
+  other nine primaries still reuse the VK-7 mesh at per-weapon scale.
 - **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` issues the Lobber to the
   Support role, so Lumen and Oasis carry it in the shipped 4v4 roster (Rook and
   the other Tanks/Fighters keep the VK-7, Assassins the Pocket Storm). The
@@ -658,6 +684,19 @@ python game\ArtSource\scripts\kestrel_textures.py
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -quit -projectPath game `
   -executeMethod ChaosDoom.Editor.KestrelPipeline.RenderPreviewSheet -logFile kestrel-preview.log
+
+# Rebuild the Wisp rig source + textures (Blender 5.2 / Python), then the prefab
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
+  --python game\ArtSource\scripts\wisp_rig.py
+python game\ArtSource\scripts\wisp_textures.py
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.WispPipeline.BuildWisp -logFile wisp-build.log
+
+# Wisp pose sheet (no -nographics) -> game/artifacts/wisp-preview/
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.WispPipeline.RenderPreviewSheet -logFile wisp-preview.log
 
 # Rebuild the VK-7 Chatter + Lobber weapon source + textures (Blender 5.2 / Python)
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
