@@ -400,7 +400,8 @@ namespace ChaosDoom.Editor
 
                         rightHand = human.RightHand ?? FindBone(animator, "RightHand")
                                     ?? throw new InvalidOperationException(label + ": no RightHand bone");
-                        WeaponGripProfile profile = WeaponGripProfiles.Resolve(spec.CatalogId, rook);
+                        WeaponGripProfile profile = WeaponGripProfiles.Resolve(
+                            spec.CatalogId, rook ? HeroGripRig.Rook : HeroGripRig.Human);
                         GameObject weaponPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(spec.PrefabPath)
                                                   ?? throw new InvalidOperationException("Missing weapon prefab " + spec.PrefabPath);
                         heldWeapon = UnityEngine.Object.Instantiate(weaponPrefab, rightHand, false);

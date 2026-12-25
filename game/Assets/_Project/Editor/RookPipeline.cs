@@ -279,7 +279,7 @@ namespace ChaosDoom.Editor
             human.weaponHandPosition = WeaponHandPosition;
             human.weaponHandEuler = WeaponHandEuler;
             human.weaponHandScale = WeaponHandScale;
-            human.useRookGrips = true;
+            human.gripRig = HeroGripRig.Rook;
             human.referenceSpeed = template.referenceSpeed;
             human.speedDampSeconds = template.speedDampSeconds;
             human.reloadClipSeconds = template.reloadClipSeconds;

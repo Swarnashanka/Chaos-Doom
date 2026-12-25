@@ -95,6 +95,42 @@ namespace ChaosDoom.Tests
         }
 
         [UnityTest]
+        public IEnumerator Bootstrap_SwapsRiggedKestrelAndRookViews()
+        {
+            yield return null;
+
+            MatchBootstrap bootstrap = Object.FindAnyObjectByType<MatchBootstrap>();
+            if (bootstrap is null)
+            {
+                var root = new GameObject("Test Match");
+                bootstrap = root.AddComponent<MatchBootstrap>();
+                yield return null;
+            }
+
+            yield return WaitForSimulation(bootstrap);
+            yield return null; // let SyncViews run at least once
+
+            CombatantHuman[] humans = bootstrap.GetComponentsInChildren<CombatantHuman>(true);
+            Assert.AreEqual(8, humans.Length);
+
+            CombatantHuman[] kestrel = humans.Where(h => h.gripRig == HeroGripRig.Kestrel).ToArray();
+            Assert.AreEqual(1, kestrel.Length, "hero.kestrel should use the Kestrel_Rigged prefab.");
+            Assert.IsNotNull(kestrel[0].animator.avatar);
+            Assert.IsTrue(kestrel[0].animator.avatar.isValid && kestrel[0].animator.avatar.isHuman);
+            SkinnedMeshRenderer kestrelMesh = kestrel[0].GetComponentInChildren<SkinnedMeshRenderer>(true);
+            Assert.IsNotNull(kestrelMesh);
+            Assert.AreEqual("Kestrel_Armor", kestrelMesh.sharedMaterial.name);
+            Assert.IsNotNull(kestrel[0].RightHand);
+            Assert.IsNotNull(kestrel[0].WeaponInstance, "Kestrel should mount her primary.");
+
+            CombatantHuman[] rook = humans.Where(h => h.gripRig == HeroGripRig.Rook).ToArray();
+            Assert.AreEqual(1, rook.Length, "hero.rook should keep the Rook_Rigged prefab.");
+            Assert.AreEqual("Rook_Armor", rook[0].GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMaterial.name);
+
+            Assert.AreEqual(6, humans.Count(h => h.gripRig == HeroGripRig.Human), "The other six heroes stay on Human_Base.");
+        }
+
+        [UnityTest]
         public IEnumerator Bootstrap_BakesPitRampsCraneAndCloseCamera()
         {
             yield return null;

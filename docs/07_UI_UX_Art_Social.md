@@ -685,13 +685,14 @@ Construction notes:
   and `CombatantHuman` timings. Rook's wider glove needed its own right-hand
   grip solved against the `Pistol_Idle_Loop` aim pose: position `(0, 0.13,
   0.02)` (from wrist toward the palm), Euler `(352.73, 177.21, 285.24)` (the
-  `useRookGrips` prefab flag), which puts the shared weapon convention (muzzle
-  −X, top rail +Z) in the palm, muzzle along character forward and top rail
-  up. Team tint and the swap/raise dip flow through the same `CombatantHuman`
-  code.
+  `gripRig` prefab field, `HeroGripRig.Rook`), which puts the shared weapon
+  convention (muzzle −X, top rail +Z) in the palm, muzzle along character
+  forward and top rail up. Team tint and the swap/raise dip flow through the
+  same `CombatantHuman` code.
 - **Known follow-ups:** static open/relaxed glove pose (no finger bones yet),
   single LOD, and the hammer/shield prototypes in the folder are not rigged or
-  socketed. Kestrel, Wisp and Lumen still use the shared dummy.
+  socketed. Wisp and Lumen still use the shared dummy; Kestrel has her own rig
+  (13.4.4).
 
 #### 13.4.3 Prototype hero weapons - VK-7 Chatter + Lobber
 
@@ -729,14 +730,68 @@ Construction notes:
 - **Grips:** solved against `Pistol_Idle_Loop` so muzzle and top rail match the
   character's forward/up. `Human_Base`: position `(0.005, 0, -0.09)`, Euler
   `(284.1, 159, 114)`. Rook: position `(0, 0.13, 0.02)`, Euler `(352.73,
-  177.21, 285.24)`. `WeaponPipeline.RenderPreviewSheet` renders both weapons
-  standalone and in both rigs' hands and warns if a grip stops aiming forward.
+  177.21, 285.24)`. Kestrel: position `(0, 0.13, 0.02)`, Euler `(347.61,
+  210.17, 282.00)`. Each hero prefab selects its frame through
+  `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` / `Kestrel`).
+  `WeaponPipeline.RenderPreviewSheet` renders both weapons standalone and in
+  Rook's and Human_Base's hands and warns if a grip stops aiming forward.
 - **Loadouts and known follow-ups:** `HeroLoadoutFactory.DefaultWeaponId` gives
   the Lobber to the Support role so it appears in the 4v4 roster; the other
   nine primaries still reuse the VK-7 mesh at per-weapon scale. The Lobber's
   catalog splash fields (60 splash / 3.5 m) are not simulated yet - it
   currently lands direct hits like the hitscan primaries, and the prototypes
   inherit the shared Pistol idle/shoot/reload clips.
+
+#### 13.4.4 Prototype Kestrel rig — in-game hero model
+
+The prototype folder's `Heroes/Kestrel.glb` (red-jacketed fighter with goggles
+and folded mechanical jet wings) is rigged to the same Humanoid stack and now
+replaces the generic dummy for `hero.kestrel`, the second rigged hero model in
+matches.
+
+| Item | Value |
+|---|---|
+| Source | `..\Prototype Images for Chaos Doom\Heroes\Kestrel.glb` (read-only reference; single connected 49,990-tri mesh, 1 material, three packed 4096 PBR maps) |
+| Rigged FBX | `game/Assets/_Project/Art/Characters/Kestrel/Kestrel_Rigged.fbx` (24,911 verts, 24 deform bones) |
+| Blender source | `game/ArtSource/work/Kestrel_Rigged.blend` |
+| Build scripts | `game/ArtSource/scripts/kestrel_rig.py`, `game/ArtSource/scripts/kestrel_textures.py` |
+| Unity import | `game/Assets/_Project/Editor/KestrelPipeline.cs` → `Resources/Characters/Kestrel_Rigged.prefab` |
+| Material | `Art/Characters/Kestrel/Materials/Kestrel_Armor.mat` (Standard; 2048 `T_Kestrel_*` base/normal/metallic-smoothness) |
+| Preview sheet | `game/artifacts/kestrel-preview/` (gitignored; 11 poses) |
+
+Construction notes:
+
+- **Mesh cleanup:** the GLB arrives split along UV seams (40,918 verts) but is
+  one connected component; welding at 1e-5 yields a closed 24,911-vert /
+  49,990-tri mesh with its UV map and material intact.
+- **Skeleton:** the same 24 deform bones and `Human_Base` names as Rook
+  (`root` non-deforming, pelvis, spine_01..03, neck_01, Head,
+  clavicle/upperarm/lowerarm/hand and thigh/calf/foot/ball/ball_leaf for
+  `_l`/`_r`). Joint centres were fitted to Kestrel's own proportions from
+  orthographic renders and vertex slices: shorter torso, narrower shoulders and
+  a wider A-pose stance than Rook. Unity's auto-mapper fills all 22 humanoid
+  slots; the folded jet wings bind mostly to `spine_03`/`clavicle`/`upperarm`
+  through bone-heat weights and stay folded through the aim and melee clips.
+- **Skinning:** Blender bone-heat automatic weights after pinning the 3,620
+  wing vertices (`y > 0.042`, `|x| > 0.10`, `z > 0.66` in prototype space)
+  rigidly to `spine_03`, limited to 4 influences and normalised with zero
+  unweighted vertices. The mesh is rotated 180° about Z and scaled to 1.80 m
+  before FBX export, matching Rook and `Human_Base`.
+- **Textures:** `kestrel_textures.py` downsamples the packed 4096 maps to 2048
+  and repacks them exactly like Rook: `T_Kestrel_BaseColor.jpg`,
+  `T_Kestrel_Normal.png` (OpenGL +Y) and `T_Kestrel_MetallicSmoothness.png`
+  (R metallic, G occlusion = 1, A smoothness = 1 − roughness).
+- **Animation and grip:** shared `HumanAnimator.controller` and
+  `CombatantHuman` timings. Kestrel's hand bone frame differs from both
+  `Human_Base` and Rook, so `WeaponGripProfiles` gained a `HeroGripRig` enum
+  and her own solved profile: position `(0, 0.13, 0.02)`, Euler `(347.61,
+  210.17, 282.00)`, verified to put the shared weapon convention (muzzle −X,
+  top rail +Z) at `dotFwd = 1.00`, `dotUp = 1.00` in `Pistol_Idle_Loop`.
+  `MatchBootstrap` spawns `Kestrel_Rigged.prefab` for `hero.kestrel` (with the
+  same fallback to `Human_Base` if the prefab is missing).
+- **Known follow-ups:** static glove hands (no finger bones), single LOD, the
+  prototype shotguns in `Hero_Weapons/` not yet rigged or socketed, and Wisp /
+  Lumen still on the shared dummy.
 
 
 ### 13.5 Environment Art

@@ -475,9 +475,10 @@ package versions bundled with that editor.
 ### Human character pipeline
 
 All eight combatants share one humanoid animation stack; the simulation stays
-the brain and `CombatantHuman` only projects its state onto the rig. Rook swaps
-in the rigged prototype hero model (`Rook_Rigged`, below); the other seven
-combatants use the shared dummy. The shared mesh, rig and animation clips are
+the brain and `CombatantHuman` only projects its state onto the rig. Rook and
+Kestrel swap in their rigged prototype hero models (`Rook_Rigged` and
+`Kestrel_Rigged`, below); the other six combatants use the shared dummy. The
+shared mesh, rig and animation clips are
 **CC0** (public domain) source art:
 
 - **Body + rig:** Quaternius *Universal Base Characters* —
@@ -536,6 +537,32 @@ model. The source is a single 50,000-tri AI-generated mesh with three packed
   `MatchBootstrap` spawns this prefab for `hero.rook` and falls back to
   `Human_Base` if the prefab is absent.
 
+**Kestrel prototype rig (implemented).** The prototype Kestrel from
+`..\Prototype Images for Chaos Doom\Heroes\Kestrel.glb` (red jacket, goggles,
+folded jet wings) is now the rigged `hero.kestrel` model. The source is one
+connected 49,990-tri mesh (40,918 seam-split verts, 1 material, three packed
+4096 PBR maps):
+
+- `kestrel_rig.py` welds the seams at 1e-5 into a closed 24,911-vert /
+  49,990-tri mesh, fits the same 24-deform-bone `Human_Base` skeleton to
+  Kestrel's own proportions (measured from orthographic renders and vertex
+  slices), binds with bone-heat weights (max 4 influences, zero unweighted
+  verts), pins the 3,620 folded-wing vertices rigidly to `spine_03`, scales to
+  1.8 m and exports `Art/Characters/Kestrel/Kestrel_Rigged.fbx`.
+- `kestrel_textures.py` bakes `T_Kestrel_BaseColor.jpg`, `T_Kestrel_Normal.png`
+  and `T_Kestrel_MetallicSmoothness.png` at 2048 px with the same Standard
+  packing as Rook's maps.
+- `ChaosDoom.Editor.KestrelPipeline.BuildKestrel` imports the FBX as a Humanoid
+  avatar (all 22 humanoid slots mapped), builds `Kestrel_Armor.mat` and saves
+  `Resources/Characters/Kestrel_Rigged.prefab` on the shared
+  `HumanAnimator.controller`; `RenderPreviewSheet` renders the 11-pose sheet to
+  `game/artifacts/kestrel-preview/`. Her hand bone frame differs from Rook and
+  `Human_Base`, so `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` /
+  `Kestrel`) selects the solved profile in `WeaponGripProfiles`: Kestrel uses
+  position `(0, 0.13, 0.02)`, Euler `(347.61, 210.17, 282.00)`, aligning the
+  shared weapon convention with character forward/up. `MatchBootstrap` spawns
+  this prefab for `hero.kestrel`.
+
 **Prototype hero weapons — VK-7 Chatter + Lobber (implemented).** The
 prototype folder's `Weapons\VK-7 Chatter.glb` and `Weapons\Lobber.glb` replace
 the old placeholder VK-7 mesh and give the Lobber its own hero model. Both
@@ -562,8 +589,10 @@ packed 4096 PBR maps. The build pipeline lives in `game/ArtSource/scripts/`:
   prefab and `weapon.lobber` → the Lobber prefab on both rigs. Muzzle (−X) and
   top rail (+Z) are aligned with character forward/up against
   `Pistol_Idle_Loop`: `Human_Base` position `(0.005, 0, -0.09)`, Euler
-  `(284.1, 159, 114)`; Rook's prefab sets `useRookGrips`, swapping in position
-  `(0, 0.13, 0.02)`, Euler `(352.73, 177.21, 285.24)`. The M1 Tap sidearm stays
+  `(284.1, 159, 114)`; Rook's prefab sets `gripRig = HeroGripRig.Rook`,
+  swapping in position `(0, 0.13, 0.02)`, Euler `(352.73, 177.21, 285.24)`;
+  Kestrel's prefab sets `gripRig = HeroGripRig.Kestrel`, position
+  `(0, 0.13, 0.02)`, Euler `(347.61, 210.17, 282.00)`. The M1 Tap sidearm stays
   procedural, and the other nine primaries still reuse the VK-7 mesh at
   per-weapon scale.
 - **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` issues the Lobber to the
@@ -616,6 +645,19 @@ python game\ArtSource\scripts\rook_textures.py
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -quit -projectPath game `
   -executeMethod ChaosDoom.Editor.RookPipeline.RenderPreviewSheet -logFile rook-preview.log
+
+# Rebuild the Kestrel rig source + textures (Blender 5.2 / Python), then the prefab
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `
+  --python game\ArtSource\scripts\kestrel_rig.py
+python game\ArtSource\scripts\kestrel_textures.py
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.KestrelPipeline.BuildKestrel -logFile kestrel-build.log
+
+# Kestrel pose sheet (no -nographics) -> game/artifacts/kestrel-preview/
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -quit -projectPath game `
+  -executeMethod ChaosDoom.Editor.KestrelPipeline.RenderPreviewSheet -logFile kestrel-preview.log
 
 # Rebuild the VK-7 Chatter + Lobber weapon source + textures (Blender 5.2 / Python)
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b `

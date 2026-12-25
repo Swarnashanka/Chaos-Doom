@@ -1316,7 +1316,7 @@ MonoBehaviour:
   weaponHandPosition: {x: 0.005, y: 0, z: -0.09}
   weaponHandEuler: {x: 284.1, y: 159, z: 114}
   weaponHandScale: {x: 1, y: 1, z: 1}
-  useRookGrips: 0
+  gripRig: 0
   referenceSpeed: 6.2
   speedDampSeconds: 0.09
   reloadClipSeconds: 1.6666667

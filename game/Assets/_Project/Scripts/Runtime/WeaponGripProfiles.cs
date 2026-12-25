@@ -11,6 +11,18 @@ namespace ChaosDoom.Runtime
     /// the VK-7 mesh scaled and gripped per silhouette, and the M1 Tap sidearm
     /// uses its own lightweight procedural pistol.
     /// </summary>
+    /// <summary>
+    /// Which right-hand bone frame a hero prefab uses. Human_Base and the
+    /// generic dummy share the default frame; each rigged prototype hero gets
+    /// its own solved wrist-to-palm offset and aim rotation.
+    /// </summary>
+    public enum HeroGripRig
+    {
+        Human = 0,
+        Rook = 1,
+        Kestrel = 2,
+    }
+
     public readonly struct WeaponGripProfile
     {
         /// <summary>Resources path (no extension). Empty selects the procedural model.</summary>
@@ -61,6 +73,17 @@ namespace ChaosDoom.Runtime
         /// </summary>
         public static readonly Vector3 RookHandPosition = new(0f, 0.13f, 0.02f);
         public static readonly Vector3 RookHandEuler = new(352.73f, 177.21f, 285.24f);
+
+        /// <summary>
+        /// Kestrel's hand bone frame differs again from both Human_Base and
+        /// Rook, so her rig resolves its own wrist-to-palm offset and aim
+        /// rotation. The Euler is the frame that aligns the shared weapon
+        /// convention (muzzle -X, top rail +Z) with character forward/up in
+        /// the Pistol_Idle_Loop aim pose; the position puts the palm point in
+        /// her glove. Verified with the Kestrel preview sheet.
+        /// </summary>
+        public static readonly Vector3 KestrelHandPosition = new(0f, 0.13f, 0.02f);
+        public static readonly Vector3 KestrelHandEuler = new(347.61f, 210.17f, 282.00f);
 
         // Kept as the older Human_Base profile aliases for any callers that
         // still read the defaults directly.
@@ -130,7 +153,7 @@ namespace ChaosDoom.Runtime
 
         public static WeaponGripProfile Default => DefaultProfile;
 
-        public static WeaponGripProfile Resolve(string? weaponId, bool rookRig = false)
+        public static WeaponGripProfile Resolve(string? weaponId, HeroGripRig rig = HeroGripRig.Human)
         {
             WeaponGripProfile profile = weaponId switch
             {
@@ -150,12 +173,15 @@ namespace ChaosDoom.Runtime
                 _ => DefaultProfile
             };
 
-            if (!rookRig || profile.ProceduralSidearm) return profile;
-            return new WeaponGripProfile(
-                profile.ResourcePath,
-                RookHandPosition,
-                RookHandEuler,
-                profile.Scale);
+            if (profile.ProceduralSidearm || rig == HeroGripRig.Human) return profile;
+            return rig switch
+            {
+                HeroGripRig.Rook => new WeaponGripProfile(
+                    profile.ResourcePath, RookHandPosition, RookHandEuler, profile.Scale),
+                HeroGripRig.Kestrel => new WeaponGripProfile(
+                    profile.ResourcePath, KestrelHandPosition, KestrelHandEuler, profile.Scale),
+                _ => profile,
+            };
         }
     }
 }

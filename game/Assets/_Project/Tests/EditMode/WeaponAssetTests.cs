@@ -145,10 +145,15 @@ namespace ChaosDoom.Tests
             Assert.AreEqual("Weapons/Lobber", lobber.ResourcePath);
             Assert.AreEqual(Vector3.one, lobber.Scale, "The prototyped Lobber is already real-world sized");
 
-            WeaponGripProfile lobberRook = WeaponGripProfiles.Resolve("weapon.lobber", rookRig: true);
+            WeaponGripProfile lobberRook = WeaponGripProfiles.Resolve("weapon.lobber", HeroGripRig.Rook);
             Assert.AreEqual("Weapons/Lobber", lobberRook.ResourcePath);
             Assert.AreEqual(WeaponGripProfiles.RookHandPosition, lobberRook.HandPosition);
             Assert.AreEqual(WeaponGripProfiles.RookHandEuler, lobberRook.HandEuler);
+
+            WeaponGripProfile lobberKestrel = WeaponGripProfiles.Resolve("weapon.lobber", HeroGripRig.Kestrel);
+            Assert.AreEqual("Weapons/Lobber", lobberKestrel.ResourcePath);
+            Assert.AreEqual(WeaponGripProfiles.KestrelHandPosition, lobberKestrel.HandPosition);
+            Assert.AreEqual(WeaponGripProfiles.KestrelHandEuler, lobberKestrel.HandEuler);
 
             WeaponGripProfile vk7 = WeaponGripProfiles.Resolve("weapon.vk7_chatter");
             Assert.AreEqual("Weapons/VK7_Chatter", vk7.ResourcePath);
@@ -156,10 +161,13 @@ namespace ChaosDoom.Tests
             Assert.AreEqual(WeaponGripProfiles.HumanHandEuler, vk7.HandEuler);
 
             WeaponGripProfile sidearm = WeaponGripProfiles.Resolve("weapon.m1_tap");
-            WeaponGripProfile sidearmRook = WeaponGripProfiles.Resolve("weapon.m1_tap", rookRig: true);
+            WeaponGripProfile sidearmRook = WeaponGripProfiles.Resolve("weapon.m1_tap", HeroGripRig.Rook);
+            WeaponGripProfile sidearmKestrel = WeaponGripProfiles.Resolve("weapon.m1_tap", HeroGripRig.Kestrel);
             Assert.IsTrue(sidearm.ProceduralSidearm, "M1 Tap stays procedural");
-            Assert.AreEqual(sidearm.HandPosition, sidearmRook.HandPosition, "The procedural sidearm keeps its own grip on both rigs");
+            Assert.AreEqual(sidearm.HandPosition, sidearmRook.HandPosition, "The procedural sidearm keeps its own grip on every rig");
             Assert.AreEqual(sidearm.HandEuler, sidearmRook.HandEuler);
+            Assert.AreEqual(sidearm.HandPosition, sidearmKestrel.HandPosition);
+            Assert.AreEqual(sidearm.HandEuler, sidearmKestrel.HandEuler);
         }
 
         [Test]

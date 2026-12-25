@@ -54,10 +54,13 @@ namespace ChaosDoom.Runtime
         private readonly List<InputCommand> _inputs = new();
         private GameObject? _humanPrefab;
         private GameObject? _rookPrefab;
+        private GameObject? _kestrelPrefab;
         private bool _characterPrefabsChecked;
 
         private const string RookHeroId = "hero.rook";
         private const string RookPrefabResource = "Characters/Rook_Rigged";
+        private const string KestrelHeroId = "hero.kestrel";
+        private const string KestrelPrefabResource = "Characters/Kestrel_Rigged";
 
         private int _playerId;
         private float _yaw = 90f;
@@ -1339,13 +1342,21 @@ namespace ChaosDoom.Runtime
                 _characterPrefabsChecked = true;
                 _humanPrefab = Resources.Load<GameObject>("Characters/Human_Base");
                 _rookPrefab = Resources.Load<GameObject>(RookPrefabResource);
+                _kestrelPrefab = Resources.Load<GameObject>(KestrelPrefabResource);
                 if (_humanPrefab is null)
                 {
                     Debug.LogWarning("Human_Base prefab not found in Resources/Characters; falling back to capsule views.");
                 }
-                else if (_rookPrefab is null)
+                else
                 {
-                    Debug.LogWarning("Rook_Rigged prefab not found in Resources/Characters; Rook uses the Human_Base dummy.");
+                    if (_rookPrefab is null)
+                    {
+                        Debug.LogWarning("Rook_Rigged prefab not found in Resources/Characters; Rook uses the Human_Base dummy.");
+                    }
+                    if (_kestrelPrefab is null)
+                    {
+                        Debug.LogWarning("Kestrel_Rigged prefab not found in Resources/Characters; Kestrel uses the Human_Base dummy.");
+                    }
                 }
             }
 
@@ -1382,12 +1393,16 @@ namespace ChaosDoom.Runtime
 
         private GameObject? CreateHumanView(CombatantState combatant)
         {
-            // Rook ships with a rigged hero model; the other heroes keep the
-            // shared humanoid dummy until their own rigs land.
+            // Rook and Kestrel ship with rigged hero models; the other heroes
+            // keep the shared humanoid dummy until their own rigs land.
             GameObject? prefab = _humanPrefab;
             if (_rookPrefab is not null && string.Equals(combatant.HeroId, RookHeroId, StringComparison.Ordinal))
             {
                 prefab = _rookPrefab;
+            }
+            else if (_kestrelPrefab is not null && string.Equals(combatant.HeroId, KestrelHeroId, StringComparison.Ordinal))
+            {
+                prefab = _kestrelPrefab;
             }
             if (prefab is null) return null;
 

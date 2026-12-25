@@ -34,8 +34,8 @@ namespace ChaosDoom.Runtime
         public Vector3 weaponHandEuler;
         public Vector3 weaponHandScale = Vector3.one;
 
-        [Tooltip("Use the hero rig's solved right-hand grip frame instead of the shared Human_Base frame.")]
-        public bool useRookGrips;
+        [Tooltip("Which hero rig's solved right-hand grip frame this prefab uses.")]
+        public HeroGripRig gripRig = HeroGripRig.Human;
 
         [Header("Locomotion tuning")]
         [Tooltip("Horizontal speed that maps to the Sprint end of the locomotion blend.")]
@@ -239,7 +239,7 @@ namespace ChaosDoom.Runtime
                 return;
             }
 
-            WeaponGripProfile profile = WeaponGripProfiles.Resolve(id, useRookGrips);
+            WeaponGripProfile profile = WeaponGripProfiles.Resolve(id, gripRig);
             if (!AttachWeapon(profile)) return;
             _weaponId = id;
         }
