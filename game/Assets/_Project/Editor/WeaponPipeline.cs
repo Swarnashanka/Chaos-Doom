@@ -12,14 +12,16 @@ using UnityEngine.SceneManagement;
 namespace ChaosDoom.Editor
 {
     /// <summary>
-    /// Builds the two prototype hero weapons — VK-7 Chatter and Lobber — into
-    /// Standard-shaded Resource prefabs on the shared held-weapon stack.
+    /// Builds all twelve prototype primary weapons — VK-7 Chatter, Lobber,
+    /// Pocket Storm, Double Trouble, Longlook, Naildriver, Whisper, Pulsebow,
+    /// Ricochet, Needler, Arc Coil and Boomtube — into Standard-shaded Resource
+    /// prefabs on the shared held-weapon stack.
     ///
     /// Source art:
-    ///   - Art/Weapons/VK7_Chatter/VK7_Chatter.fbx (50k tris, 0.82 m, muzzle -X,
-    ///     palm at the origin; see ArtSource/scripts/weapon_export.py)
-    ///   - Art/Weapons/Lobber/Lobber.fbx (50k tris, 0.36 m, same convention)
-    ///   - Art/Weapons/<Name>/Textures (2048 baked PBR maps; see
+    ///   - Art/Weapons/<Name>/<Name>.fbx (~50k tris, real-world length, muzzle
+    ///     -X, palm at the origin; see ArtSource/scripts/weapon_export.py)
+    ///   - Art/Weapons/<Name>/Textures (baked PBR maps: 1024 px for VK-7
+    ///     Chatter and Lobber, 512 px for the other ten primaries; see
     ///     ArtSource/scripts/weapon_textures.py)
     ///
     /// Run headless:
@@ -41,6 +43,7 @@ namespace ChaosDoom.Editor
             public string Prefix = string.Empty;
             public string MaterialName = string.Empty;
             public string CatalogId = string.Empty;
+            public int TextureSize = 512;
 
             public string ArtDir => ArtRoot + "/" + Folder;
             public string ModelPath => ArtDir + "/" + Name + ".fbx";
@@ -59,6 +62,7 @@ namespace ChaosDoom.Editor
                 Prefix = "T_VK7",
                 MaterialName = "VK7_Armor",
                 CatalogId = "weapon.vk7_chatter",
+                TextureSize = 1024,
             },
             new()
             {
@@ -67,6 +71,87 @@ namespace ChaosDoom.Editor
                 Prefix = "T_Lobber",
                 MaterialName = "Lobber_Armor",
                 CatalogId = "weapon.lobber",
+                TextureSize = 1024,
+            },
+            new()
+            {
+                Folder = "Pocket_Storm",
+                Name = "Pocket_Storm",
+                Prefix = "T_PocketStorm",
+                MaterialName = "PocketStorm_Armor",
+                CatalogId = "weapon.pocket_storm",
+            },
+            new()
+            {
+                Folder = "Double_Trouble",
+                Name = "Double_Trouble",
+                Prefix = "T_DoubleTrouble",
+                MaterialName = "DoubleTrouble_Armor",
+                CatalogId = "weapon.double_trouble",
+            },
+            new()
+            {
+                Folder = "Longlook",
+                Name = "Longlook",
+                Prefix = "T_Longlook",
+                MaterialName = "Longlook_Armor",
+                CatalogId = "weapon.longlook",
+            },
+            new()
+            {
+                Folder = "Naildriver",
+                Name = "Naildriver",
+                Prefix = "T_Naildriver",
+                MaterialName = "Naildriver_Armor",
+                CatalogId = "weapon.naildriver",
+            },
+            new()
+            {
+                Folder = "Whisper",
+                Name = "Whisper",
+                Prefix = "T_Whisper",
+                MaterialName = "Whisper_Armor",
+                CatalogId = "weapon.whisper",
+            },
+            new()
+            {
+                Folder = "Pulsebow",
+                Name = "Pulsebow",
+                Prefix = "T_Pulsebow",
+                MaterialName = "Pulsebow_Armor",
+                CatalogId = "weapon.pulsebow",
+            },
+            new()
+            {
+                Folder = "Ricochet",
+                Name = "Ricochet",
+                Prefix = "T_Ricochet",
+                MaterialName = "Ricochet_Armor",
+                CatalogId = "weapon.ricochet",
+            },
+            new()
+            {
+                Folder = "Needler",
+                Name = "Needler",
+                Prefix = "T_Needler",
+                MaterialName = "Needler_Armor",
+                CatalogId = "weapon.needler",
+            },
+            new()
+            {
+                Folder = "Arc_Coil",
+                Name = "Arc_Coil",
+                Prefix = "T_ArcCoil",
+                MaterialName = "ArcCoil_Armor",
+                CatalogId = "weapon.arc_coil",
+            },
+            new()
+            {
+                Folder = "Boomtube",
+                Name = "Boomtube",
+                Prefix = "T_Boomtube",
+                MaterialName = "Boomtube_Armor",
+                CatalogId = "weapon.boomtube",
             },
         };
 
@@ -74,7 +159,7 @@ namespace ChaosDoom.Editor
         // new prefab takes over its Resources path, so the old FBX is removed.
         private const string LegacyVk7ResourcePath = ResourcesWeapons + "/VK7_Chatter.fbx";
 
-        [MenuItem("Chaos Doom/Weapons/Rebuild VK-7 Chatter + Lobber")]
+        [MenuItem("Chaos Doom/Weapons/Rebuild All 12 Weapon Prefabs")]
         public static void BuildWeapons()
         {
             bool batch = Application.isBatchMode;
@@ -156,7 +241,7 @@ namespace ChaosDoom.Editor
             changed |= Assign(importer.wrapMode, TextureWrapMode.Repeat, v => importer.wrapMode = v);
             changed |= Assign(importer.filterMode, FilterMode.Trilinear, v => importer.filterMode = v);
             changed |= Assign(importer.anisoLevel, 4, v => importer.anisoLevel = v);
-            changed |= Assign(importer.maxTextureSize, 2048, v => importer.maxTextureSize = v);
+            changed |= Assign(importer.maxTextureSize, spec.TextureSize, v => importer.maxTextureSize = v);
             changed |= Assign(importer.textureCompression, TextureImporterCompression.Compressed, v => importer.textureCompression = v);
             changed |= Assign(importer.npotScale, TextureImporterNPOTScale.None, v => importer.npotScale = v);
 
@@ -237,7 +322,7 @@ namespace ChaosDoom.Editor
             importer.importVisibility = false;
             importer.addCollider = false;
             importer.importNormals = ModelImporterNormals.Import;
-            importer.meshCompression = ModelImporterMeshCompression.Off;
+            importer.meshCompression = ModelImporterMeshCompression.Medium;
             importer.isReadable = false;
             importer.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
 
@@ -362,10 +447,30 @@ namespace ChaosDoom.Editor
             {
                 ("VK7_Standalone", Specs[0], true, false),
                 ("Lobber_Standalone", Specs[1], true, false),
+                ("PocketStorm_Standalone", Specs[2], true, false),
+                ("DoubleTrouble_Standalone", Specs[3], true, false),
+                ("Longlook_Standalone", Specs[4], true, false),
+                ("Naildriver_Standalone", Specs[5], true, false),
+                ("Whisper_Standalone", Specs[6], true, false),
+                ("Pulsebow_Standalone", Specs[7], true, false),
+                ("Ricochet_Standalone", Specs[8], true, false),
+                ("Needler_Standalone", Specs[9], true, false),
+                ("ArcCoil_Standalone", Specs[10], true, false),
+                ("Boomtube_Standalone", Specs[11], true, false),
                 ("Rook_VK7", Specs[0], false, true),
                 ("Human_VK7", Specs[0], false, false),
                 ("Rook_Lobber", Specs[1], false, true),
                 ("Human_Lobber", Specs[1], false, false),
+                ("Rook_PocketStorm", Specs[2], false, true),
+                ("Human_DoubleTrouble", Specs[3], false, false),
+                ("Human_Longlook", Specs[4], false, false),
+                ("Rook_Naildriver", Specs[5], false, true),
+                ("Rook_Whisper", Specs[6], false, true),
+                ("Rook_Pulsebow", Specs[7], false, true),
+                ("Human_Ricochet", Specs[8], false, false),
+                ("Human_Needler", Specs[9], false, false),
+                ("Rook_ArcCoil", Specs[10], false, true),
+                ("Human_Boomtube", Specs[11], false, false),
             };
 
             int columns = 3;

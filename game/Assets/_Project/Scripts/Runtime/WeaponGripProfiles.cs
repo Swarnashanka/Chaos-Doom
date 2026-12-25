@@ -4,17 +4,15 @@ using UnityEngine;
 namespace ChaosDoom.Runtime
 {
     /// <summary>
-    /// How a held weapon sits in the right-hand socket. One profile exists per
-    /// catalog weapon id so the animation layer can present the whole roster on
-    /// the shared humanoid without per-weapon prefabs. VK-7 Chatter and Lobber
-    /// use their baked prototype hero meshes; the other catalog primaries reuse
-    /// the VK-7 mesh scaled and gripped per silhouette, and the M1 Tap sidearm
-    /// uses its own lightweight procedural pistol.
-    /// </summary>
-    /// <summary>
     /// Which right-hand bone frame a hero prefab uses. Human_Base and the
     /// generic dummy share the default frame; each rigged prototype hero gets
     /// its own solved wrist-to-palm offset and aim rotation.
+    ///
+    /// Every catalog primary resolves to its own baked prototype prefab on the
+    /// shared convention (muzzle -X, top rail +Z, palm at the origin, already
+    /// real-world sized); the M1 Tap sidearm uses its own lightweight
+    /// procedural pistol. The grip profile only selects the prefab and the
+    /// hand frame, so the same solved grip serves every authored weapon.
     /// </summary>
     public enum HeroGripRig
     {
@@ -54,6 +52,16 @@ namespace ChaosDoom.Runtime
     {
         public const string Vk7Resource = "Weapons/VK7_Chatter";
         public const string LobberResource = "Weapons/Lobber";
+        public const string PocketStormResource = "Weapons/Pocket_Storm";
+        public const string DoubleTroubleResource = "Weapons/Double_Trouble";
+        public const string LonglookResource = "Weapons/Longlook";
+        public const string NaildriverResource = "Weapons/Naildriver";
+        public const string WhisperResource = "Weapons/Whisper";
+        public const string PulsebowResource = "Weapons/Pulsebow";
+        public const string RicochetResource = "Weapons/Ricochet";
+        public const string NeedlerResource = "Weapons/Needler";
+        public const string ArcCoilResource = "Weapons/Arc_Coil";
+        public const string BoomtubeResource = "Weapons/Boomtube";
         public const string M1TapId = "weapon.m1_tap";
 
         /// <summary>
@@ -112,55 +120,44 @@ namespace ChaosDoom.Runtime
         private static readonly WeaponGripProfile DefaultProfile = new(
             Vk7Resource, HumanHandPosition, HumanHandEuler, DefaultScale);
 
-        // Per-weapon silhouette tuning keyed by catalog id. Scale X stretches
-        // along the barrel (muzzle is -X); Y/Z thicken the body.
+        // One profile per catalog weapon. Every prototype primary is exported
+        // at real-world size, so all of them mount at unit scale; the catalog
+        // id only picks which prefab to load.
         private static readonly WeaponGripProfile Vk7 = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.00f, 1.00f, 1.00f));
-
-        private static readonly WeaponGripProfile PocketStorm = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(0.82f, 0.90f, 0.88f));
-
-        private static readonly WeaponGripProfile DoubleTrouble = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.06f, 1.12f, 1.08f));
-
-        private static readonly WeaponGripProfile Longlook = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.18f, 0.92f, 0.92f));
-
-        private static readonly WeaponGripProfile Naildriver = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.12f, 1.12f, 1.10f));
-
-        private static readonly WeaponGripProfile Whisper = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.30f, 0.88f, 0.88f));
-
-        private static readonly WeaponGripProfile Pulsebow = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.08f, 0.95f, 0.95f));
-
-        private static readonly WeaponGripProfile Ricochet = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.00f, 1.10f, 1.10f));
-
-        private static readonly WeaponGripProfile Needler = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(0.90f, 1.05f, 1.02f));
-
-        private static readonly WeaponGripProfile ArcCoil = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.10f, 1.05f, 1.02f));
-
-        private static readonly WeaponGripProfile Boomtube = new(
-            Vk7Resource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.05f, 1.38f, 1.32f));
+            Vk7Resource, HumanHandPosition, HumanHandEuler, DefaultScale);
 
         private static readonly WeaponGripProfile Lobber = new(
-            LobberResource, HumanHandPosition, HumanHandEuler,
-            new Vector3(1.00f, 1.00f, 1.00f));
+            LobberResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile PocketStorm = new(
+            PocketStormResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile DoubleTrouble = new(
+            DoubleTroubleResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Longlook = new(
+            LonglookResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Naildriver = new(
+            NaildriverResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Whisper = new(
+            WhisperResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Pulsebow = new(
+            PulsebowResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Ricochet = new(
+            RicochetResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Needler = new(
+            NeedlerResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile ArcCoil = new(
+            ArcCoilResource, HumanHandPosition, HumanHandEuler, DefaultScale);
+
+        private static readonly WeaponGripProfile Boomtube = new(
+            BoomtubeResource, HumanHandPosition, HumanHandEuler, DefaultScale);
 
         private static readonly WeaponGripProfile M1Tap = new(
             string.Empty,

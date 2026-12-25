@@ -658,11 +658,12 @@ slice of this document:
 - **Replication:** snapshots and deltas carry active slot, active weapon id,
   swap lock, melee cooldown, combo step and a monotonic melee attack counter;
   client input packets carry `melee` and `swap` flags; input logs record them too.
-- **Presentation:** the humanoid mounts a per-weapon grip profile. The VK-7
-  Chatter and Lobber use their baked prototype prefabs (`Resources/Weapons/`,
+- **Presentation:** the humanoid mounts a per-weapon grip profile. All twelve
+  primaries use their own baked prototype prefabs (`Resources/Weapons/`,
   authority: `ArtSource/scripts/weapon_export.py` + `weapon_textures.py`,
-  `Editor/WeaponPipeline.cs`); the VK-7 mesh stands in for the other primaries
-  at per-weapon scale and the M1 Tap uses a procedural sidearm placeholder. It
+  `Editor/WeaponPipeline.cs`), each exported at real-world size on the shared
+  muzzle -X / top rail +Z / palm-origin convention and mounted at unit scale;
+  the M1 Tap uses a procedural sidearm placeholder. It
   lowers the weapon during swaps and punches, plays masked `Melee1/2/3` clips on
   the upper-body layer, spawns pooled tracer and muzzle-flash effects, and
   shows weapon, ammo and swap/melee state in the HUD and Fusion panel.
@@ -674,6 +675,6 @@ slice of this document:
   Rift Fist cooldown.
 
 Still design-only in this slice: heavy melee, air slam, grenades, ammo pickups,
-authored meshes for the 10 other primaries, explosive projectile/splash
+explosive projectile/splash
 simulation (Lobber and Boomtube currently resolve direct hits only), and weapon
 mastery/skins.

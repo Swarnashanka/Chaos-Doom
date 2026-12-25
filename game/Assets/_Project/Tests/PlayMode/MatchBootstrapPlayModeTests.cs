@@ -244,7 +244,13 @@ namespace ChaosDoom.Tests
 
             human.MountWeaponFor("weapon.pocket_storm");
             Assert.AreEqual("weapon.pocket_storm", human.MountedWeaponId, "Primaries should remount through their grip profile.");
-            Assert.AreEqual("Weapons/VK7_Chatter", human.MountedWeaponResource);
+            Assert.AreEqual("Weapons/Pocket_Storm", human.MountedWeaponResource);
+            Assert.IsTrue(human.TryGetMuzzle(out _), "The Pocket Storm prefab should expose a muzzle point.");
+
+            human.MountWeaponFor("weapon.pulsebow");
+            Assert.AreEqual("weapon.pulsebow", human.MountedWeaponId, "The Pulsebow should mount its own prototype prefab.");
+            Assert.AreEqual("Weapons/Pulsebow", human.MountedWeaponResource);
+            Assert.IsTrue(human.TryGetMuzzle(out _), "The vertical Pulsebow prefab should still expose a muzzle point.");
 
             human.MountWeaponFor("weapon.lobber");
             Assert.AreEqual("weapon.lobber", human.MountedWeaponId, "The Lobber should mount its own prototype prefab.");

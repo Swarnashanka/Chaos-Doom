@@ -1,17 +1,21 @@
-"""Bake the prototype VK-7 Chatter and Lobber PBR maps for Unity Standard.
+"""Bake the 12 prototype primary weapon PBR maps for Unity Standard.
 
-Sources : <Prototype folder>/Weapons/VK-7 Chatter.glb   (three packed 4K PNGs)
-          <Prototype folder>/Weapons/Lobber.glb         (three packed 4K PNGs)
+Sources : <Prototype folder>/Weapons/*.glb   (three packed 4K PNGs each)
 Outputs : game/Assets/_Project/Art/Weapons/<Name>/Textures/
-            T_<Name>_BaseColor.jpg          2048  sRGB
-            T_<Name>_Normal.png             2048  tangent-space normal (OpenGL +Y)
-            T_<Name>_MetallicSmoothness.png 2048  Unity Standard packing:
+            T_<Name>_BaseColor.jpg          8-bit  sRGB
+            T_<Name>_Normal.png             tangent-space normal (OpenGL +Y)
+            T_<Name>_MetallicSmoothness.png Unity Standard packing:
                                                  R = metallic (glTF B),
                                                  G = occlusion (1, none baked),
                                                  B = 0,
                                                  A = smoothness (1 - roughness, glTF G)
 
-Run:  python game/ArtSource/scripts/weapon_textures.py
+VK-7 Chatter and Lobber bake at 1024 px; the ten remaining primaries bake at
+512 px so the full 12-weapon roster stays inside the mobile texture budget and
+the GitHub Pages WebGL data archive stays under its 100 MB per-file limit.
+The Unity pipeline sets each importer's maxTextureSize to match.
+
+Run:  python game/ArtSource/scripts/weapon_textures.py [name-filter ...]
 """
 from __future__ import annotations
 
@@ -29,12 +33,21 @@ GAME_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 REPO_ROOT = os.path.abspath(os.path.join(GAME_ROOT, ".."))
 PROTO_DIR = os.path.join(REPO_ROOT, "..", "Prototype Images for Chaos Doom", "Weapons")
 ART_WEAPONS = os.path.join(GAME_ROOT, "Assets", "_Project", "Art", "Weapons")
-SIZE = 2048
 
-# folder name, texture prefix, prototype file
+# folder name, texture prefix, prototype file, baked size
 WEAPONS = (
-    ("VK7_Chatter", "T_VK7", "VK-7 Chatter.glb"),
-    ("Lobber", "T_Lobber", "Lobber.glb"),
+    ("VK7_Chatter", "T_VK7", "VK-7 Chatter.glb", 1024),
+    ("Lobber", "T_Lobber", "Lobber.glb", 1024),
+    ("Pocket_Storm", "T_PocketStorm", "Pocket Storm.glb", 512),
+    ("Double_Trouble", "T_DoubleTrouble", "Double Trouble.glb", 512),
+    ("Longlook", "T_Longlook", "Longlook.glb", 512),
+    ("Naildriver", "T_Naildriver", "NailDriver.glb", 512),
+    ("Whisper", "T_Whisper", "Whisper.glb", 512),
+    ("Pulsebow", "T_Pulsebow", "Pulsebow.glb", 512),
+    ("Ricochet", "T_Ricochet", "Ricochet.glb", 512),
+    ("Needler", "T_Needler", "Needler.glb", 512),
+    ("Arc_Coil", "T_ArcCoil", "Arc Coil.glb", 512),
+    ("Boomtube", "T_Boomtube", "Boomtube.glb", 512),
 )
 
 
@@ -75,7 +88,7 @@ def classify(name: str) -> str:
     return "base"
 
 
-def bake_one(folder: str, prefix: str, glb_name: str) -> None:
+def bake_one(folder: str, prefix: str, glb_name: str, size: int) -> None:
     input_path = os.path.join(PROTO_DIR, glb_name)
     if not os.path.exists(input_path):
         raise SystemExit("Missing prototype weapon GLB: " + input_path)
@@ -95,11 +108,11 @@ def bake_one(folder: str, prefix: str, glb_name: str) -> None:
     if missing:
         raise SystemExit(glb_name + " is missing textures: " + ", ".join(missing))
 
-    base = found["base"].convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
+    base = found["base"].convert("RGB").resize((size, size), Image.LANCZOS)
     base_path = os.path.join(out_dir, prefix + "_BaseColor.jpg")
     base.save(base_path, quality=91, subsampling=0, optimize=True)
 
-    normal = found["normal"].convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
+    normal = found["normal"].convert("RGB").resize((size, size), Image.LANCZOS)
     normal_path = os.path.join(out_dir, prefix + "_Normal.png")
     normal.save(normal_path, optimize=True)
 
@@ -110,17 +123,20 @@ def bake_one(folder: str, prefix: str, glb_name: str) -> None:
     packed[..., 2] = 0.0
     packed[..., 3] = 1.0 - mr[..., 1]    # smoothness = 1 - roughness (glTF G)
     packed_img = Image.fromarray(np.clip(packed * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
-    packed_img = packed_img.resize((SIZE, SIZE), Image.LANCZOS)
+    packed_img = packed_img.resize((size, size), Image.LANCZOS)
     mask_path = os.path.join(out_dir, prefix + "_MetallicSmoothness.png")
     packed_img.save(mask_path, optimize=True)
 
     for path in (base_path, normal_path, mask_path):
-        print("WEAPONTEX wrote %s (%d bytes)" % (path, os.path.getsize(path)))
+        print("WEAPONTEX wrote %s %dpx (%d bytes)" % (path, size, os.path.getsize(path)))
 
 
 def main() -> None:
-    for folder, prefix, glb_name in WEAPONS:
-        bake_one(folder, prefix, glb_name)
+    filters = [a.lower() for a in sys.argv[1:]]
+    for folder, prefix, glb_name, size in WEAPONS:
+        if filters and not any(f in folder.lower() or f in glb_name.lower() for f in filters):
+            continue
+        bake_one(folder, prefix, glb_name, size)
 
 
 if __name__ == "__main__":

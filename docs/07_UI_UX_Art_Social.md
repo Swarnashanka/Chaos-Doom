@@ -694,40 +694,63 @@ Construction notes:
   socketed. Kestrel, Wisp and Lumen have their own rigs (13.4.4–13.4.6); the
   four Team B heroes still use the shared dummy.
 
-#### 13.4.3 Prototype hero weapons - VK-7 Chatter + Lobber
+#### 13.4.3 Prototype hero weapons - all 12 primaries
 
-The prototype folder's `Weapons/VK-7 Chatter.glb` and `Weapons/Lobber.glb` are
-the first authored weapon meshes in the build: the VK-7 replaces the earlier
-3-part placeholder FBX and the Lobber gets its own prefab (the prototype art is
-a compact one-handed launcher pistol even though the design bible illustrates a
-break-action drum launcher).
+The prototype folder's `Weapons/*.glb` set now supplies every catalog primary.
+The VK-7 Chatter replaced the earlier 3-part placeholder FBX, the Lobber has
+its own compact one-handed launcher pistol (even though the design bible
+illustrates a break-action drum launcher), and the other ten primaries each
+replaced the VK-7 stand-in with their own authored prototype mesh, material and
+prefab. All twelve ship at real-world size on the shared held-weapon stack.
 
-| Item | VK-7 Chatter | Lobber |
-|---|---|---|
-| Source | `..\Prototype Images for Chaos Doom\Weapons\VK-7 Chatter.glb` | `..\Prototype Images for Chaos Doom\Weapons\Lobber.glb` |
-| FBX | `game/Assets/_Project/Art/Weapons/VK7_Chatter/VK7_Chatter.fbx` | `game/Assets/_Project/Art/Weapons/Lobber/Lobber.fbx` |
-| Size | 0.82 × 0.077 × 0.299 m | 0.36 × 0.073 × 0.264 m |
-| Material | `VK7_Armor.mat` (Standard, 2048 base/normal/metallic-smoothness) | `Lobber_Armor.mat` (Standard, 2048 maps) |
-| Prefab | `Resources/Weapons/VK7_Chatter.prefab` | `Resources/Weapons/Lobber.prefab` |
-| Build scripts | `game/ArtSource/scripts/weapon_export.py`, `weapon_textures.py` | same |
-| Unity import | `game/Assets/_Project/Editor/WeaponPipeline.cs` | same |
-| Issued to | Tanks, Fighters and the fallback primary | Supports (Lumen, Oasis in the MVP roster) |
+| Weapon | Source GLB | FBX / prefab suffix | Size X × Y × Z (m) | Tris | Material (Standard) |
+|---|---|---|---|---|---|
+| VK-7 Chatter | `VK-7 Chatter.glb` | `VK7_Chatter` | 0.82 × 0.077 × 0.299 | 50,000 | `VK7_Armor.mat` (1024 maps) |
+| Lobber | `Lobber.glb` | `Lobber` | 0.36 × 0.073 × 0.264 | 50,000 | `Lobber_Armor.mat` (1024 maps) |
+| Pocket Storm | `Pocket Storm.glb` | `Pocket_Storm` | 0.58 × 0.053 × 0.189 | 50,000 | `PocketStorm_Armor.mat` (512 maps) |
+| Double Trouble | `Double Trouble.glb` | `Double_Trouble` | 0.72 × 0.324 × 0.392 | 49,532 | `DoubleTrouble_Armor.mat` (512 maps) |
+| Longlook | `Longlook.glb` | `Longlook` | 1.12 × 0.101 × 0.256 | 49,880 | `Longlook_Armor.mat` (512 maps) |
+| Naildriver | `NailDriver.glb` | `Naildriver` | 1.05 × 0.259 × 0.371 | 50,000 | `Naildriver_Armor.mat` (512 maps) |
+| Whisper | `Whisper.glb` | `Whisper` | 1.20 × 0.093 × 0.251 | 50,004 | `Whisper_Armor.mat` (512 maps) |
+| Pulsebow | `Pulsebow.glb` | `Pulsebow` | 0.306 × 0.062 × 0.920 | 50,000 | `Pulsebow_Armor.mat` (512 maps) |
+| Ricochet | `Ricochet.glb` | `Ricochet` | 0.48 × 0.125 × 0.229 | 49,874 | `Ricochet_Armor.mat` (512 maps) |
+| Needler | `Needler.glb` | `Needler` | 0.82 × 0.109 × 0.232 | 49,988 | `Needler_Armor.mat` (512 maps) |
+| Arc Coil | `Arc Coil.glb` | `Arc_Coil` | 1.00 × 0.231 × 0.384 | 49,874 | `ArcCoil_Armor.mat` (512 maps) |
+| Boomtube | `Boomtube.glb` | `Boomtube` | 1.05 × 0.241 × 0.434 | 49,874 | `Boomtube_Armor.mat` (512 maps) |
+
+Every row reads from `..\Prototype Images for Chaos Doom\Weapons\`, exports to
+`game/Assets/_Project/Art/Weapons/<Suffix>/<Suffix>.fbx`, builds
+`Art/Weapons/<Suffix>/Materials/<Material>` and saves
+`Resources/Weapons/<Suffix>.prefab`. Build scripts:
+`game/ArtSource/scripts/weapon_export.py` + `weapon_textures.py` and
+`game/Assets/_Project/Editor/WeaponPipeline.cs` (`BuildWeapons`).
 
 Construction notes:
 
-- **Axes:** both prototypes import upright in Blender (+Z up) with the muzzle
-  at −X; Unity's FBX import flips X, which would leave the muzzle at +X.
-  `weapon_export.py` turns each mesh 180° about Z before export, so Unity gets
-  muzzle −X, top rail +Z, thickness Y, with the pistol-grip palm point at the
-  prefab origin - matching `CombatantHuman.ComputeMuzzle` and the procedural
-  sidearm.
-- **Meshes and materials:** each source is one 50,000-triangle mesh (34,830
-  VK-7 verts, 36,074 Lobber verts) with one material and three packed 4096
-  maps. The FBX carries no textures; `WeaponPipeline.BuildWeapons` configures
-  the 2048 texture importers, builds the Standard materials, remaps the FBX
-  material by name, deletes the legacy placeholder FBX and saves a prefab with
-  one `Model` child and one renderer.
-- **Grips:** solved against `Pistol_Idle_Loop` so muzzle and top rail match the
+- **Axes:** most prototypes import upright in Blender (+Z up) with the muzzle
+  at −X. Three do not: Arc Coil and Ricochet are modelled pointing along −Y
+  (the gold rotor face and the purple triple barrels) and get a −90° Z
+  pre-rotation, while the Pulsebow is a vertical bow whose limbs bulge toward
+  +X (arrow travel) and gets a 180° Z pre-rotation. `weapon_export.py` then
+  turns every mesh 180° about Z before export because Unity's FBX import flips
+  X, so Unity lands muzzle −X, top rail +Z, thickness Y, with the pistol-grip
+  palm point at the prefab origin - matching `CombatantHuman.ComputeMuzzle` and
+  the procedural sidearm. The Pulsebow keeps its vertical stance after import
+  (grip at mid-height on the origin, 0.92 m along Z, string behind the palm at
+  +X, limbs forward at −X); the engine still places its muzzle at −X.
+- **Meshes and materials:** each source is one ~50,000-triangle mesh (see
+  table) with one material and three packed 4096 maps. The FBX carries no
+  textures; `weapon_textures.py` bakes 1024 px base/normal/metallic-smoothness
+  maps for VK-7 Chatter and Lobber and 512 px maps for the other ten
+  primaries (R metallic, G occlusion = 1, B = 0, A = 1 − roughness), which
+  keeps the WebGL data archive under GitHub Pages' 100 MB per-file limit.
+  `WeaponPipeline.BuildWeapons` configures the importers to the matching
+  max size, enables Unity Medium mesh compression on the FBX models, builds
+  the twelve Standard materials, remaps the FBX material by name, deletes the
+  legacy placeholder FBX and saves each prefab with one `Model` child and one
+  renderer.
+- **Grips:** all twelve prefabs mount at unit scale through the shared grip
+  solved against `Pistol_Idle_Loop` so muzzle and top rail match the
   character's forward/up. `Human_Base`: position `(0.005, 0, -0.09)`, Euler
   `(284.1, 159, 114)`. Rook: position `(0, 0.13, 0.02)`, Euler `(352.73,
   177.21, 285.24)`. Kestrel: position `(0, 0.13, 0.02)`, Euler `(347.61,
@@ -735,15 +758,17 @@ Construction notes:
   274.90)`. Lumen: position `(0, 0.13, 0.02)`, Euler `(343.72, 254.53, 282.40)`.
   Each hero prefab selects its frame through
   `CombatantHuman.gripRig` (`HeroGripRig.Human` / `Rook` / `Kestrel` / `Wisp` /
-  `Lumen`).
-  `WeaponPipeline.RenderPreviewSheet` renders both weapons standalone and in
-  Rook's and Human_Base's hands and warns if a grip stops aiming forward.
+  `Lumen`), and `WeaponGripProfiles` resolves each catalog id to its own
+  prefab. The M1 Tap sidearm remains procedural.
+  `WeaponPipeline.RenderPreviewSheet` renders all twelve weapons standalone
+  (12 cells) plus mounted cells across Rook and Human_Base (14 cells, covering
+  every primary) and warns if a grip stops aiming forward.
 - **Loadouts and known follow-ups:** `HeroLoadoutFactory.DefaultWeaponId` gives
-  the Lobber to the Support role so it appears in the 4v4 roster; the other
-  nine primaries still reuse the VK-7 mesh at per-weapon scale. The Lobber's
-  catalog splash fields (60 splash / 3.5 m) are not simulated yet - it
-  currently lands direct hits like the hitscan primaries, and the prototypes
-  inherit the shared Pistol idle/shoot/reload clips.
+  the Lobber to Supports (Lumen, Oasis), the Pocket Storm to Assassins, the
+  Longlook to Marksmen and the VK-7 to Tanks/Fighters. The Lobber's catalog
+  splash fields (60 splash / 3.5 m) are not simulated yet - it currently lands
+  direct hits like the hitscan primaries, the prototypes inherit the shared
+  Pistol idle/shoot/reload clips, and the sidearm has no authored mesh yet.
 
 #### 13.4.4 Prototype Kestrel rig — in-game hero model
 
