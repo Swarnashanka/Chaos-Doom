@@ -38,6 +38,7 @@ namespace ChaosDoom.Editor
                 EnsureBootScene();
                 ContentBuildSync.Sync();
 
+                ApplyWebGLTextureBudget();
                 ApplyLandscapeSettings();
                 PlayerSettings.WebGL.template = WebGLTemplate;
                 PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
@@ -200,6 +201,42 @@ namespace ChaosDoom.Editor
                 if (batch) EditorApplication.Exit(1);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// The WebGL player ships over the network, so its texture budget is
+        /// tighter than the desktop/mobile-native import settings: 2048 px art
+        /// (heroes and the biggest weapons) is downscaled to 1024 px for WebGL
+        /// only and every baked map uses Crunch compression. That keeps the
+        /// data archive small enough for GitHub Pages' 100 MB per-file limit
+        /// and for fast loading on a phone browser. Other build targets keep
+        /// their original import settings.
+        /// </summary>
+        private static void ApplyWebGLTextureBudget()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/_Project/Art" });
+            int changed = 0;
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (AssetImporter.GetAtPath(path) is not TextureImporter importer) continue;
+
+                TextureImporterPlatformSettings webgl = importer.GetPlatformTextureSettings("WebGL");
+                int targetSize = importer.maxTextureSize >= 2048 ? 1024 : importer.maxTextureSize;
+                bool dirty = false;
+                if (!webgl.overridden) { webgl.overridden = true; dirty = true; }
+                if (webgl.maxTextureSize != targetSize) { webgl.maxTextureSize = targetSize; dirty = true; }
+                if (!webgl.crunchedCompression) { webgl.crunchedCompression = true; dirty = true; }
+                if (webgl.compressionQuality != 50) { webgl.compressionQuality = 50; dirty = true; }
+                if (webgl.format != TextureImporterFormat.Automatic) { webgl.format = TextureImporterFormat.Automatic; dirty = true; }
+                if (!dirty) continue;
+
+                importer.SetPlatformTextureSettings(webgl);
+                importer.SaveAndReimport();
+                changed++;
+            }
+
+            Debug.Log($"[ChaosDoom] WebGL texture budget applied to {changed} texture(s)");
         }
 
         /// <summary>

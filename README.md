@@ -357,7 +357,12 @@ The build uses the custom template `Assets/WebGLTemplates/ChaosDoomMobile`
 gzip-compressed files plus a JavaScript decompressor fallback
 (`PlayerSettings.WebGL.decompressionFallback = true`) so the static GitHub Pages
 host needs no special headers. `BuildScript.BuildWebGL` owns the WebGL player
-settings and output path.
+settings and output path. Before building, `ApplyWebGLTextureBudget` applies a
+WebGL-only texture budget: 2048 px maps are imported at 1024 px for WebGL and
+every baked map uses Crunch compression, keeping the data archive under GitHub
+Pages' 100 MB per-file limit and quick to load on a phone (desktop and Android
+imports keep their original sizes). The shipped WebGL data archive is about
+33 MB, down from 77 MB before the budget, and renders unchanged in the browser.
 
 ### Play it in Unity
 
