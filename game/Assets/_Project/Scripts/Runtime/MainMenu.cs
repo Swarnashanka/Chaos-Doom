@@ -19,6 +19,7 @@ namespace ChaosDoom.Runtime
         [SerializeField] Button controlsButton = null!;
         [SerializeField] Button graphicsButton = null!;
         [SerializeField] Button quitButton = null!;
+        [SerializeField] LANMultiplayerMenu lanMenu = null!;
 
         [Header("Graphics Presets")]
         [SerializeField] GraphicsPreset[] presets = null!;
@@ -49,6 +50,13 @@ namespace ChaosDoom.Runtime
             controlsButton.onClick.AddListener(OnControls);
             graphicsButton.onClick.AddListener(OnGraphics);
             quitButton.onClick.AddListener(OnQuit);
+
+            // LAN multiplayer button listener
+            if (lanMenu != null)
+            {
+                lanMenu.HostButton.onClick.AddListener(OnHostLAN);
+                lanMenu.JoinButton.onClick.AddListener(OnJoinLAN);
+            }
         }
 
         void OnPlay()
@@ -80,6 +88,79 @@ namespace ChaosDoom.Runtime
         void LoadMatch()
         {
             // Save the current seed or settings here if needed
+            SceneManager.LoadScene("Match");
+        }
+
+        /// <summary>
+        /// Show the LAN multiplayer menu and hide the main menu.
+        /// </summary>
+        public void ShowLANMenu()
+        {
+            mainMenuPanel.SetActive(false);
+            lanMenu.gameObject.SetActive(true);
+            lanMenu.Initialize();
+        }
+
+        /// <summary>
+        /// Hide the LAN multiplayer menu and show the main menu.
+        /// </summary>
+        public void HideLANMenu()
+        {
+            lanMenu.gameObject.SetActive(false);
+            mainMenuPanel.SetActive(true);
+        }
+
+        /// <summary>
+        /// Start a LAN host game with the specified session name.
+        /// </summary>
+        void OnHostLAN()
+        {
+            string sessionName = lanMenu.SessionNameInput;
+            if (string.IsNullOrEmpty(sessionName))
+            {
+                sessionName = "chaos-lan-" + System.Guid.NewGuid().ToString("N").Substring(0, 8);
+            }
+
+            // Write host mode to network config
+            var dict = new System.Collections.Generic.Dictionary<string, object>
+            {
+                ["mode"] = "host",
+                ["sessionName"] = sessionName,
+                ["maxPlayers"] = 8
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(dict);
+            System.IO.File.WriteAllText("game/Assets/_Project/Data/network.json", json);
+
+            Debug.Log($"Starting LAN host session: {sessionName}");
+
+            // Fall back to offline match with bots (Fusion not available in this build)
+            SceneManager.LoadScene("Match");
+        }
+
+        /// <summary>
+        /// Join a LAN game with the specified session name.
+        /// </summary>
+        void OnJoinLAN()
+        {
+            string sessionName = lanMenu.SessionNameInput;
+            if (string.IsNullOrEmpty(sessionName))
+            {
+                sessionName = "chaos-lan-" + System.Guid.NewGuid().ToString("N").Substring(0, 8);
+            }
+
+            // Write client mode to network config
+            var dict = new System.Collections.Generic.Dictionary<string, object>
+            {
+                ["mode"] = "client",
+                ["sessionName"] = sessionName,
+                ["maxPlayers"] = 8
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(dict);
+            System.IO.File.WriteAllText("game/Assets/_Project/Data/network.json", json);
+
+            Debug.Log($"Starting LAN client session: {sessionName}");
+
+            // Fall back to offline match with bots (Fusion not available in this build)
             SceneManager.LoadScene("Match");
         }
 
