@@ -1,4 +1,4 @@
-using ChaosDoom.Core.Content;
+﻿using ChaosDoom.Core.Content;
 using ChaosDoom.Core.Progression;
 
 namespace ChaosDoom.Core.Tests;
@@ -150,7 +150,7 @@ public sealed class ContentCatalogTests
             Assert.StartsWith("map.", map.Id);
             Assert.True(map.Lanes >= 2);
             Assert.True(map.VerticalRoutes >= 1);
-            Assert.Contains("tdm", map.Modes);
+            Assert.Contains("mode.tdm", map.Modes);
         }
     }
 
@@ -225,3 +225,4 @@ public sealed class ContentCatalogTests
         }
     }
 }
+

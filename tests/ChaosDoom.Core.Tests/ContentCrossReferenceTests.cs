@@ -1,4 +1,4 @@
-using ChaosDoom.Core.Content;
+﻿using ChaosDoom.Core.Content;
 using ChaosDoom.Core.Numerics;
 
 namespace ChaosDoom.Core.Tests;
@@ -61,14 +61,14 @@ public sealed class ContentCrossReferenceTests
 
         foreach (var map in maps.Maps)
         {
-            Assert.Contains("tdm", map.Modes);
-            Assert.Contains("ffa", map.Modes);
-            Assert.Contains("ctf", map.Modes);
-            Assert.Contains("chaos", map.Modes);
+            Assert.Contains("mode.tdm", map.Modes);
+            Assert.Contains("mode.ffa", map.Modes);
+            Assert.Contains("mode.ctf", map.Modes);
+            Assert.Contains("mode.chaos", map.Modes);
 
             foreach (string shortName in map.Modes)
             {
-                Assert.Contains($"mode.{shortName}", modeIds);
+                Assert.Contains(shortName, modeIds);
             }
         }
     }
@@ -91,3 +91,6 @@ public sealed class ContentCrossReferenceTests
         }
     }
 }
+
+
+
