@@ -155,7 +155,13 @@
       "rangeMax": 45,
       "falloffMin": 0.8,
       "splashDamage": 70,
-      "splashRadius": 4.0
+      "splashRadius": 4.0,
+      "splashFalloffMin": 0.25,
+      "selfDamageMultiplier": 0.4,
+      "projectileSpeed": 26,
+      "bounceCount": 0,
+      "knockback": 3.0,
+      "moveSpeedMultiplier": 0.9
     },
     {
       "id": "weapon.lobber",
@@ -166,12 +172,18 @@
       "headshotMultiplier": 1.0,
       "rpm": 50,
       "magazine": 4,
-      "reloadSeconds": 2.8,
+      "reloadSeconds": 2.4,
       "rangeOptimal": 18,
       "rangeMax": 40,
       "falloffMin": 0.8,
       "splashDamage": 60,
-      "splashRadius": 3.5
+      "splashRadius": 3.5,
+      "splashFalloffMin": 0.25,
+      "selfDamageMultiplier": 0.4,
+      "projectileSpeed": 22,
+      "bounceCount": 2,
+      "knockback": 2.2,
+      "moveSpeedMultiplier": 0.92
     },
     {
       "id": "weapon.m1_tap",
