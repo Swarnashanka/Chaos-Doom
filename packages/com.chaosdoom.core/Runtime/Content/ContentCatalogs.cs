@@ -87,5 +87,20 @@ namespace ChaosDoom.Core.Content
 
         /// <summary>Optional explicit move-speed multiplier (0 = derive from RPM).</summary>
         public float MoveSpeedMultiplier { get; set; }
+
+        /// <summary>Explosive round travel speed in m/s (0 = hitscan).</summary>
+        public float ProjectileSpeed { get; set; }
+
+        /// <summary>Surfaces an explosive round bounces off before detonating.</summary>
+        public int BounceCount { get; set; }
+
+        /// <summary>Fraction of direct + splash damage an explosive deals to its owner.</summary>
+        public float SelfDamageMultiplier { get; set; } = 0.4f;
+
+        /// <summary>Base explosion knockback impulse in metres.</summary>
+        public float Knockback { get; set; }
+
+        /// <summary>Fraction of splash damage kept at the outer edge of the blast.</summary>
+        public float SplashFalloffMin { get; set; } = 0.25f;
     }
 }

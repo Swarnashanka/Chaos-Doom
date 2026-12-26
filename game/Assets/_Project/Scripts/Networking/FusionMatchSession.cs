@@ -61,8 +61,13 @@ namespace ChaosDoom.Networking
         private readonly Dictionary<int, GameObject> _views = new();
         private readonly Dictionary<int, ViewWeaponState> _viewWeapons = new();
         private readonly Dictionary<int, GameObject> _zoneViews = new();
+        private readonly Dictionary<int, GameObject> _projectileViews = new();
+        private readonly Dictionary<int, GameObject> _pickupViews = new();
+        private readonly HashSet<int> _aliveIds = new();
         private bool _pendingMelee;
         private bool _pendingSwap;
+        private bool _pendingGrenade;
+        private bool _pendingAirSlam;
 
         private sealed class ViewWeaponState
         {
@@ -71,6 +76,8 @@ namespace ChaosDoom.Networking
             public GameObject MeleeFlash = null!;
             public Renderer FlashRenderer = null!;
             public int LastMeleeCount;
+            public int LastHeavyCount;
+            public int LastAirSlamCount;
             public int ComboStep;
             public float FlashRemaining;
             public WeaponSlot Slot = WeaponSlot.Primary;
@@ -395,6 +402,8 @@ namespace ChaosDoom.Networking
         private void LatchActionPresses()
         {
             if (Input.GetKeyDown(KeyCode.V)) _pendingMelee = true;
+            if (Input.GetKeyDown(KeyCode.G)) _pendingGrenade = true;
+            if (Input.GetKeyDown(KeyCode.C)) _pendingAirSlam = true;
             if (Input.GetKeyDown(KeyCode.Tab)) _pendingSwap = true;
 
             WeaponSlot slot = LocalActiveSlot();
@@ -420,9 +429,16 @@ namespace ChaosDoom.Networking
 
         private InputCommand ReadLocalInput(int combatantId)
         {
-            bool melee = _pendingMelee;
+            // Melee and grenade are held inputs (hold V for the heavy wind-up,
+            // hold G to cook); the latched press guarantees a tap reaches at
+            // least one tick even when a frame runs several ticks.
+            bool melee = _pendingMelee | Input.GetKey(KeyCode.V);
+            bool grenade = _pendingGrenade | Input.GetKey(KeyCode.G);
+            bool airSlam = _pendingAirSlam;
             bool swap = _pendingSwap;
             _pendingMelee = false;
+            _pendingGrenade = false;
+            _pendingAirSlam = false;
             _pendingSwap = false;
 
             return new InputCommand(
@@ -439,7 +455,9 @@ namespace ChaosDoom.Networking
                 ability2: Input.GetKey(KeyCode.E),
                 ultimate: Input.GetKey(KeyCode.F),
                 melee: melee,
-                swap: swap);
+                swap: swap,
+                airSlam: airSlam,
+                grenade: grenade);
         }
 
         public void OnPlayerJoined(NetworkRunner runner, PlayerRef player)
@@ -609,7 +627,10 @@ namespace ChaosDoom.Networking
                         combatant.MeleeCooldownRemaining,
                         combatant.MeleeComboStep,
                         combatant.MeleeAttackCount,
-                        combatant.Weapon.IsReloading);
+                        combatant.Weapon.IsReloading,
+                        combatant.HeavyAttackCount,
+                        combatant.AirSlamCount,
+                        combatant.IsAirSlamming);
                 }
 
                 for (int i = 0; i < _simulation.Zones.Count; i++)
@@ -617,6 +638,37 @@ namespace ChaosDoom.Networking
                     ZoneState zone = _simulation.Zones[i];
                     SyncZoneView(zone.Id, zone.Team, zone.Center, zone.Radius);
                 }
+
+                _aliveIds.Clear();
+                IReadOnlyList<ProjectileState> projectiles = _simulation.Projectiles;
+                for (int i = 0; i < projectiles.Count; i++)
+                {
+                    ProjectileState projectile = projectiles[i];
+                    if (projectile.Detonated) continue;
+                    _aliveIds.Add(projectile.Id);
+                    SyncProjectileView(
+                        projectile.Id,
+                        projectile.Kind,
+                        projectile.Position,
+                        projectile.Velocity);
+                }
+                RemoveStale(_projectileViews);
+
+                _aliveIds.Clear();
+                IReadOnlyList<PickupState> pickups = _simulation.Pickups;
+                for (int i = 0; i < pickups.Count; i++)
+                {
+                    PickupState pickup = pickups[i];
+                    _aliveIds.Add(pickup.Id);
+                    SyncPickupView(
+                        pickup.Id,
+                        pickup.Kind,
+                        pickup.Position,
+                        pickup.Radius,
+                        pickup.IsAvailable,
+                        pickup.IsLocked);
+                }
+                RemoveStale(_pickupViews);
 
                 return;
             }
@@ -641,7 +693,10 @@ namespace ChaosDoom.Networking
                     combatant.MeleeCooldownRemaining,
                     combatant.MeleeComboStep,
                     combatant.MeleeAttackCount,
-                    combatant.IsReloading);
+                    combatant.IsReloading,
+                    combatant.HeavyAttackCount,
+                    combatant.AirSlamCount,
+                    combatant.IsAirSlamming);
             }
 
             for (int i = 0; i < _latestSnapshot.Zones.Count; i++)
@@ -652,6 +707,119 @@ namespace ChaosDoom.Networking
             }
 
             RemoveMissingZones(zoneIds);
+
+            _aliveIds.Clear();
+            for (int i = 0; i < _latestSnapshot.Projectiles.Count; i++)
+            {
+                ProjectileSnapshot projectile = _latestSnapshot.Projectiles[i];
+                _aliveIds.Add(projectile.Id);
+                SyncProjectileView(
+                    projectile.Id,
+                    projectile.Kind,
+                    projectile.Position,
+                    projectile.Velocity);
+            }
+            RemoveStale(_projectileViews);
+
+            _aliveIds.Clear();
+            for (int i = 0; i < _latestSnapshot.Pickups.Count; i++)
+            {
+                PickupSnapshot pickup = _latestSnapshot.Pickups[i];
+                _aliveIds.Add(pickup.Id);
+                SyncPickupView(
+                    pickup.Id,
+                    pickup.Kind,
+                    pickup.Position,
+                    pickup.Radius,
+                    pickup.IsAvailable,
+                    pickup.IsLocked);
+            }
+            RemoveStale(_pickupViews);
+        }
+
+        private void SyncProjectileView(int id, ProjectileKind kind, Vec3 position, Vec3 velocity)
+        {
+            if (!_projectileViews.TryGetValue(id, out GameObject view) || view is null)
+            {
+                view = GameObject.CreatePrimitive(
+                    kind == ProjectileKind.Rocket ? PrimitiveType.Capsule : PrimitiveType.Sphere);
+                view.name = $"Projectile {kind} {id}";
+                view.transform.SetParent(transform);
+                Collider collider = view.GetComponent<Collider>();
+                if (collider is not null) Destroy(collider);
+
+                Color color = kind switch
+                {
+                    ProjectileKind.Rocket => new Color(1f, 0.44f, 0.16f),
+                    ProjectileKind.LobberBomb => new Color(0.86f, 0.78f, 0.22f),
+                    ProjectileKind.FlashGrenade => new Color(0.96f, 0.97f, 1f),
+                    ProjectileKind.StickyGrenade => new Color(0.72f, 0.42f, 1f),
+                    ProjectileKind.FragGrenade => new Color(0.4f, 0.62f, 0.3f),
+                    _ => Color.white
+                };
+                view.transform.localScale = kind == ProjectileKind.Rocket
+                    ? new Vector3(0.16f, 0.36f, 0.16f)
+                    : new Vector3(0.26f, 0.26f, 0.26f);
+                ApplyColor(view, color);
+                _projectileViews[id] = view;
+            }
+
+            view.transform.position = new Vector3(position.X, position.Y, position.Z);
+            if (kind == ProjectileKind.Rocket && velocity.SqrMagnitude > 0.01f)
+            {
+                var direction = new Vector3(velocity.X, velocity.Y, velocity.Z);
+                if (direction.sqrMagnitude > 0.0001f)
+                {
+                    view.transform.rotation = Quaternion.LookRotation(direction) * Quaternion.Euler(90f, 0f, 0f);
+                }
+            }
+        }
+
+        private void SyncPickupView(
+            int id,
+            PickupKind kind,
+            Vec3 position,
+            float radius,
+            bool available,
+            bool locked)
+        {
+            if (!_pickupViews.TryGetValue(id, out GameObject view) || view is null)
+            {
+                view = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                view.name = $"Pickup {kind} {id}";
+                view.transform.SetParent(transform);
+                Collider collider = view.GetComponent<Collider>();
+                if (collider is not null) Destroy(collider);
+                view.transform.position = new Vector3(position.X, position.Y + 0.05f, position.Z);
+                view.transform.localScale = new Vector3(radius * 1.6f, 0.05f, radius * 1.6f);
+                _pickupViews[id] = view;
+            }
+
+            Color color = kind switch
+            {
+                PickupKind.Ammo => new Color(1f, 0.74f, 0.24f),
+                PickupKind.Health => new Color(0.32f, 0.94f, 0.52f),
+                PickupKind.Fuel => new Color(0.28f, 0.78f, 1f),
+                _ => Color.white
+            };
+            if (locked) color = new Color(0.5f, 0.52f, 0.58f);
+            if (!available) color = new Color(0.16f, 0.17f, 0.2f);
+            ApplyColor(view, color);
+        }
+
+        private void RemoveStale(Dictionary<int, GameObject> views)
+        {
+            var stale = new List<int>();
+            foreach (int id in views.Keys)
+            {
+                if (!_aliveIds.Contains(id)) stale.Add(id);
+            }
+
+            for (int i = 0; i < stale.Count; i++)
+            {
+                if (views[stale[i]] is not null) Destroy(views[stale[i]]);
+                views.Remove(stale[i]);
+            }
         }
 
         private void SyncCombatantView(
@@ -668,7 +836,10 @@ namespace ChaosDoom.Networking
             float meleeCooldownRemaining,
             int meleeComboStep,
             int meleeAttackCount,
-            bool reloading)
+            bool reloading,
+            int heavyAttackCount,
+            int airSlamCount,
+            bool airSlamming)
         {
             if (!_views.TryGetValue(id, out GameObject view) || view is null)
             {
@@ -697,7 +868,17 @@ namespace ChaosDoom.Networking
 
             if (_viewWeapons.TryGetValue(id, out ViewWeaponState? weapon) && weapon is not null)
             {
-                UpdateViewWeapon(weapon, activeSlot, weaponId, swapRemaining, meleeComboStep, meleeAttackCount, reloading);
+                UpdateViewWeapon(
+                    weapon,
+                    activeSlot,
+                    weaponId,
+                    swapRemaining,
+                    meleeComboStep,
+                    meleeAttackCount,
+                    reloading,
+                    heavyAttackCount,
+                    airSlamCount,
+                    airSlamming);
             }
         }
 
@@ -727,7 +908,9 @@ namespace ChaosDoom.Networking
                 WeaponRenderer = weapon.GetComponent<Renderer>(),
                 MeleeFlash = flash,
                 FlashRenderer = flash.GetComponent<Renderer>(),
-                LastMeleeCount = -1
+                LastMeleeCount = -1,
+                LastHeavyCount = -1,
+                LastAirSlamCount = -1
             };
         }
 
@@ -738,7 +921,10 @@ namespace ChaosDoom.Networking
             float swapRemaining,
             int comboStep,
             int meleeAttackCount,
-            bool reloading)
+            bool reloading,
+            int heavyAttackCount,
+            int airSlamCount,
+            bool airSlamming)
         {
             string id = weaponId ?? string.Empty;
             bool sidearm = slot == WeaponSlot.Sidearm;
@@ -758,8 +944,8 @@ namespace ChaosDoom.Networking
                 ? Mathf.Clamp01(swapRemaining / CombatantState.SwapSeconds)
                 : reloading ? 0.35f : 0f;
             float reach = sidearm ? 0.36f : 0.62f;
-            t.localPosition = new Vector3(0.28f, 0.18f - 0.30f * lower, reach * 0.55f + 0.10f);
-            t.localRotation = Quaternion.Euler(20f + 55f * lower, 0f, 0f);
+            t.localPosition = new Vector3(0.28f, 0.18f - 0.30f * lower - (airSlamming ? 0.12f : 0f), reach * 0.55f + 0.10f);
+            t.localRotation = Quaternion.Euler(20f + 55f * lower + (airSlamming ? 25f : 0f), 0f, 0f);
             t.localScale = sidearm
                 ? new Vector3(0.10f, 0.12f, 0.30f)
                 : new Vector3(0.10f, 0.14f, 0.58f);
@@ -787,6 +973,26 @@ namespace ChaosDoom.Networking
                     : new Vector3(0.40f, 0.24f, 0.50f);
             }
 
+            if (weapon.LastHeavyCount < 0)
+            {
+                weapon.LastHeavyCount = heavyAttackCount;
+            }
+            else if (heavyAttackCount > weapon.LastHeavyCount)
+            {
+                weapon.LastHeavyCount = heavyAttackCount;
+                ShowMeleeFlash(weapon, 3, 0.34f, 0.86f, 0.45f, 0.82f, new Color(1f, 0.80f, 0.42f, 1f));
+            }
+
+            if (weapon.LastAirSlamCount < 0)
+            {
+                weapon.LastAirSlamCount = airSlamCount;
+            }
+            else if (airSlamCount > weapon.LastAirSlamCount)
+            {
+                weapon.LastAirSlamCount = airSlamCount;
+                ShowMeleeFlash(weapon, 3, 0.44f, 0.40f, 0.94f, 0.94f, new Color(1f, 0.55f, 0.82f, 1f));
+            }
+
             if (weapon.FlashRemaining > 0f)
             {
                 weapon.FlashRemaining = Mathf.Max(0f, weapon.FlashRemaining - Time.deltaTime);
@@ -795,6 +1001,23 @@ namespace ChaosDoom.Networking
                     weapon.MeleeFlash.SetActive(false);
                 }
             }
+        }
+
+        private static void ShowMeleeFlash(
+            ViewWeaponState weapon,
+            int step,
+            float duration,
+            float scaleX,
+            float scaleY,
+            float scaleZ,
+            Color color)
+        {
+            weapon.ComboStep = step;
+            weapon.FlashRemaining = duration;
+            if (!weapon.MeleeFlash.activeSelf) weapon.MeleeFlash.SetActive(true);
+            if (weapon.FlashRenderer is not null) ApplyColor(weapon.MeleeFlash, color);
+            weapon.MeleeFlash.transform.localPosition = new Vector3(0f, 0.20f, 0.78f);
+            weapon.MeleeFlash.transform.localScale = new Vector3(scaleX, scaleY, scaleZ);
         }
 
         private void SyncZoneView(int id, int team, Vec3 center, float radius)
@@ -917,7 +1140,7 @@ namespace ChaosDoom.Networking
             EnsureStyles();
 
             float width = 460f;
-            GUI.Box(new Rect(12f, 12f, width, 216f), GUIContent.none);
+            GUI.Box(new Rect(12f, 12f, width, 240f), GUIContent.none);
             GUI.Label(new Rect(24f, 18f, width - 24f, 26f),
                 $"CHAOS DOOM  {role.ToString().ToUpperInvariant()}  {sessionName}", _label!);
 
@@ -953,6 +1176,7 @@ namespace ChaosDoom.Networking
 
             string playerLine = "No local combatant";
             string weaponLine = "Weapon —";
+            string combatLine = "Fist —  Heavy —  Slam —  Grenade —";
             if (role == MatchNetworkRole.Host && _simulation is not null)
             {
                 CombatantState? player = _simulation.Find(_localCombatantId);
@@ -971,6 +1195,18 @@ namespace ChaosDoom.Networking
                         ? $"{player.MeleeCooldownRemaining:0.0}s"
                         : player.MeleeComboStep == 2 ? "COMBO 2" : "READY";
                     weaponLine = $"[{slotTag}] {active.DisplayName} {active.Ammo}/{active.MagazineSize} {state}  Fist {melee}";
+                    string heavy = player.HeavyCooldownRemaining > 0f ? $"{player.HeavyCooldownRemaining:0.0}s" : "READY";
+                    string slam = player.IsAirSlamming
+                        ? "SLAMMING"
+                        : player.AirSlamCooldownRemaining > 0f ? $"{player.AirSlamCooldownRemaining:0.0}s" : "READY";
+                    string grenade = player.IsCookingGrenade
+                        ? $"COOK {Mathf.Clamp01(player.GrenadeChargeSeconds / GrenadeRules.FullChargeSeconds) * 100f:0}%"
+                        : player.Grenades <= 0
+                            ? (player.GrenadeCooldownRemaining > 0f ? $"EMPTY {player.GrenadeCooldownRemaining:0.0}s" : "EMPTY")
+                            : player.GrenadeCooldownRemaining > 0f
+                                ? $"{player.GrenadeCooldownRemaining:0.0}s"
+                                : "READY";
+                    combatLine = $"Heavy {heavy}  Slam {slam}  {GrenadeRules.DisplayName(player.GrenadeKind)} x{player.Grenades} {grenade}";
                 }
             }
             else if (_latestSnapshot is not null && _localCombatantId >= 0)
@@ -989,16 +1225,29 @@ namespace ChaosDoom.Networking
                     string weaponId = player.ActiveWeaponId.Replace("weapon.", string.Empty);
                     weaponLine = $"[{slotTag}] {weaponId} {player.Ammo} {state}  " +
                                  $"Fist {(player.MeleeCooldownRemaining > 0f ? $"{player.MeleeCooldownRemaining:0.0}s" : player.MeleeComboStep == 2 ? "COMBO 2" : "READY")}";
+                    string heavy = player.HeavyCooldownRemaining > 0f ? $"{player.HeavyCooldownRemaining:0.0}s" : "READY";
+                    string slam = player.IsAirSlamming
+                        ? "SLAMMING"
+                        : player.AirSlamCooldownRemaining > 0f ? $"{player.AirSlamCooldownRemaining:0.0}s" : "READY";
+                    string grenade = player.IsCookingGrenade
+                        ? $"COOK {Mathf.Clamp01(player.GrenadeChargeSeconds / GrenadeRules.FullChargeSeconds) * 100f:0}%"
+                        : player.Grenades <= 0
+                            ? (player.GrenadeCooldownRemaining > 0f ? $"EMPTY {player.GrenadeCooldownRemaining:0.0}s" : "EMPTY")
+                            : player.GrenadeCooldownRemaining > 0f
+                                ? $"{player.GrenadeCooldownRemaining:0.0}s"
+                                : "READY";
+                    combatLine = $"Heavy {heavy}  Slam {slam}  {GrenadeRules.DisplayName(player.GrenadeKind)} x{player.Grenades} {grenade}";
                 }
             }
 
             GUI.Label(new Rect(24f, 112f, width - 24f, 20f), playerLine, _small!);
             GUI.Label(new Rect(24f, 134f, width - 24f, 20f), weaponLine, _small!);
-            GUI.Label(new Rect(24f, 154f, width - 24f, 20f),
-                "WASD move  Space jump  Shift jet  Mouse aim/fire  Q/E/F abilities", _small!);
+            GUI.Label(new Rect(24f, 154f, width - 24f, 20f), combatLine, _small!);
             GUI.Label(new Rect(24f, 174f, width - 24f, 20f),
-                "R reload  V melee  Tab or 1/2 swap slots", _small!);
-            GUI.Label(new Rect(24f, 194f, width - 24f, 20f), _status, _small!);
+                "WASD move  Space jump  Shift jet  Mouse aim/fire  Q/E/F abilities", _small!);
+            GUI.Label(new Rect(24f, 194f, width - 24f, 20f),
+                "R reload  V melee (hold heavy)  G grenade  C air slam  Tab or 1/2 swap", _small!);
+            GUI.Label(new Rect(24f, 216f, width - 24f, 20f), _status, _small!);
         }
 
         private void EnsureStyles()

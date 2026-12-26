@@ -302,7 +302,8 @@ internal static class TestCombatant
         float resistance = 0f,
         WeaponState? weapon = null,
         AbilityLoadout? abilities = null,
-        float maxShield = 0f)
+        float maxShield = 0f,
+        GrenadeKind grenadeKind = GrenadeKind.Frag)
     {
         return new CombatantState(
             id,
@@ -316,6 +317,7 @@ internal static class TestCombatant
             spawn,
             resistance,
             abilities: abilities,
-            maxShield: maxShield);
+            maxShield: maxShield,
+            grenadeKind: grenadeKind);
     }
 }

@@ -51,6 +51,8 @@ namespace ChaosDoom.Runtime
         private readonly TouchButton _reload = new() { Label = "RELOAD", Tint = new Color(0.55f, 0.55f, 0.60f) };
         private readonly TouchButton _swap = new() { Label = "SWAP", Tint = new Color(0.82f, 0.74f, 0.52f) };
         private readonly TouchButton _melee = new() { Label = "MELEE", Tint = new Color(0.35f, 0.80f, 0.62f) };
+        private readonly TouchButton _grenade = new() { Label = "GRENADE", Tint = new Color(0.95f, 0.52f, 0.22f) };
+        private readonly TouchButton _slam = new() { Label = "SLAM", Tint = new Color(0.92f, 0.36f, 0.62f) };
         private readonly TouchButton _ability1 = new() { Label = "A1", Tint = new Color(0.95f, 0.78f, 0.25f) };
         private readonly TouchButton _ability2 = new() { Label = "A2", Tint = new Color(0.75f, 0.45f, 0.95f) };
         private readonly TouchButton _ultimate = new() { Label = "ULT", Tint = new Color(1f, 0.25f, 0.35f) };
@@ -85,7 +87,7 @@ namespace ChaosDoom.Runtime
         {
             _buttons = new[]
             {
-                _fire, _fire2, _jump, _jet, _reload, _swap, _melee,
+                _fire, _fire2, _jump, _jet, _reload, _swap, _melee, _grenade, _slam,
                 _ability1, _ability2, _ultimate
             };
             _forced = CommandLineOptions.Has("-chaosTouch") || HasQueryFlag("touch");
@@ -109,6 +111,8 @@ namespace ChaosDoom.Runtime
         public bool FireHeld => _fire.Held || _fire2.Held;
         public bool JumpHeld => _jump.Held;
         public bool JetHeld => _jet.Held;
+        public bool MeleeHeld => _melee.Held;
+        public bool GrenadeHeld => _grenade.Held;
 
         public bool ShowRematch
         {
@@ -136,6 +140,8 @@ namespace ChaosDoom.Runtime
         public bool ConsumeReload() => Consume(_reload);
         public bool ConsumeSwap() => Consume(_swap);
         public bool ConsumeMelee() => Consume(_melee);
+        public bool ConsumeGrenade() => Consume(_grenade);
+        public bool ConsumeAirSlam() => Consume(_slam);
         public bool ConsumeAbility1() => Consume(_ability1);
         public bool ConsumeAbility2() => Consume(_ability2);
         public bool ConsumeUltimate() => Consume(_ultimate);
@@ -147,6 +153,8 @@ namespace ChaosDoom.Runtime
             _reload.Pressed = false;
             _swap.Pressed = false;
             _melee.Pressed = false;
+            _grenade.Pressed = false;
+            _slam.Pressed = false;
             _ability1.Pressed = false;
             _ability2.Pressed = false;
             _ultimate.Pressed = false;
@@ -219,6 +227,8 @@ namespace ChaosDoom.Runtime
                 Place(_reload, 0.615f * w, 0.125f * h, 46f, w);
                 Place(_swap, 0.83f * w, 0.125f * h, 50f, w);
                 Place(_melee, 0.50f * w, 0.16f * h, 54f, w);
+                Place(_grenade, 0.50f * w, 0.40f * h, 52f, w);
+                Place(_slam, 0.47f * w, 0.62f * h, 46f, w);
                 Place(_ability1, 0.705f * w, 0.205f * h, 54f, w);
                 Place(_ability2, 0.755f * w, 0.415f * h, 54f, w);
                 Place(_ultimate, 0.845f * w, 0.575f * h, 60f, w);
@@ -235,6 +245,8 @@ namespace ChaosDoom.Runtime
                 Place(_jet, w - 208f, 352f, 62f, w);
                 Place(_reload, w - 342f, 246f, 48f, w);
                 Place(_melee, _stickHome.x + 250f, 96f, 54f, w);
+                Place(_grenade, 0.33f * w, 240f, 50f, w);
+                Place(_slam, 0.40f * w, 350f, 46f, w);
                 Place(_swap, w * 0.5f + 12f, 58f, 46f, w);
                 Place(_ability1, w - 438f, 110f, 56f, w);
                 Place(_ability2, w - 454f, 256f, 56f, w);

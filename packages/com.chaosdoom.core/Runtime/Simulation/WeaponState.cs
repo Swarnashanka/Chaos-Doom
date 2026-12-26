@@ -25,12 +25,37 @@ namespace ChaosDoom.Core.Simulation
         public float SpreadDegrees { get; }
         public float MoveSpeedMultiplier { get; }
 
+        /// <summary>Maximum splash damage at the centre of an explosion (0 = no explosion).</summary>
+        public float SplashDamage { get; }
+
+        /// <summary>Explosion radius in metres (0 = not an explosive weapon).</summary>
+        public float SplashRadius { get; }
+
+        /// <summary>Fraction of splash damage still dealt at the outer edge (25% per GDD 02 §2.7).</summary>
+        public float SplashFalloffMin { get; }
+
+        /// <summary>Fraction of direct + splash damage an explosive deals to its own owner.</summary>
+        public float SelfDamageMultiplier { get; }
+
+        /// <summary>Travel speed in m/s for explosive rounds (0 = resolves as a hitscan shot).</summary>
+        public float ProjectileSpeed { get; }
+
+        /// <summary>Surfaces an explosive round bounces off before detonating.</summary>
+        public int BounceCount { get; }
+
+        /// <summary>Base knockback impulse in metres applied by an explosion.</summary>
+        public float Knockback { get; }
+
+        public bool IsExplosive => SplashRadius > 0f;
+        public bool IsProjectile => ProjectileSpeed > 0f;
+
         public int Ammo { get; private set; }
         public bool IsReloading { get; private set; }
         public float ReloadRemaining { get; private set; }
         public float FireCooldown { get; private set; }
 
         public bool IsMagazineEmpty => Ammo <= 0;
+        public bool IsMagazineFull => Ammo >= MagazineSize;
         public bool CanFire => !IsReloading && FireCooldown <= 0f && Ammo > 0;
         public float ShotIntervalSeconds => RoundsPerMinute <= 0f ? float.PositiveInfinity : 60f / RoundsPerMinute;
 
@@ -48,7 +73,14 @@ namespace ChaosDoom.Core.Simulation
             float reloadSeconds,
             float spreadDegrees = 0f,
             float moveSpeedMultiplier = 1f,
-            int startingAmmo = -1)
+            int startingAmmo = -1,
+            float splashDamage = 0f,
+            float splashRadius = 0f,
+            float splashFalloffMin = 0.25f,
+            float selfDamageMultiplier = 0.4f,
+            float projectileSpeed = 0f,
+            int bounceCount = 0,
+            float knockback = 0f)
         {
             if (string.IsNullOrWhiteSpace(weaponId)) throw new ArgumentException("weapon ID is required", nameof(weaponId));
             if (damage < 0f) throw new ArgumentOutOfRangeException(nameof(damage));
@@ -62,6 +94,13 @@ namespace ChaosDoom.Core.Simulation
             if (reloadSeconds < 0f) throw new ArgumentOutOfRangeException(nameof(reloadSeconds));
             if (spreadDegrees < 0f) throw new ArgumentOutOfRangeException(nameof(spreadDegrees));
             if (moveSpeedMultiplier <= 0f) throw new ArgumentOutOfRangeException(nameof(moveSpeedMultiplier));
+            if (splashDamage < 0f) throw new ArgumentOutOfRangeException(nameof(splashDamage));
+            if (splashRadius < 0f) throw new ArgumentOutOfRangeException(nameof(splashRadius));
+            if (splashFalloffMin <= 0f || splashFalloffMin > 1f) throw new ArgumentOutOfRangeException(nameof(splashFalloffMin));
+            if (selfDamageMultiplier < 0f || selfDamageMultiplier > 1f) throw new ArgumentOutOfRangeException(nameof(selfDamageMultiplier));
+            if (projectileSpeed < 0f) throw new ArgumentOutOfRangeException(nameof(projectileSpeed));
+            if (bounceCount < 0) throw new ArgumentOutOfRangeException(nameof(bounceCount));
+            if (knockback < 0f) throw new ArgumentOutOfRangeException(nameof(knockback));
 
             WeaponId = weaponId;
             DisplayName = displayName ?? weaponId;
@@ -76,6 +115,13 @@ namespace ChaosDoom.Core.Simulation
             ReloadSeconds = reloadSeconds;
             SpreadDegrees = spreadDegrees;
             MoveSpeedMultiplier = moveSpeedMultiplier;
+            SplashDamage = splashDamage;
+            SplashRadius = splashRadius;
+            SplashFalloffMin = splashFalloffMin;
+            SelfDamageMultiplier = selfDamageMultiplier;
+            ProjectileSpeed = projectileSpeed;
+            BounceCount = bounceCount;
+            Knockback = knockback;
             Ammo = startingAmmo < 0 ? magazineSize : Math.Min(startingAmmo, magazineSize);
         }
 
@@ -111,6 +157,20 @@ namespace ChaosDoom.Core.Simulation
         {
             IsReloading = false;
             ReloadRemaining = 0f;
+        }
+
+        /// <summary>
+        /// Ammo pickup effect: refills the magazine immediately and cancels a
+        /// reload in progress. Returns true when any ammo was actually restored.
+        /// </summary>
+        public bool RefillMagazine()
+        {
+            if (Ammo >= MagazineSize && !IsReloading) return false;
+
+            Ammo = MagazineSize;
+            IsReloading = false;
+            ReloadRemaining = 0f;
+            return true;
         }
 
         public void Tick(float deltaTime)

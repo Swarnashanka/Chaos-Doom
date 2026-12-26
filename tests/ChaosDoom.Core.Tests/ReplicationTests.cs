@@ -453,6 +453,438 @@ public sealed class ReplicationTests
         Assert.Throws<ReplayDivergenceException>(() => ReplayRunner.Run(replay, tampered));
     }
 
+    [Fact]
+    public void Capture_And_Codec_CarryProjectilesAndPickups()
+    {
+        var sim = new MatchSimulation(seed: 61, hitConeDegrees: 3f, headshotChance: 0f);
+        var actor = TestCombatant.Create(
+            1,
+            TdmMatch.TeamA,
+            Vec3.Zero,
+            weapon: TestWeapon.Create(
+                damage: 80f,
+                roundsPerMinute: 35f,
+                magazineSize: 1,
+                splashDamage: 70f,
+                splashRadius: 4f,
+                projectileSpeed: 26f,
+                knockback: 3f));
+        sim.AddCombatant(actor);
+        PickupState pickup = sim.AddPickup(PickupKind.Health, new Vec3(4f, 0f, 2f));
+
+        // Tick 1 starts the grenade cook and fires the rocket; tick 2 throws the grenade.
+        sim.Tick(new[] { new InputCommand(1, 0f, 0f, 0f, 0f, fire: true, grenade: true) });
+        sim.Tick(new[] { InputCommand.Idle(1) });
+        Assert.Equal(2, sim.Projectiles.Count);
+
+        MatchSnapshot snapshot = SnapshotCapture.From(sim);
+        Assert.Equal(2, snapshot.Projectiles.Count);
+
+        ProjectileSnapshot rocket = snapshot.Projectiles[0];
+        Assert.Equal(ProjectileKind.Rocket, rocket.Kind);
+        Assert.Equal("weapon.vk7_chatter", rocket.SourceId);
+        Assert.Equal(1, rocket.OwnerId);
+        Assert.Equal(TdmMatch.TeamA, rocket.Team);
+        Assert.Equal(0.18f, rocket.Radius, 2);
+        Assert.Equal(-1f, rocket.FuseRemaining, 2);
+        Assert.Equal(-1, rocket.StuckTargetId);
+        Assert.False(rocket.Landed);
+        Assert.False(rocket.Stuck);
+        Assert.True(rocket.Position.Z > 0.5f);
+        Assert.True(rocket.RemainingRange > 0f && rocket.RemainingRange < 45f);
+        Assert.Equal(26f, rocket.Velocity.Z, 2);
+
+        ProjectileSnapshot grenade = snapshot.Projectiles[1];
+        Assert.Equal(ProjectileKind.FragGrenade, grenade.Kind);
+        Assert.Equal("grenade.frag", grenade.SourceId);
+        Assert.Equal(1, grenade.OwnerId);
+        Assert.Equal(TdmMatch.TeamA, grenade.Team);
+        Assert.True(grenade.FuseRemaining > 1.5f);
+        Assert.True(grenade.Position.Z > 0.5f);
+        Assert.Equal(0f, grenade.ConeDirection.X, 3);
+        Assert.Equal(1f, grenade.ConeDirection.Z, 3);
+
+        PickupSnapshot capturedPickup = Assert.Single(snapshot.Pickups);
+        Assert.Equal(pickup.Id, capturedPickup.Id);
+        Assert.Equal(PickupKind.Health, capturedPickup.Kind);
+        Assert.Equal(4f, capturedPickup.Position.X, 2);
+        Assert.Equal(2f, capturedPickup.Position.Z, 2);
+        Assert.Equal(1.4f, capturedPickup.Radius, 2);
+        Assert.True(capturedPickup.IsAvailable);
+        Assert.True(capturedPickup.IsLocked);
+        Assert.True(capturedPickup.LockRemaining > 1.8f);
+        Assert.Equal(0f, capturedPickup.RespawnRemaining, 2);
+
+        byte[] encoded = SnapshotCodec.Encode(snapshot);
+        MatchSnapshot decoded = SnapshotCodec.Decode(encoded);
+
+        Assert.Equal(2, decoded.Projectiles.Count);
+        ProjectileSnapshot decodedRocket = decoded.Projectiles[0];
+        Assert.Equal(rocket.Kind, decodedRocket.Kind);
+        Assert.Equal(rocket.SourceId, decodedRocket.SourceId);
+        Assert.Equal(rocket.OwnerId, decodedRocket.OwnerId);
+        Assert.Equal(rocket.Team, decodedRocket.Team);
+        Assert.Equal(rocket.Radius, decodedRocket.Radius, 2);
+        Assert.Equal(rocket.FuseRemaining, decodedRocket.FuseRemaining, 2);
+        Assert.Equal(rocket.Landed, decodedRocket.Landed);
+        Assert.Equal(rocket.Stuck, decodedRocket.Stuck);
+        Assert.Equal(rocket.StuckTargetId, decodedRocket.StuckTargetId);
+        Assert.Equal(0f, decodedRocket.Velocity.Y, 2);
+        Assert.Equal(rocket.Velocity.Z, decodedRocket.Velocity.Z, 2);
+        Assert.Equal(rocket.Position.Z, decodedRocket.Position.Z, 2);
+        Assert.InRange(rocket.RemainingRange - decodedRocket.RemainingRange, -0.01f, 0.01f);
+        Assert.Equal(rocket.ConeDirection.Z, decodedRocket.ConeDirection.Z, 3);
+
+        ProjectileSnapshot decodedGrenade = decoded.Projectiles[1];
+        Assert.Equal(ProjectileKind.FragGrenade, decodedGrenade.Kind);
+        Assert.Equal("grenade.frag", decodedGrenade.SourceId);
+        Assert.InRange(grenade.FuseRemaining - decodedGrenade.FuseRemaining, -0.04f, 0.04f);
+        Assert.Equal(grenade.Landed, decodedGrenade.Landed);
+        Assert.Equal(grenade.Position.Z, decodedGrenade.Position.Z, 2);
+
+        PickupSnapshot decodedPickup = Assert.Single(decoded.Pickups);
+        Assert.Equal(capturedPickup.Id, decodedPickup.Id);
+        Assert.Equal(capturedPickup.Kind, decodedPickup.Kind);
+        Assert.Equal(capturedPickup.IsAvailable, decodedPickup.IsAvailable);
+        Assert.Equal(capturedPickup.IsLocked, decodedPickup.IsLocked);
+        Assert.Equal(capturedPickup.Position.X, decodedPickup.Position.X, 2);
+        Assert.Equal(capturedPickup.Position.Z, decodedPickup.Position.Z, 2);
+        Assert.Equal(capturedPickup.Radius, decodedPickup.Radius, 2);
+        Assert.InRange(capturedPickup.LockRemaining - decodedPickup.LockRemaining, -0.1f, 0.1f);
+        Assert.Equal(0f, decodedPickup.RespawnRemaining, 2);
+
+        // Re-encoding the decoded snapshot must be stable (fuse/landed/stuck order regression).
+        Assert.Equal(encoded, SnapshotCodec.Encode(decoded));
+    }
+
+    [Fact]
+    public void Codec_RoundTripsStuckAndLandedProjectilesAndPickupTimers()
+    {
+        var snapshot = new MatchSnapshot { Tick = 12, RemainingSeconds = 240f };
+        snapshot.Projectiles.Add(new ProjectileSnapshot
+        {
+            Id = 3,
+            Kind = ProjectileKind.StickyGrenade,
+            SourceId = "grenade.sticky",
+            OwnerId = 1,
+            Team = 0,
+            Position = new Vec3(1.25f, 0.5f, 5.75f),
+            Velocity = Vec3.Zero,
+            Radius = 0.12f,
+            RemainingRange = 0f,
+            FuseRemaining = 1.5f,
+            Landed = false,
+            Stuck = true,
+            StuckTargetId = 7,
+            ConeDirection = new Vec3(-0.6f, 0f, 0.8f)
+        });
+        snapshot.Projectiles.Add(new ProjectileSnapshot
+        {
+            Id = 4,
+            Kind = ProjectileKind.LobberBomb,
+            SourceId = "weapon.lobber",
+            OwnerId = 2,
+            Team = 1,
+            Position = new Vec3(-3.1f, 0.1f, 14.4f),
+            Velocity = new Vec3(0f, 2.5f, 17.6f),
+            Radius = 0.18f,
+            RemainingRange = 22.5f,
+            FuseRemaining = -1f,
+            Landed = true,
+            Stuck = false,
+            StuckTargetId = -1,
+            ConeDirection = new Vec3(0f, 0f, 1f)
+        });
+        snapshot.Pickups.Add(new PickupSnapshot
+        {
+            Id = 5,
+            Kind = PickupKind.Ammo,
+            Position = new Vec3(-6f, 0f, 3f),
+            Radius = 1.4f,
+            IsAvailable = false,
+            IsLocked = false,
+            LockRemaining = 0f,
+            RespawnRemaining = 12.3f
+        });
+        snapshot.Pickups.Add(new PickupSnapshot
+        {
+            Id = 6,
+            Kind = PickupKind.Fuel,
+            Position = new Vec3(8f, 2.5f, -4f),
+            Radius = 1.4f,
+            IsAvailable = true,
+            IsLocked = true,
+            LockRemaining = 1.7f,
+            RespawnRemaining = 0f
+        });
+
+        byte[] encoded = SnapshotCodec.Encode(snapshot);
+        MatchSnapshot decoded = SnapshotCodec.Decode(encoded);
+
+        Assert.Equal(2, decoded.Projectiles.Count);
+        ProjectileSnapshot sticky = decoded.Projectiles[0];
+        Assert.Equal(ProjectileKind.StickyGrenade, sticky.Kind);
+        Assert.Equal("grenade.sticky", sticky.SourceId);
+        Assert.True(sticky.Stuck);
+        Assert.False(sticky.Landed);
+        Assert.Equal(7, sticky.StuckTargetId);
+        Assert.Equal(1.5f, sticky.FuseRemaining, 2);
+        Assert.Equal(0.12f, sticky.Radius, 2);
+        Assert.Equal(0f, sticky.RemainingRange, 2);
+        Assert.Equal(new Vec3(1.25f, 0.5f, 5.75f).X, sticky.Position.X, 2);
+        Assert.Equal(-0.6f, sticky.ConeDirection.X, 2);
+        Assert.Equal(0.8f, sticky.ConeDirection.Z, 2);
+
+        ProjectileSnapshot bomb = decoded.Projectiles[1];
+        Assert.Equal(ProjectileKind.LobberBomb, bomb.Kind);
+        Assert.True(bomb.Landed);
+        Assert.False(bomb.Stuck);
+        Assert.Equal(-1, bomb.StuckTargetId);
+        Assert.Equal(-1f, bomb.FuseRemaining, 2);
+        Assert.Equal(2.5f, bomb.Velocity.Y, 2);
+        Assert.Equal(17.6f, bomb.Velocity.Z, 2);
+        Assert.InRange(bomb.RemainingRange, 22.4f, 22.6f);
+
+        PickupSnapshot ammo = decoded.Pickups[0];
+        Assert.Equal(PickupKind.Ammo, ammo.Kind);
+        Assert.False(ammo.IsAvailable);
+        Assert.False(ammo.IsLocked);
+        Assert.False(ammo.CanCollect);
+        Assert.InRange(ammo.RespawnRemaining, 12.2f, 12.4f);
+
+        PickupSnapshot fuel = decoded.Pickups[1];
+        Assert.Equal(PickupKind.Fuel, fuel.Kind);
+        Assert.True(fuel.IsAvailable);
+        Assert.True(fuel.IsLocked);
+        Assert.False(fuel.CanCollect);
+        Assert.Equal(8f, fuel.Position.X, 2);
+        Assert.Equal(2.5f, fuel.Position.Y, 2);
+        Assert.InRange(fuel.LockRemaining, 1.6f, 1.8f);
+
+        Assert.Equal(encoded, SnapshotCodec.Encode(decoded));
+    }
+
+    [Fact]
+    public void Codec_RejectsInvalidProjectileKindAndRadius()
+    {
+        var snapshot = new MatchSnapshot { Tick = 1 };
+        snapshot.Projectiles.Add(new ProjectileSnapshot
+        {
+            Id = 1,
+            Kind = ProjectileKind.Rocket,
+            SourceId = string.Empty,
+            OwnerId = 0,
+            Team = 0,
+            Position = Vec3.Zero,
+            Velocity = Vec3.Zero,
+            Radius = 0.18f,
+            RemainingRange = 10f,
+            FuseRemaining = -1f,
+            StuckTargetId = -1,
+            ConeDirection = new Vec3(0f, 0f, 1f)
+        });
+
+        byte[] valid = SnapshotCodec.Encode(snapshot);
+        Assert.Equal(SnapshotCodec.Version, valid[0]);
+        Assert.Equal((byte)ProjectileKind.Rocket, valid[10]);
+        Assert.Equal((byte)SnapshotQuantization.Position(0.18f), valid[20]);
+        Assert.NotNull(SnapshotCodec.Decode(valid));
+
+        byte[] badKind = (byte[])valid.Clone();
+        badKind[10] = 250;
+        Rechecksum(badKind);
+        Assert.Throws<FormatException>(() => SnapshotCodec.Decode(badKind));
+
+        byte[] badRadius = (byte[])valid.Clone();
+        badRadius[20] = 0;
+        Rechecksum(badRadius);
+        Assert.Throws<FormatException>(() => SnapshotCodec.Decode(badRadius));
+    }
+
+    [Fact]
+    public void Delta_CarriesProjectilesAndPickups_AndSkipsWhenUnchanged()
+    {
+        var sim = new MatchSimulation(seed: 62, hitConeDegrees: 3f, headshotChance: 0f);
+        var actor = TestCombatant.Create(
+            1,
+            TdmMatch.TeamA,
+            Vec3.Zero,
+            weapon: TestWeapon.Create(
+                damage: 80f,
+                roundsPerMinute: 35f,
+                magazineSize: 1,
+                splashDamage: 70f,
+                splashRadius: 4f,
+                projectileSpeed: 26f,
+                knockback: 3f));
+        sim.AddCombatant(actor);
+        sim.AddPickup(PickupKind.Ammo, new Vec3(-6f, 0f, 3f));
+
+        MatchSnapshot baseline = SnapshotCapture.From(sim);
+        sim.Tick(new[] { new InputCommand(1, 0f, 0f, 0f, 0f, fire: true, grenade: true) });
+        sim.Tick(new[] { InputCommand.Idle(1) });
+        MatchSnapshot current = SnapshotCapture.From(sim);
+
+        MatchSnapshotDelta delta = SnapshotDelta.Compute(baseline, current);
+        Assert.True(delta.ProjectilesChanged);
+        Assert.Equal(2, delta.Projectiles.Count);
+        Assert.True(delta.PickupsChanged); // the spawn lock timer moved
+        Assert.Single(delta.Pickups);
+
+        MatchSnapshotDelta decodedDelta = SnapshotDelta.Decode(SnapshotDelta.Encode(delta));
+        Assert.True(decodedDelta.ProjectilesChanged);
+        Assert.True(decodedDelta.PickupsChanged);
+        Assert.Equal(2, decodedDelta.Projectiles.Count);
+        Assert.Single(decodedDelta.Pickups);
+        MatchSnapshot rebuilt = SnapshotDelta.Apply(baseline, decodedDelta);
+        Assert.Equal(SnapshotCodec.Encode(current), SnapshotCodec.Encode(rebuilt));
+
+        // An unchanged snapshot pair omits both lists and applying it preserves them.
+        MatchSnapshot sameTick = current.Clone();
+        sameTick.Tick++;
+        MatchSnapshotDelta none = SnapshotDelta.Compute(current, sameTick);
+        Assert.False(none.ProjectilesChanged);
+        Assert.False(none.PickupsChanged);
+        Assert.Empty(none.Projectiles);
+        Assert.Empty(none.Pickups);
+        MatchSnapshot kept = SnapshotDelta.Apply(current, SnapshotDelta.Decode(SnapshotDelta.Encode(none)));
+        Assert.Equal(2, kept.Projectiles.Count);
+        Assert.Single(kept.Pickups);
+        Assert.Equal(SnapshotCodec.Encode(sameTick), SnapshotCodec.Encode(kept));
+
+        // Removing the live projectiles resends the full list, now empty, without touching pickups.
+        MatchSnapshot afterDetonation = current.Clone();
+        afterDetonation.Tick++;
+        afterDetonation.Projectiles.Clear();
+        MatchSnapshotDelta removed = SnapshotDelta.Compute(current, afterDetonation);
+        Assert.True(removed.ProjectilesChanged);
+        Assert.Empty(removed.Projectiles);
+        Assert.False(removed.PickupsChanged);
+        MatchSnapshot emptied = SnapshotDelta.Apply(current, SnapshotDelta.Decode(SnapshotDelta.Encode(removed)));
+        Assert.Empty(emptied.Projectiles);
+        Assert.Single(emptied.Pickups);
+        Assert.Equal(SnapshotCodec.Encode(afterDetonation), SnapshotCodec.Encode(emptied));
+    }
+
+    [Fact]
+    public void Delta_FlagsHeavyAndGrenadeFieldGroups()
+    {
+        var sim = new MatchSimulation(seed: 63);
+        var actor = TestCombatant.Create(1, TdmMatch.TeamA, Vec3.Zero);
+        sim.AddCombatant(actor);
+
+        // Tick 1: light swing. Holding six more ticks fires the heavy strike on tick 7.
+        MatchSnapshot beforeMelee = SnapshotCapture.From(sim);
+        var held = new[] { new InputCommand(1, 0f, 0f, 0f, 0f, melee: true) };
+        sim.Tick(held);
+        MatchSnapshot afterLight = SnapshotCapture.From(sim);
+        MatchSnapshotDelta lightDelta = SnapshotDelta.Compute(beforeMelee, afterLight);
+        CombatantDelta lightChange = lightDelta.Changes.Single(c => c.Id == 1);
+        Assert.True((lightChange.Changed & SnapshotField.Melee) != 0);
+        Assert.True((lightChange.Changed & SnapshotField.Heavy) == 0);
+        MatchSnapshot lightRebuilt = SnapshotDelta.Apply(
+            beforeMelee,
+            SnapshotDelta.Decode(SnapshotDelta.Encode(lightDelta)));
+        Assert.Equal(SnapshotCodec.Encode(afterLight), SnapshotCodec.Encode(lightRebuilt));
+
+        for (int i = 0; i < 6; i++) sim.Tick(held);
+        MatchSnapshot afterHeavy = SnapshotCapture.From(sim);
+        Assert.Equal(1, actor.HeavyAttackCount);
+        CombatantSnapshot heavyState = afterHeavy.Find(1)!;
+        Assert.Equal(1, heavyState.HeavyAttackCount);
+        Assert.True(heavyState.HeavyCooldownRemaining > 1f);
+        MatchSnapshotDelta heavyDelta = SnapshotDelta.Compute(afterLight, afterHeavy);
+        CombatantDelta heavyChange = heavyDelta.Changes.Single(c => c.Id == 1);
+        Assert.True((heavyChange.Changed & SnapshotField.Heavy) != 0);
+        MatchSnapshot heavyRebuilt = SnapshotDelta.Apply(
+            afterLight,
+            SnapshotDelta.Decode(SnapshotDelta.Encode(heavyDelta)));
+        Assert.Equal(SnapshotCodec.Encode(afterHeavy), SnapshotCodec.Encode(heavyRebuilt));
+
+        // Pressing grenade starts the cook; releasing throws it and sets the cooldown.
+        MatchSnapshot beforeGrenade = SnapshotCapture.From(sim);
+        sim.Tick(new[] { new InputCommand(1, 0f, 0f, 0f, 0f, grenade: true) });
+        MatchSnapshot cooking = SnapshotCapture.From(sim);
+        CombatantSnapshot cookingState = cooking.Find(1)!;
+        Assert.True(cookingState.IsCookingGrenade);
+        Assert.Equal(1, cookingState.Grenades);
+        Assert.Equal(0f, cookingState.GrenadeChargeSeconds, 3);
+        Assert.Equal(GrenadeKind.Frag, cookingState.GrenadeKind);
+        MatchSnapshotDelta cookDelta = SnapshotDelta.Compute(beforeGrenade, cooking);
+        CombatantDelta cookChange = cookDelta.Changes.Single(c => c.Id == 1);
+        Assert.True((cookChange.Changed & SnapshotField.Grenade) != 0);
+        Assert.Equal(0f, cookChange.Value!.GrenadeChargeSeconds, 3);
+        MatchSnapshot cookRebuilt = SnapshotDelta.Apply(
+            beforeGrenade,
+            SnapshotDelta.Decode(SnapshotDelta.Encode(cookDelta)));
+        Assert.Equal(SnapshotCodec.Encode(cooking), SnapshotCodec.Encode(cookRebuilt));
+
+        sim.Tick(new[] { InputCommand.Idle(1) });
+        MatchSnapshot thrown = SnapshotCapture.From(sim);
+        CombatantSnapshot thrownState = thrown.Find(1)!;
+        Assert.False(thrownState.IsCookingGrenade);
+        Assert.Equal(0, thrownState.Grenades);
+        Assert.True(thrownState.GrenadeCooldownRemaining > 17f);
+        Assert.Single(sim.Projectiles);
+        MatchSnapshotDelta throwDelta = SnapshotDelta.Compute(cooking, thrown);
+        CombatantDelta throwChange = throwDelta.Changes.Single(c => c.Id == 1);
+        Assert.True((throwChange.Changed & SnapshotField.Grenade) != 0);
+        Assert.True(throwDelta.ProjectilesChanged);
+        Assert.Single(throwDelta.Projectiles);
+        MatchSnapshot throwRebuilt = SnapshotDelta.Apply(
+            cooking,
+            SnapshotDelta.Decode(SnapshotDelta.Encode(throwDelta)));
+        Assert.Equal(SnapshotCodec.Encode(thrown), SnapshotCodec.Encode(throwRebuilt));
+    }
+
+    [Fact]
+    public void InputLog_RoundTripsAirSlamAndGrenadeFlags()
+    {
+        MatchSimulation Create(out CombatantState actor)
+        {
+            var sim = new MatchSimulation(seed: 91) { World = new WorldGrid(-10f, -10f, 1f, 20, 20) };
+            actor = TestCombatant.Create(1, TdmMatch.TeamA, new Vec3(0f, 6f, 0f));
+            sim.AddCombatant(actor);
+            return sim;
+        }
+
+        MatchSimulation original = Create(out _);
+        var recorder = new MatchRecorder(original);
+        var first = new InputCommand(1, 0f, 0f, 0f, 0f, airSlam: true, grenade: true);
+        recorder.Tick(new[] { first });
+        for (int i = 0; i < 20; i++) recorder.Tick(new[] { InputCommand.Idle(1) });
+
+        byte[] encoded = recorder.Log.Encode();
+        InputLog decoded = InputLog.Decode(encoded);
+        InputCommand logged = decoded.Frames[0].Inputs[0];
+        Assert.True(logged.AirSlam);
+        Assert.True(logged.Grenade);
+        Assert.False(logged.Melee);
+        Assert.False(logged.Swap);
+        Assert.Equal(21, decoded.Frames.Count);
+
+        MatchSimulation replay = Create(out _);
+        uint replayHash = ReplayRunner.Run(replay, decoded);
+        Assert.Equal(original.StateHash(), replayHash);
+        Assert.Equal(original.TickCount, replay.TickCount);
+    }
+
+    private static void Rechecksum(byte[] bytes)
+    {
+        int payloadLength = bytes.Length - 4;
+        uint hash = 2166136261u;
+        for (int i = 0; i < payloadLength; i++)
+        {
+            hash ^= bytes[i];
+            hash *= 16777619u;
+        }
+
+        bytes[payloadLength] = (byte)hash;
+        bytes[payloadLength + 1] = (byte)(hash >> 8);
+        bytes[payloadLength + 2] = (byte)(hash >> 16);
+        bytes[payloadLength + 3] = (byte)(hash >> 24);
+    }
+
     private static AbilitySpec CreateZoneSpec(float durationSeconds = 2f)
     {
         return new AbilitySpec(

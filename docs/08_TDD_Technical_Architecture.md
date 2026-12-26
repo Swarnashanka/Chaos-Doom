@@ -787,10 +787,11 @@ gameplay rewrite.
 
 Verified in batch mode:
 
-- EditMode: 11/11 tests (core simulation, replication, catalog loading and
-  resolution, loadout construction).
-- PlayMode: 2 offline tests pass every run (auto-bootstrap creates eight
-  combatants, all kits resolve, the tick counter advances at 30 Hz). Three
+- EditMode: 38/38 tests (core simulation, combat depth, replication, catalog loading and
+  resolution, loadout construction, weapon assets).
+- PlayMode: 8 offline tests pass every run (auto-bootstrap creates eight
+  combatants and resolves every kit, human views and mounted weapons, Riftyard
+  collision baking, sidearm swap/melee animation, touch buttons, menu flow). Three
   `[Explicit]` live-cloud probes cover plain Fusion connectivity, the
   authoritative host session, and a host+client snapshot replication run; they
   skip unless invoked from the Test Runner or by test filter.

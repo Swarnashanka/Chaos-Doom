@@ -765,10 +765,11 @@ Construction notes:
   every primary) and warns if a grip stops aiming forward.
 - **Loadouts and known follow-ups:** `HeroLoadoutFactory.DefaultWeaponId` gives
   the Lobber to Supports (Lumen, Oasis), the Pocket Storm to Assassins, the
-  Longlook to Marksmen and the VK-7 to Tanks/Fighters. The Lobber's catalog
-  splash fields (60 splash / 3.5 m) are not simulated yet - it currently lands
-  direct hits like the hitscan primaries, the prototypes inherit the shared
-  Pistol idle/shoot/reload clips, and the sidearm has no authored mesh yet.
+  Longlook to Marksmen and the VK-7 to Tanks/Fighters. Lobber bombs and
+  Boomtube rockets now fire as ballistic projectiles with full splash resolution
+  (see `docs/02_Combat_Weapons.md` section 10); the prototype primaries inherit
+  the shared Pistol idle/shoot/reload clips, and the sidearm has no authored
+  mesh yet.
 
 #### 13.4.4 Prototype Kestrel rig — in-game hero model
 

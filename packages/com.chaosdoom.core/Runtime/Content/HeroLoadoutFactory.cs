@@ -71,7 +71,14 @@ namespace ChaosDoom.Core.Content
                 dto.Magazine,
                 dto.ReloadSeconds,
                 spreadDegrees: spread,
-                moveSpeedMultiplier: moveSpeed);
+                moveSpeedMultiplier: moveSpeed,
+                splashDamage: dto.SplashDamage,
+                splashRadius: dto.SplashRadius,
+                splashFalloffMin: dto.SplashFalloffMin > 0f ? dto.SplashFalloffMin : 0.25f,
+                selfDamageMultiplier: dto.SelfDamageMultiplier,
+                projectileSpeed: dto.ProjectileSpeed,
+                bounceCount: dto.BounceCount,
+                knockback: dto.Knockback);
         }
 
         /// <summary>
@@ -109,7 +116,23 @@ namespace ChaosDoom.Core.Content
                 weapon: BuildWeapon(weapons, hero.Role, rosterIndex),
                 spawnPoint: spawnPoint,
                 abilities: AbilityCatalogLoader.BuildLoadout(abilities, hero.Id),
-                sidearm: BuildSidearm(weapons));
+                sidearm: BuildSidearm(weapons),
+                grenadeKind: DefaultGrenade(rosterIndex));
+        }
+
+        /// <summary>
+        /// Cycles the three grenade types across roster slots so a match always
+        /// has Frag, Flash and Sticky grenades in play. Slot 0 (the player's
+        /// default pick) carries Frag.
+        /// </summary>
+        public static GrenadeKind DefaultGrenade(int rosterIndex)
+        {
+            return (Math.Abs(rosterIndex) % 3) switch
+            {
+                1 => GrenadeKind.Flash,
+                2 => GrenadeKind.Sticky,
+                _ => GrenadeKind.Frag
+            };
         }
     }
 }

@@ -36,7 +36,7 @@ namespace ChaosDoom.Core.Replication
     /// </summary>
     public static class MatchProtocol
     {
-        public const byte Version = 1;
+        public const byte Version = 2;
         public const int HeaderBytes = 2;
 
         public static byte[] EncodeKeyframe(MatchSnapshot snapshot)

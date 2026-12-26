@@ -87,6 +87,74 @@ namespace ChaosDoom.Core.Simulation
         /// <summary>Monotonic swing counter so snapshots can detect remote melee animations.</summary>
         public int MeleeAttackCount { get; private set; }
 
+        // ---- Rift Fist heavy strike and air slam (GDD 02 §5.2) ----
+
+        public const float HeavyMeleeWindupSeconds = 0.2f;
+        public const float HeavyMeleeCooldownSeconds = 1.2f;
+        public const float HeavyMeleeRange = 2.2f;
+        public const float HeavyMeleeDamage = 50f;
+
+        public const float AirSlamCooldownSeconds = 1.0f;
+        public const float AirSlamRadius = 2.5f;
+        public const float AirSlamDamage = 40f;
+
+        /// <summary>The slam is only available while more than 4 m above the ground.</summary>
+        public const float AirSlamMinHeight = 4f;
+
+        /// <summary>Remaining cooldown before the next heavy strike.</summary>
+        public float HeavyCooldownRemaining { get; private set; }
+
+        /// <summary>Remaining cooldown before the next air slam.</summary>
+        public float AirSlamCooldownRemaining { get; private set; }
+
+        /// <summary>True while the combatant is spiking downward from an air slam.</summary>
+        public bool IsAirSlamming { get; private set; }
+
+        /// <summary>Monotonic heavy strike counter for remote animation.</summary>
+        public int HeavyAttackCount { get; private set; }
+
+        /// <summary>Monotonic air slam counter for remote animation.</summary>
+        public int AirSlamCount { get; private set; }
+
+        /// <summary>How long the melee input has been held without release.</summary>
+        internal float MeleeHoldSeconds { get; set; }
+
+        /// <summary>True once the current melee hold has already produced its heavy strike.</summary>
+        internal bool HeavyFiredThisHold { get; set; }
+        internal bool MeleeHeld { get; set; }
+
+        // ---- Grenades (GDD 02 §5.3) ----
+
+        public GrenadeKind GrenadeKind { get; }
+
+        /// <summary>Grenades currently carried (max <see cref="GrenadeRules.MaxGrenades"/>).</summary>
+        public int Grenades { get; private set; } = GrenadeRules.MaxGrenades;
+
+        public float GrenadeCooldownRemaining { get; private set; }
+
+        /// <summary>Seconds the grenade throw has been charged/cooked.</summary>
+        public float GrenadeChargeSeconds { get; private set; }
+
+        public bool IsCookingGrenade { get; private set; }
+
+        /// <summary>Seconds left before the cooking grenade detonates in hand.</summary>
+        public float GrenadeFuseRemaining =>
+            IsCookingGrenade
+                ? MathF.Max(0f, GrenadeRules.FuseSeconds(GrenadeKind) - GrenadeChargeSeconds)
+                : GrenadeRules.FuseSeconds(GrenadeKind);
+
+        /// <summary>Monotonic counter of thrown + cooked-off grenades.</summary>
+        public int GrenadeThrowCount { get; private set; }
+
+        private bool _grenadeHeld;
+
+        internal enum GrenadeTrigger
+        {
+            None = 0,
+            Throw = 1,
+            CookOff = 2
+        }
+
         public bool IsSwapping => SwapRemaining > 0f;
         public bool CanMelee => IsAlive && SwapRemaining <= 0f && MeleeCooldownRemaining <= 0f && Statuses.CanMove;
 
@@ -143,7 +211,8 @@ namespace ChaosDoom.Core.Simulation
             float maxFallSpeed = 30f,
             AbilityLoadout? abilities = null,
             float maxShield = 0f,
-            WeaponState? sidearm = null)
+            WeaponState? sidearm = null,
+            GrenadeKind grenadeKind = GrenadeKind.Frag)
         {
             if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
             if (team < 0) throw new ArgumentOutOfRangeException(nameof(team));
@@ -176,6 +245,7 @@ namespace ChaosDoom.Core.Simulation
             JumpVelocity = jumpVelocity;
             JetpackAcceleration = jetpackAcceleration;
             MaxFallSpeed = maxFallSpeed;
+            GrenadeKind = grenadeKind;
 
             Health = new HealthState(maxHealth, maxShield);
             Jetpack = new JetpackState();
@@ -212,6 +282,9 @@ namespace ChaosDoom.Core.Simulation
 
             if (SwapRemaining > 0f) SwapRemaining = MathF.Max(0f, SwapRemaining - deltaTime);
             if (MeleeCooldownRemaining > 0f) MeleeCooldownRemaining = MathF.Max(0f, MeleeCooldownRemaining - deltaTime);
+            if (HeavyCooldownRemaining > 0f) HeavyCooldownRemaining = MathF.Max(0f, HeavyCooldownRemaining - deltaTime);
+            if (AirSlamCooldownRemaining > 0f) AirSlamCooldownRemaining = MathF.Max(0f, AirSlamCooldownRemaining - deltaTime);
+            if (GrenadeCooldownRemaining > 0f) GrenadeCooldownRemaining = MathF.Max(0f, GrenadeCooldownRemaining - deltaTime);
             if (MeleeComboWindowRemaining > 0f)
             {
                 MeleeComboWindowRemaining = MathF.Max(0f, MeleeComboWindowRemaining - deltaTime);
@@ -300,6 +373,161 @@ namespace ChaosDoom.Core.Simulation
             return step;
         }
 
+        /// <summary>
+        /// True when a heavy Rift Fist strike can start: alive, not swapping,
+        /// heavy cooldown ready and able to act.
+        /// </summary>
+        public bool CanHeavyMelee =>
+            IsAlive && SwapRemaining <= 0f && HeavyCooldownRemaining <= 0f && Statuses.CanAct && !IsAirSlamming;
+
+        /// <summary>Starts the 50-damage heavy strike (1.2 s cooldown, breaks shields).</summary>
+        internal bool BeginHeavyMelee()
+        {
+            if (!CanHeavyMelee) return false;
+
+            HeavyAttackCount++;
+            HeavyCooldownRemaining = HeavyMeleeCooldownSeconds;
+            return true;
+        }
+
+        /// <summary>Rift Fist heavy strikes break the victim's shield and overshield.</summary>
+        internal void BreakShields()
+        {
+            Overshield = 0f;
+            OvershieldRemaining = 0f;
+            Health.BreakShield();
+        }
+
+        /// <summary>Height of the feet above the highest support surface underneath.</summary>
+        public float HeightAboveSupport()
+        {
+            float support = World is null ? 0f : World.SupportHeightAt(Position.X, Position.Z, Position.Y, 0f);
+            return MathF.Max(0f, Position.Y - support);
+        }
+
+        /// <summary>True when the air slam is off cooldown and high enough above ground.</summary>
+        public bool CanAirSlam =>
+            IsAlive && !IsGrounded && !IsAirSlamming && SwapRemaining <= 0f
+            && AirSlamCooldownRemaining <= 0f && Statuses.CanAct
+            && HeightAboveSupport() > AirSlamMinHeight;
+
+        /// <summary>Starts the downward spike that resolves as a 2.5 m landing slam.</summary>
+        internal bool BeginAirSlam()
+        {
+            if (!CanAirSlam) return false;
+
+            IsAirSlamming = true;
+            AirSlamCount++;
+            AirSlamCooldownRemaining = AirSlamCooldownSeconds;
+            Velocity = new Vec3(0f, -MaxFallSpeed, 0f);
+            return true;
+        }
+
+        internal void EndAirSlam() => IsAirSlamming = false;
+
+        /// <summary>Heavy cooldown / slam reset when a spawn happens.</summary>
+        private void ResetMeleeKit()
+        {
+            MeleeCooldownRemaining = 0f;
+            MeleeComboStep = 0;
+            MeleeComboWindowRemaining = 0f;
+            MeleeHoldSeconds = 0f;
+            HeavyFiredThisHold = false;
+            MeleeHeld = false;
+            HeavyCooldownRemaining = 0f;
+            AirSlamCooldownRemaining = 0f;
+            IsAirSlamming = false;
+        }
+
+        private void ResetGrenadeKit()
+        {
+            Grenades = GrenadeRules.MaxGrenades;
+            GrenadeCooldownRemaining = 0f;
+            GrenadeChargeSeconds = 0f;
+            IsCookingGrenade = false;
+            _grenadeHeld = false;
+        }
+
+        /// <summary>True when the combatant can start charging a grenade throw.</summary>
+        public bool CanStartGrenade =>
+            IsAlive && Grenades > 0 && GrenadeCooldownRemaining <= 0f && SwapRemaining <= 0f
+            && Statuses.CanAct && !IsCookingGrenade;
+
+        /// <summary>
+        /// Advances the held-grenade state for this tick. Press starts the cook
+        /// timer, continued holding charges the throw (and cooks it off once the
+        /// fuse expires), and release returns <see cref="GrenadeTrigger.Throw"/>
+        /// with how many seconds the grenade was cooked/charged.
+        /// </summary>
+        internal GrenadeTrigger AdvanceGrenade(in InputCommand input, float deltaTime, out float chargeSeconds)
+        {
+            chargeSeconds = 0f;
+            if (!IsAlive)
+            {
+                CancelGrenadeCook();
+                return GrenadeTrigger.None;
+            }
+
+            bool held = input.Grenade;
+            bool wasHeld = _grenadeHeld;
+            _grenadeHeld = held;
+
+            if (IsCookingGrenade && (!Statuses.CanAct || SwapRemaining > 0f))
+            {
+                IsCookingGrenade = false;
+                GrenadeChargeSeconds = 0f;
+            }
+
+            if (held && !wasHeld && CanStartGrenade)
+            {
+                IsCookingGrenade = true;
+                GrenadeChargeSeconds = 0f;
+                return GrenadeTrigger.None;
+            }
+
+            if (!IsCookingGrenade) return GrenadeTrigger.None;
+
+            if (held)
+            {
+                GrenadeChargeSeconds += deltaTime;
+                if (GrenadeChargeSeconds >= GrenadeRules.FuseSeconds(GrenadeKind))
+                {
+                    FinishGrenade(out chargeSeconds);
+                    return GrenadeTrigger.CookOff;
+                }
+
+                return GrenadeTrigger.None;
+            }
+
+            FinishGrenade(out chargeSeconds);
+            return GrenadeTrigger.Throw;
+        }
+
+        private void FinishGrenade(out float chargeSeconds)
+        {
+            chargeSeconds = GrenadeChargeSeconds;
+            GrenadeChargeSeconds = 0f;
+            IsCookingGrenade = false;
+            Grenades = Math.Max(0, Grenades - 1);
+            GrenadeCooldownRemaining = GrenadeRules.CooldownSeconds(GrenadeKind);
+            GrenadeThrowCount++;
+        }
+
+        internal void CancelGrenadeCook()
+        {
+            IsCookingGrenade = false;
+            GrenadeChargeSeconds = 0f;
+            _grenadeHeld = false;
+        }
+
+        /// <summary>Ammo pickup effect: restores the carried grenade.</summary>
+        internal bool RefillGrenade()
+        {
+            if (Grenades >= GrenadeRules.MaxGrenades) return false;
+            Grenades = GrenadeRules.MaxGrenades;
+            return true;
+        }
+
         public void ApplyEffect(in StatusEffect effect) => Statuses.Apply(effect);
 
         /// <summary>Restores health, capped at max. Returns the amount actually healed.</summary>
@@ -385,6 +613,30 @@ namespace ChaosDoom.Core.Simulation
             Position = new Vec3(x, feetY, z);
         }
 
+        /// <summary>
+        /// Explosive knockback: slides the combatant horizontally with the same
+        /// world collision as <see cref="ApplyDisplacement"/> and adds an upward
+        /// velocity kick (full for the owner's own rocket jump, scaled for
+        /// enemies and allies). Replaces any downward velocity so a grounded
+        /// target is visibly launched.
+        /// </summary>
+        internal void ApplyKnockback(Vec3 horizontal, float upwardSpeed)
+        {
+            if (!IsAlive) return;
+
+            if (horizontal.X != 0f || horizontal.Z != 0f)
+            {
+                ApplyDisplacement(horizontal);
+            }
+
+            if (upwardSpeed > 0f)
+            {
+                float vy = MathF.Max(Velocity.Y, upwardSpeed);
+                Velocity = new Vec3(0f, vy, 0f);
+                IsGrounded = false;
+            }
+        }
+
         /// <summary>Records a kill and returns the victim to the respawn queue.</summary>
         internal void RegisterKill()
         {
@@ -400,10 +652,9 @@ namespace ChaosDoom.Core.Simulation
             Sidearm.Reset();
             ActiveWeaponSlot = WeaponSlot.Primary;
             SwapRemaining = 0f;
-            MeleeCooldownRemaining = 0f;
-            MeleeComboStep = 0;
-            MeleeComboWindowRemaining = 0f;
+            ResetMeleeKit();
             _swapHeld = false;
+            ResetGrenadeKit();
             Statuses.Clear();
             Overshield = 0f;
             OvershieldRemaining = 0f;
@@ -431,10 +682,9 @@ namespace ChaosDoom.Core.Simulation
             Sidearm.Reset();
             ActiveWeaponSlot = WeaponSlot.Primary;
             SwapRemaining = 0f;
-            MeleeCooldownRemaining = 0f;
-            MeleeComboStep = 0;
-            MeleeComboWindowRemaining = 0f;
+            ResetMeleeKit();
             _swapHeld = false;
+            ResetGrenadeKit();
             Abilities.Reset();
             Statuses.Clear();
             Overshield = 0f;
@@ -453,22 +703,32 @@ namespace ChaosDoom.Core.Simulation
             Vec3 wish = forward * input.MoveZ + right * input.MoveX;
             if (wish.SqrMagnitude > 1f) wish = wish.Normalized;
 
-            float speed = BaseSpeed * Statuses.MovementMultiplier * Weapon.MoveSpeedMultiplier;
+            bool slamming = IsAirSlamming;
+            float speed = slamming ? 0f : BaseSpeed * Statuses.MovementMultiplier * Weapon.MoveSpeedMultiplier;
             float horizontalX = wish.X * speed;
             float horizontalZ = wish.Z * speed;
 
             bool groundedBeforeStep = IsGrounded;
-            bool wantsThrust = input.Jetpack && Statuses.CanMove;
+            bool wantsThrust = !slamming && input.Jetpack && Statuses.CanMove;
             bool thrusting = Jetpack.Tick(deltaTime, wantsThrust, groundedBeforeStep);
 
             float vertical = groundedBeforeStep && Velocity.Y <= 0f ? 0f : Velocity.Y;
 
-            if (groundedBeforeStep && input.Jump && Statuses.CanMove)
+            if (slamming)
             {
-                vertical = JumpVelocity;
+                // Air slam: a hard downward spike with no horizontal drift.
+                vertical = -MaxFallSpeed;
+            }
+            else
+            {
+                if (groundedBeforeStep && input.Jump && Statuses.CanMove)
+                {
+                    vertical = JumpVelocity;
+                }
+
+                if (thrusting) vertical += JetpackAcceleration * deltaTime;
             }
 
-            if (thrusting) vertical += JetpackAcceleration * deltaTime;
             vertical -= Gravity * deltaTime;
 
             if (vertical < -MaxFallSpeed) vertical = -MaxFallSpeed;

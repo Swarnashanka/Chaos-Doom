@@ -59,7 +59,7 @@ namespace ChaosDoom.Core.Replication
     /// </summary>
     public static class SnapshotCodec
     {
-        public const byte Version = 3;
+        public const byte Version = 4;
 
         public static byte[] Encode(MatchSnapshot snapshot)
         {
@@ -80,6 +80,8 @@ namespace ChaosDoom.Core.Replication
             }
 
             WriteZones(writer, snapshot.Zones);
+            WriteProjectiles(writer, snapshot.Projectiles);
+            WritePickups(writer, snapshot.Pickups);
 
             writer.WriteChecksum();
             return writer.ToArray();
@@ -115,6 +117,8 @@ namespace ChaosDoom.Core.Replication
             }
 
             snapshot.Zones = ReadZones(reader);
+            snapshot.Projectiles = ReadProjectiles(reader);
+            snapshot.Pickups = ReadPickups(reader);
 
             reader.VerifyChecksum();
             reader.EnsureFullyConsumed();
@@ -147,6 +151,16 @@ namespace ChaosDoom.Core.Replication
             writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.MeleeCooldownRemaining));
             writer.WriteByte((byte)combatant.MeleeComboStep);
             writer.WriteVarUInt((uint)combatant.MeleeAttackCount);
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.HeavyCooldownRemaining));
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.AirSlamCooldownRemaining));
+            writer.WriteByte(combatant.IsAirSlamming ? (byte)1 : (byte)0);
+            writer.WriteVarUInt((uint)combatant.HeavyAttackCount);
+            writer.WriteVarUInt((uint)combatant.AirSlamCount);
+            writer.WriteByte((byte)combatant.GrenadeKind);
+            writer.WriteVarUInt((uint)combatant.Grenades);
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.GrenadeCooldownRemaining));
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.GrenadeChargeSeconds));
+            writer.WriteByte(combatant.IsCookingGrenade ? (byte)1 : (byte)0);
             WriteStatuses(writer, combatant.Statuses);
             WriteAbilities(writer, combatant.Abilities);
         }
@@ -178,12 +192,32 @@ namespace ChaosDoom.Core.Replication
                 SwapRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
                 MeleeCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
                 MeleeComboStep = reader.ReadByte(),
-                MeleeAttackCount = (int)reader.ReadVarUInt()
+                MeleeAttackCount = (int)reader.ReadVarUInt(),
+                HeavyCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                AirSlamCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                IsAirSlamming = reader.ReadByte() != 0,
+                HeavyAttackCount = (int)reader.ReadVarUInt(),
+                AirSlamCount = (int)reader.ReadVarUInt(),
+                GrenadeKind = (GrenadeKind)reader.ReadByte(),
+                Grenades = (int)reader.ReadVarUInt(),
+                GrenadeCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                GrenadeChargeSeconds = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
+                IsCookingGrenade = reader.ReadByte() != 0
             };
 
             if (!Enum.IsDefined(typeof(WeaponSlot), combatant.ActiveWeaponSlot))
             {
                 throw new FormatException($"Unknown weapon slot {(int)combatant.ActiveWeaponSlot}.");
+            }
+
+            if (!Enum.IsDefined(typeof(GrenadeKind), combatant.GrenadeKind))
+            {
+                throw new FormatException($"Unknown grenade kind {(int)combatant.GrenadeKind}.");
+            }
+
+            if (combatant.Grenades < 0 || combatant.Grenades > 16)
+            {
+                throw new FormatException("Invalid grenade count.");
             }
 
             combatant.Statuses = ReadStatuses(reader);
@@ -357,6 +391,126 @@ namespace ChaosDoom.Core.Replication
             }
 
             return zone;
+        }
+
+        internal static void WriteProjectiles(SnapshotWriter writer, List<ProjectileSnapshot> projectiles)
+        {
+            writer.WriteVarUInt((uint)projectiles.Count);
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                ProjectileSnapshot p = projectiles[i];
+                writer.WriteVarUInt((uint)p.Id);
+                writer.WriteByte((byte)p.Kind);
+                writer.WriteString(p.SourceId);
+                writer.WriteVarUInt((uint)p.OwnerId);
+                writer.WriteVarUInt((uint)p.Team);
+                WritePosition(writer, p.Position);
+                WritePosition(writer, p.Velocity);
+                writer.WriteVarUInt((uint)SnapshotQuantization.Position(p.Radius));
+                writer.WriteVarUInt((uint)SnapshotQuantization.Position(p.RemainingRange));
+                writer.WriteVarInt(p.FuseRemaining < 0f ? -1 : SnapshotQuantization.Ticks(p.FuseRemaining));
+                writer.WriteByte(p.Landed ? (byte)1 : (byte)0);
+                writer.WriteByte(p.Stuck ? (byte)1 : (byte)0);
+                writer.WriteVarInt(p.StuckTargetId);
+                WritePosition(writer, p.ConeDirection);
+            }
+        }
+
+        internal static List<ProjectileSnapshot> ReadProjectiles(SnapshotReader reader)
+        {
+            int count = (int)reader.ReadVarUInt();
+            if (count < 0 || count > 128) throw new FormatException("Invalid projectile count.");
+
+            var projectiles = new List<ProjectileSnapshot>(count);
+            for (int i = 0; i < count; i++)
+            {
+                var p = new ProjectileSnapshot
+                {
+                    Id = (int)reader.ReadVarUInt(),
+                    Kind = (ProjectileKind)reader.ReadByte(),
+                    SourceId = reader.ReadString(),
+                    OwnerId = (int)reader.ReadVarUInt(),
+                    Team = (int)reader.ReadVarUInt(),
+                    Position = ReadPosition(reader),
+                    Velocity = ReadPosition(reader),
+                    Radius = SnapshotQuantization.DequantizePosition((int)reader.ReadVarUInt()),
+                    RemainingRange = SnapshotQuantization.DequantizePosition((int)reader.ReadVarUInt())
+                };
+
+                int fuse = reader.ReadVarInt();
+                p.FuseRemaining = fuse < 0 ? -1f : SnapshotQuantization.DequantizeTicks(fuse);
+                p.Landed = reader.ReadByte() != 0;
+                p.Stuck = reader.ReadByte() != 0;
+                p.StuckTargetId = reader.ReadVarInt();
+                p.ConeDirection = ReadPosition(reader);
+
+                if (!Enum.IsDefined(typeof(ProjectileKind), p.Kind))
+                {
+                    throw new FormatException($"Unknown projectile kind {(int)p.Kind}.");
+                }
+
+                if (p.Radius <= 0f || p.RemainingRange < 0f || p.OwnerId < 0 || p.Team < 0)
+                {
+                    throw new FormatException("Invalid projectile header.");
+                }
+
+                projectiles.Add(p);
+            }
+
+            return projectiles;
+        }
+
+        internal static void WritePickups(SnapshotWriter writer, List<PickupSnapshot> pickups)
+        {
+            writer.WriteVarUInt((uint)pickups.Count);
+            for (int i = 0; i < pickups.Count; i++)
+            {
+                PickupSnapshot p = pickups[i];
+                writer.WriteVarUInt((uint)p.Id);
+                writer.WriteVarUInt((uint)p.Kind);
+                WritePosition(writer, p.Position);
+                writer.WriteVarUInt((uint)SnapshotQuantization.Position(p.Radius));
+                byte flags = 0;
+                if (p.IsAvailable) flags |= 1 << 0;
+                if (p.IsLocked) flags |= 1 << 1;
+                writer.WriteByte(flags);
+                writer.WriteVarUInt((uint)SnapshotQuantization.ZoneTime(p.LockRemaining));
+                writer.WriteVarUInt((uint)SnapshotQuantization.ZoneTime(p.RespawnRemaining));
+            }
+        }
+
+        internal static List<PickupSnapshot> ReadPickups(SnapshotReader reader)
+        {
+            int count = (int)reader.ReadVarUInt();
+            if (count < 0 || count > 128) throw new FormatException("Invalid pickup count.");
+
+            var pickups = new List<PickupSnapshot>(count);
+            for (int i = 0; i < count; i++)
+            {
+                var p = new PickupSnapshot
+                {
+                    Id = (int)reader.ReadVarUInt(),
+                    Kind = (PickupKind)reader.ReadVarUInt(),
+                    Position = ReadPosition(reader),
+                    Radius = SnapshotQuantization.DequantizePosition((int)reader.ReadVarUInt())
+                };
+
+                byte flags = reader.ReadByte();
+                if ((flags & ~0x03) != 0) throw new FormatException("Unknown pickup flags.");
+                p.IsAvailable = (flags & (1 << 0)) != 0;
+                p.IsLocked = (flags & (1 << 1)) != 0;
+                p.LockRemaining = SnapshotQuantization.DequantizeZoneTime((int)reader.ReadVarUInt());
+                p.RespawnRemaining = SnapshotQuantization.DequantizeZoneTime((int)reader.ReadVarUInt());
+
+                if (!Enum.IsDefined(typeof(PickupKind), p.Kind) || p.Radius <= 0f)
+                {
+                    throw new FormatException("Invalid pickup header.");
+                }
+
+                pickups.Add(p);
+            }
+
+            return pickups;
         }
 
         private static void WriteEffect(SnapshotWriter writer, AbilityEffect effect)

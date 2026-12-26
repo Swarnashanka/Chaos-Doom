@@ -25,7 +25,7 @@ namespace ChaosDoom.Core.Replication
     /// </summary>
     public sealed class InputLog
     {
-        public const byte Version = 2;
+        public const byte Version = 3;
 
         public int Seed { get; set; }
         public int ScoreLimit { get; set; } = 30;

@@ -41,11 +41,20 @@ namespace ChaosDoom.Data
         [Range(0f, 1f)] public float adsSpreadMultiplier = 0.55f;
         [Range(0f, 1f)] public float adsMoveMultiplier = 0.75f;
 
+        [Header("Handling")]
+        [Range(0.1f, 1.5f)] public float moveSpeedMultiplier = 1f;
+
         [Header("Explosive")]
         [Min(0f)] public float splashRadius;
         [Min(0f)] public float splashCoreRadius = 0.5f;
         [Range(0f, 1f)] public float splashMinimumPercent = 0.2f;
+        [Tooltip("Fraction of splash damage kept at the outer edge of the blast.")]
+        [Range(0f, 1f)] public float splashFalloffMin = 0.25f;
         [Range(0f, 1f)] public float selfDamageMultiplier = 0.4f;
+        [Tooltip("Surfaces the round bounces off before detonating (Lobber bombs).")]
+        [Min(0)] public int bounceCount;
+        [Tooltip("Explosion knockback impulse in metres.")]
+        [Min(0f)] public float knockback;
 
         [Header("Mastery")]
         [Range(1, 20)] public int masteryLevels = 20;

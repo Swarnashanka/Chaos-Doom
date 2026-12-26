@@ -649,32 +649,55 @@ slice of this document:
   locks firing and melee until the raise completes; respawn resets to the primary
   with full magazines.
 - **Controls:** desktop uses `1` / `2` to select primary / sidearm, `Tab` to
-  toggle, `V` for Rift Fist; touch adds a `SWAP` button and a `MELEE` button
-  beside the existing movement, fire, reload and ability cluster.
-- **Rift Fist combo:** the three light attacks (22 / 22 / 35 damage,
+  toggle, `V` for Rift Fist (tap = light, hold = heavy wind-up), `G` held to
+  cook / released to throw the grenade, and `C` for the airborne air slam;
+  touch adds `SWAP`, `MELEE`, `GRENADE` and `SLAM` buttons beside the existing
+  movement, fire, reload and ability cluster.
+- **Rift Fist:** the three light attacks (22 / 22 / 35 damage,
   1.8 / 1.8 / 2.0 m, 0.35 / 0.35 / 0.6 s cooldown, 0.7 s combo window, 55 degree
-  cone, 0.35 m lunge, 2.5 m step-3 knockback) are simulated in `MatchSimulation`.
-  Hits grant +8% ultimate and kills +15%.
-- **Replication:** snapshots and deltas carry active slot, active weapon id,
-  swap lock, melee cooldown, combo step and a monotonic melee attack counter;
-  client input packets carry `melee` and `swap` flags; input logs record them too.
+  cone, 0.35 m lunge, 2.5 m step-3 knockback) are simulated in `MatchSimulation`,
+  plus the heavy strike (0.2 s hold wind-up, 50 damage, 2.2 m, 1.2 s cooldown,
+  breaks shields, 0.5 m lunge) and the air slam (C while more than 4 m above
+  support, spikes down on landing for 40 damage in a 2.5 m radius, 1.0 s
+  cooldown). Hits grant +8% ultimate and kills +15%, and damage dealt feeds
+  ultimate charge.
+- **Grenades, explosives and pickups:** every loadout carries one of Frag,
+  Flash or Sticky (assigned by roster index). Lobber bombs and Boomtube rockets
+  are simulated as true ballistic projectiles with 25%-floor linear splash
+  falloff, 40% self damage, full self knockback (rocket jumps), friendly fire
+  off / half ally knockback, Flash cone blindness, Sticky slow, and 5 s kill /
+  20% assist attribution. Ammo, health and fuel pickups respawn on timed pads
+  with a 2 s spawn-lock; the Riftyard places six of them at fixed simulation
+  ids shared by offline, host and dedicated server.
+- **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` gives Supports the Lobber
+  (Lumen and Oasis in the MVP roster), Assassins the Pocket Storm, Marksmen the
+  Longlook, and Tanks/Fighters the VK-7 (or Longlook on every third slot).
+- **Replication:** snapshots and deltas (protocol v4, input log v3) carry the
+  full combat-depth state: active slot, weapon id, swap lock, light / heavy /
+  air-slam cooldowns and counters, grenade kind, count, cook charge and
+  cooldown, over-shield and statuses, plus the live projectile and pickup lists;
+  client input packets carry `melee`, `swap`, `airSlam` and `grenade` flags and
+  reject unknown bits; input logs replay to identical state hashes.
 - **Presentation:** the humanoid mounts a per-weapon grip profile. All twelve
   primaries use their own baked prototype prefabs (`Resources/Weapons/`,
   authority: `ArtSource/scripts/weapon_export.py` + `weapon_textures.py`,
   `Editor/WeaponPipeline.cs`), each exported at real-world size on the shared
   muzzle -X / top rail +Z / palm-origin convention and mounted at unit scale;
   the M1 Tap uses a procedural sidearm placeholder. It
-  lowers the weapon during swaps and punches, plays masked `Melee1/2/3` clips on
-  the upper-body layer, spawns pooled tracer and muzzle-flash effects, and
-  shows weapon, ammo and swap/melee state in the HUD and Fusion panel.
-- **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` gives Supports the Lobber
-  (Lumen and Oasis in the MVP roster), Assassins the Pocket Storm, Marksmen the
-  Longlook, and Tanks/Fighters the VK-7 (or Longlook on every third slot).
-- **Fusion path:** input packets forward swap/melee; host and client views show
-  the raised slot and melee swing; the Fusion HUD lists weapon, ammo, state and
-  Rift Fist cooldown.
+  lowers the weapon during swaps, punches, plays masked `Melee1/2/3` clips on
+  the upper-body layer (heavy and air slam reuse the finisher swing),
+  renders projectile and pickup views, and spawns pooled tracer, muzzle-flash,
+  explosion, flash-bang, heavy/air-slam ring and pickup effects plus a
+  local-only grenade landing arc and blind vignette. Short procedural `AudioClip`
+  SFX (explosion, flash bang, throw, swings, slam, pickup, blind ring, hit) are
+  synthesized at boot by `ProceduralSfx` - no audio assets are shipped. The HUD
+  shows weapon, ammo, swap/melee/heavy/slam cooldowns, grenade kind/count/cook
+  state and a Flash blind overlay; the Fusion panel lists the same combat state
+  and syncs projectile/pickup views.
+- **Fusion path:** input packets forward melee (tap or hold), grenade cook
+  and air slam; host and client views sync projectiles and pickups alongside
+  combatants and zones.
 
-Still design-only in this slice: heavy melee, air slam, grenades, ammo pickups,
-explosive projectile/splash
-simulation (Lobber and Boomtube currently resolve direct hits only), and weapon
-mastery/skins.
+Still design-only in this slice: CC diminishing returns for Blind (Slow, Stun,
+Root, Silence already use the shared DR tracker), assists and the damage ledger
+are not yet folded into the snapshot state hash, and weapon mastery/skins.

@@ -86,6 +86,70 @@ namespace ChaosDoom.Core.Replication
         }
     }
 
+    /// <summary>Wire view of a live explosive round or thrown grenade.</summary>
+    public sealed class ProjectileSnapshot
+    {
+        public int Id { get; set; }
+        public ProjectileKind Kind { get; set; }
+        public string SourceId { get; set; } = string.Empty;
+        public int OwnerId { get; set; }
+        public int Team { get; set; }
+        public Vec3 Position { get; set; }
+        public Vec3 Velocity { get; set; }
+        public float Radius { get; set; }
+        public float RemainingRange { get; set; }
+        public float FuseRemaining { get; set; }
+        public bool Landed { get; set; }
+        public bool Stuck { get; set; }
+        public int StuckTargetId { get; set; } = -1;
+        public Vec3 ConeDirection { get; set; } = new Vec3(0f, 0f, 1f);
+
+        public ProjectileSnapshot Clone() => new ProjectileSnapshot
+        {
+            Id = Id,
+            Kind = Kind,
+            SourceId = SourceId,
+            OwnerId = OwnerId,
+            Team = Team,
+            Position = Position,
+            Velocity = Velocity,
+            Radius = Radius,
+            RemainingRange = RemainingRange,
+            FuseRemaining = FuseRemaining,
+            Landed = Landed,
+            Stuck = Stuck,
+            StuckTargetId = StuckTargetId,
+            ConeDirection = ConeDirection
+        };
+    }
+
+    /// <summary>Wire view of one map pickup and its respawn / spawn-lock timers.</summary>
+    public sealed class PickupSnapshot
+    {
+        public int Id { get; set; }
+        public PickupKind Kind { get; set; }
+        public Vec3 Position { get; set; }
+        public float Radius { get; set; }
+        public bool IsAvailable { get; set; }
+        public bool IsLocked { get; set; }
+        public float LockRemaining { get; set; }
+        public float RespawnRemaining { get; set; }
+
+        public bool CanCollect => IsAvailable && !IsLocked;
+
+        public PickupSnapshot Clone() => new PickupSnapshot
+        {
+            Id = Id,
+            Kind = Kind,
+            Position = Position,
+            Radius = Radius,
+            IsAvailable = IsAvailable,
+            IsLocked = IsLocked,
+            LockRemaining = LockRemaining,
+            RespawnRemaining = RespawnRemaining
+        };
+    }
+
     /// <summary>
     /// One combatant's replicated state. This is a transfer object, not the
     /// authoritative state: it can be encoded, delta-compressed, and applied to a
@@ -112,6 +176,18 @@ namespace ChaosDoom.Core.Replication
         public float MeleeCooldownRemaining { get; set; }
         public int MeleeComboStep { get; set; }
         public int MeleeAttackCount { get; set; }
+
+        // Rift Fist heavy strike / air slam and grenade kit.
+        public float HeavyCooldownRemaining { get; set; }
+        public float AirSlamCooldownRemaining { get; set; }
+        public bool IsAirSlamming { get; set; }
+        public int HeavyAttackCount { get; set; }
+        public int AirSlamCount { get; set; }
+        public GrenadeKind GrenadeKind { get; set; }
+        public int Grenades { get; set; } = GrenadeRules.MaxGrenades;
+        public float GrenadeCooldownRemaining { get; set; }
+        public float GrenadeChargeSeconds { get; set; }
+        public bool IsCookingGrenade { get; set; }
 
         public bool IsAlive { get; set; }
         public int Kills { get; set; }
@@ -146,6 +222,16 @@ namespace ChaosDoom.Core.Replication
                 MeleeCooldownRemaining = MeleeCooldownRemaining,
                 MeleeComboStep = MeleeComboStep,
                 MeleeAttackCount = MeleeAttackCount,
+                HeavyCooldownRemaining = HeavyCooldownRemaining,
+                AirSlamCooldownRemaining = AirSlamCooldownRemaining,
+                IsAirSlamming = IsAirSlamming,
+                HeavyAttackCount = HeavyAttackCount,
+                AirSlamCount = AirSlamCount,
+                GrenadeKind = GrenadeKind,
+                Grenades = Grenades,
+                GrenadeCooldownRemaining = GrenadeCooldownRemaining,
+                GrenadeChargeSeconds = GrenadeChargeSeconds,
+                IsCookingGrenade = IsCookingGrenade,
                 IsAlive = IsAlive,
                 Kills = Kills,
                 Deaths = Deaths,
@@ -178,6 +264,8 @@ namespace ChaosDoom.Core.Replication
         public bool IsOver { get; set; }
         public List<CombatantSnapshot> Combatants { get; set; } = new();
         public List<ZoneSnapshot> Zones { get; set; } = new();
+        public List<ProjectileSnapshot> Projectiles { get; set; } = new();
+        public List<PickupSnapshot> Pickups { get; set; } = new();
 
         public MatchSnapshot Clone()
         {
@@ -189,11 +277,15 @@ namespace ChaosDoom.Core.Replication
                 RemainingSeconds = RemainingSeconds,
                 IsOver = IsOver,
                 Combatants = new List<CombatantSnapshot>(Combatants.Count),
-                Zones = new List<ZoneSnapshot>(Zones.Count)
+                Zones = new List<ZoneSnapshot>(Zones.Count),
+                Projectiles = new List<ProjectileSnapshot>(Projectiles.Count),
+                Pickups = new List<PickupSnapshot>(Pickups.Count)
             };
 
             for (int i = 0; i < Combatants.Count; i++) copy.Combatants.Add(Combatants[i].Clone());
             for (int i = 0; i < Zones.Count; i++) copy.Zones.Add(Zones[i].Clone());
+            for (int i = 0; i < Projectiles.Count; i++) copy.Projectiles.Add(Projectiles[i].Clone());
+            for (int i = 0; i < Pickups.Count; i++) copy.Pickups.Add(Pickups[i].Clone());
             return copy;
         }
 
@@ -233,9 +325,11 @@ namespace ChaosDoom.Core.Replication
         Weapon = 1u << 17,
         Swap = 1u << 18,
         Melee = 1u << 19,
+        Heavy = 1u << 20,
+        Grenade = 1u << 21,
 
         /// <summary>Sentinel bit: the combatant left the match.</summary>
-        Removed = 1u << 20,
+        Removed = 1u << 22,
 
         /// <summary>Every field bit, excluding <see cref="Removed"/>.</summary>
         All = Removed - 1u
@@ -272,5 +366,13 @@ namespace ChaosDoom.Core.Replication
         /// </summary>
         public bool ZonesChanged { get; set; }
         public List<ZoneSnapshot> Zones { get; set; } = new();
+
+        /// <summary>True when the live projectile/grenade list differs from the baseline.</summary>
+        public bool ProjectilesChanged { get; set; }
+        public List<ProjectileSnapshot> Projectiles { get; set; } = new();
+
+        /// <summary>True when the pickup list or any pickup timer differs from the baseline.</summary>
+        public bool PickupsChanged { get; set; }
+        public List<PickupSnapshot> Pickups { get; set; } = new();
     }
 }

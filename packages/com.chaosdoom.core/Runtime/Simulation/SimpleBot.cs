@@ -2,6 +2,7 @@
 using System;
 using ChaosDoom.Core.Modes;
 using ChaosDoom.Core.Numerics;
+using ChaosDoom.Core.Status;
 
 namespace ChaosDoom.Core.Simulation
 {
@@ -118,6 +119,24 @@ namespace ChaosDoom.Core.Simulation
                         && distance <= self.Weapon.RangeMax
                         && !target.IsProtected;
 
+            // Break off toward a useful ammo / health / fuel pickup when one is
+            // available and unlocked nearby. The bot keeps shooting on the way.
+            PickupState? pickup = FindWantedPickup(simulation, self);
+            if (pickup is not null)
+            {
+                Vec3 toPickup = pickup.Position - self.Position;
+                float pickupFlat = MathF.Sqrt(toPickup.X * toPickup.X + toPickup.Z * toPickup.Z);
+                if (pickupFlat > 0.25f)
+                {
+                    yaw = MathF.Atan2(toPickup.X, toPickup.Z) * (180f / MathF.PI);
+                }
+
+                moveZ = 1f;
+                strafe *= 0.2f;
+                jump = jump || (pickup.Position.Y > self.Position.Y + 0.8f && pickupFlat < 3f);
+                jetpack = pickup.Position.Y > self.Position.Y + 0.8f && pickupFlat < 5f;
+            }
+
             // Request abilities on a cadence. The server rejects out-of-range or
             // untargetable casts without spending the cooldown, so the bot can ask
             // freely without encoding every hero's targeting rule.
@@ -125,12 +144,35 @@ namespace ChaosDoom.Core.Simulation
             bool ability2 = self.Abilities.Ability2 is { IsReady: true } && (tick + slot * 11) % 110 < 8;
             bool ultimate = self.UltimateReady && (tick + slot * 13) % 90 < 10;
 
-            // Rift Fist when the target is in reach, and fall back to the M1 Tap
-            // sidearm while the primary is reloading (or back to the primary
-            // once the sidearm runs dry).
+            // Charged grenade throw: hold for ~10 ticks at medium range or ~21
+            // ticks (full 20 m) at long range, then release. Nearby targets are
+            // skipped so the bot does not blow itself up.
+            int grenadePhase = (tick + slot * 13) % 240;
+            int grenadeHoldTicks = distance > 16f ? 21 : 10;
+            bool canThrowGrenade = self.Grenades > 0
+                                   && self.GrenadeCooldownRemaining <= 0f
+                                   && !target.IsProtected
+                                   && distance >= 5f
+                                   && distance <= 20f
+                                   && pickup is null;
+            bool grenade = canThrowGrenade
+                           && grenadePhase >= 20
+                           && grenadePhase < 20 + grenadeHoldTicks
+                           && !self.Statuses.IsStunned
+                           && !self.Statuses.Has(StatusEffectKind.Silence);
+
+            // Rift Fist when the target is in reach: 8-tick holds turn into the
+            // heavy strike after the 0.2 s wind-up. Also slam down on a nearby
+            // target while already high in the air.
             bool melee = distance <= 2.2f
                         && !target.IsProtected
-                        && (tick + slot * 5) % 12 < 3;
+                        && (tick + slot * 5) % 36 < 8;
+            bool airSlam = !self.IsGrounded
+                           && !self.IsAirSlamming
+                           && self.AirSlamCooldownRemaining <= 0f
+                           && self.HeightAboveSupport() > 4.2f
+                           && horizontal <= 8f
+                           && !self.Statuses.IsStunned;
             bool swap = !self.IsSwapping
                         && ((self.ActiveWeaponSlot == WeaponSlot.Primary
                              && self.PrimaryWeapon.IsReloading
@@ -155,7 +197,47 @@ namespace ChaosDoom.Core.Simulation
                 ability2: ability2,
                 ultimate: ultimate,
                 melee: melee,
-                swap: swap);
+                swap: swap,
+                airSlam: airSlam,
+                grenade: grenade);
+        }
+
+        /// <summary>
+        /// Nearest collectible pickup within reach that restores something the
+        /// bot is actually low on: health below max-50, primary magazine half
+        /// empty or missing a grenade, or fuel below 25%.
+        /// </summary>
+        private static PickupState? FindWantedPickup(MatchSimulation simulation, CombatantState self)
+        {
+            bool needsHealth = self.Health.CurrentHealth <= self.Health.MaxHealth - PickupState.HealthRestore;
+            bool needsAmmo = self.PrimaryWeapon.Ammo * 2 <= self.PrimaryWeapon.MagazineSize
+                             || self.Grenades == 0;
+            bool needsFuel = self.Jetpack.NormalizedFuel <= 0.25f;
+
+            PickupState? best = null;
+            float bestSqr = 16f * 16f;
+            for (int i = 0; i < simulation.Pickups.Count; i++)
+            {
+                PickupState pickup = simulation.Pickups[i];
+                if (!pickup.CanCollect) continue;
+
+                bool wanted = pickup.Kind switch
+                {
+                    PickupKind.Health => needsHealth,
+                    PickupKind.Ammo => needsAmmo,
+                    PickupKind.Fuel => needsFuel,
+                    _ => false
+                };
+                if (!wanted) continue;
+
+                float sqr = Vec3.SqrDistance(pickup.Position, self.Position);
+                if (sqr >= bestSqr) continue;
+
+                bestSqr = sqr;
+                best = pickup;
+            }
+
+            return best;
         }
 
         private static CombatantState? FindTarget(MatchSimulation simulation, CombatantState self)

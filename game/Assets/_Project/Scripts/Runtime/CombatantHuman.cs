@@ -74,6 +74,8 @@ namespace ChaosDoom.Runtime
         private int _previousAmmo;
         private bool _previousGrounded;
         private int _previousMeleeCount;
+        private int _previousHeavyCount;
+        private int _previousAirSlamCount;
         private float _meleeAnimRemaining;
         private float _meleeAnimDuration;
 
@@ -472,6 +474,8 @@ namespace ChaosDoom.Runtime
                 _previousAmmo = state.Weapon.Ammo;
                 _previousGrounded = state.IsGrounded;
                 _previousMeleeCount = state.MeleeAttackCount;
+                _previousHeavyCount = state.HeavyAttackCount;
+                _previousAirSlamCount = state.AirSlamCount;
 
                 animator.SetFloat(MoveSpeedId, normalizedSpeed);
                 animator.SetBool(AirborneId, !state.IsGrounded);
@@ -522,6 +526,45 @@ namespace ChaosDoom.Runtime
                 _meleeAnimDuration = targetSeconds;
             }
 
+            // Heavy strike: a committed finisher swing (0.2 s wind-up in the
+            // simulation) played with the finisher clip at a slightly slower
+            // speed so it reads heavier than the light combo.
+            int heavyCount = state.HeavyAttackCount;
+            if (heavyCount != _previousHeavyCount)
+            {
+                const float targetSeconds = 0.5f;
+                if (_hasMeleeParams)
+                {
+                    float meleeSpeed = meleeFinisherClipSeconds > 0.01f
+                        ? Mathf.Clamp(meleeFinisherClipSeconds / targetSeconds, 0.5f, 3f)
+                        : 1.2f;
+                    animator.SetFloat(MeleeSpeedId, meleeSpeed);
+                    animator.SetInteger(MeleeStepId, 3);
+                    animator.SetTrigger(MeleeId);
+                }
+                _meleeAnimRemaining = targetSeconds;
+                _meleeAnimDuration = targetSeconds;
+            }
+
+            // Air slam: starts with the combatant airborne (IsAirSlamming) and
+            // lands with a shockwave; drive the finisher swing through the slide.
+            int airSlamCount = state.AirSlamCount;
+            if (airSlamCount != _previousAirSlamCount)
+            {
+                const float targetSeconds = 0.45f;
+                if (_hasMeleeParams)
+                {
+                    float meleeSpeed = meleeFinisherClipSeconds > 0.01f
+                        ? Mathf.Clamp(meleeFinisherClipSeconds / targetSeconds, 0.5f, 3f)
+                        : 1.2f;
+                    animator.SetFloat(MeleeSpeedId, meleeSpeed);
+                    animator.SetInteger(MeleeStepId, 3);
+                    animator.SetTrigger(MeleeId);
+                }
+                _meleeAnimRemaining = targetSeconds;
+                _meleeAnimDuration = targetSeconds;
+            }
+
             int ammo = state.Weapon.Ammo;
             // Ammo only ever drops when a round is fired (a reload refills it),
             // so a decrease is an authoritative shot. When the last round both
@@ -564,6 +607,8 @@ namespace ChaosDoom.Runtime
             _previousAmmo = ammo;
             _previousGrounded = state.IsGrounded;
             _previousMeleeCount = meleeCount;
+            _previousHeavyCount = heavyCount;
+            _previousAirSlamCount = airSlamCount;
             UpdateWeaponPose(state, deltaTime);
         }
 

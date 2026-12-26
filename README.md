@@ -223,7 +223,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (292 tests at time of writing)
+# Run the rules and content tests (330 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -299,15 +299,15 @@ installed. The bot AI is deliberately crude, so treat its numbers as smoke-test
 evidence that the rules hold together, not as shipping balance.
 
 `--netcode` captures the same loop through the replication layer. On the
-reference 8-player match it reports a **285-byte keyframe** and roughly
-**116-byte median deltas** (228-byte p95, 350-byte peak) per simulation tick.
+reference 8-player match it reports a **551-byte keyframe** and roughly
+**182-byte median deltas** (333-byte p95, 522-byte peak) per simulation tick.
 The measured 20 Hz reliable-data stream, one client, with a keyframe every
 three seconds, is:
 
-- keyframe: **362-byte average** (2-byte envelope + full snapshot from later match states)
-- delta: **141.8-byte average, 136-byte median, 250-byte p95, 404-byte peak**
-- bandwidth: **2,908 B/s (23.3 kbit/s) per client**
-- 6,662 packets, **0 rejected**, receiver reassembled to the last sent tick
+- keyframe: **659-byte average** (2-byte envelope + full snapshot from later match states)
+- delta: **204.8-byte average, 196-byte median, 354-byte p95, 525-byte peak**
+- bandwidth: **4,246 B/s (34.0 kbit/s) per client**
+- 4,830 packets, **0 rejected**, receiver reassembled to the last sent tick
 
 It then replays the recorded input log against a fresh simulation and asserts
 every state hash matches. Snapshots, deltas, protocol framing, and replays live
@@ -334,16 +334,22 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
   (asks the browser for fullscreen and landscape lock), then choose **PLAY** on
   the Chaos Doom menu. In the match, move with the
   floating left stick, drag the right side to aim, and use **FIRE**, **JUMP**,
-  **JET**, **RELOAD**, **SWAP**, **MELEE**, **A1**, **A2** and **ULT**. A second **FIRE** button sits
+  **JET**, **RELOAD**, **SWAP**, **MELEE**, **GRENADE**, **SLAM**, **A1**,
+  **A2** and **ULT**. Hold **MELEE** for the heavy wind-up, hold **GRENADE**
+  to cook and release to throw (release before the fuse or it detonates at
+  your feet), and tap **SLAM** while more than 4 m above the ground. A second
+  **FIRE** button sits
   just above the movement stick so the left thumb can shoot while the right
   thumb aims; holding the right-hand **FIRE** button and dragging that same
   thumb also aims. The HUD **MENU** button (or Esc on desktop) opens the pause
   overlay with Resume, Restart Match and Main Menu. No install, no permissions.
 - **Desktop browser:** open the same link and choose **PLAY** (Enter also
   starts), or open CONTROLS / GRAPHICS from the menu; in the match use WASD +
-  mouse + Q/E/F/R, plus V for Rift Fist melee and 1 / 2 / Tab to swap primary
-  and M1 Tap sidearm; a Fullscreen button sits in the bottom-right corner.
-  The game is landscape-only: portrait phone viewports get a rotate prompt.
+  mouse + Q/E/F/R, V for Rift Fist melee (tap for the light combo, hold for
+  the heavy strike), G held to cook and released to throw a grenade, C for the
+  air slam, and 1 / 2 / Tab to swap primary and M1 Tap sidearm; a Fullscreen
+  button sits in the bottom-right corner. The game is landscape-only: portrait
+  phone viewports get a rotate prompt.
 - The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
   excluded from WebGL because Photon Fusion does not run in browsers. Android
   Build Support is installed through `tools/android/Install-UnityAndroidModule.ps1`,
@@ -374,7 +380,10 @@ team-A hero is player-controlled; the other seven are bots.
 
 - WASD move, Space jump, Left Shift jetpack, mouse aim/fire
 - Q / E / F cast Ability 1 / Ability 2 / Ultimate
-- R reload, V Rift Fist melee, 1 / 2 / Tab swap primary and M1 Tap sidearm
+- R reload, V Rift Fist melee (tap = light combo, hold = heavy strike)
+- G hold to cook and release to throw the equipped grenade (Frag / Flash / Sticky)
+- C air slam while more than 4 m above the ground
+- 1 / 2 / Tab swap primary and M1 Tap sidearm
 - Esc opens the pause overlay (Resume, Restart Match, Main Menu); the HUD
   top-left **MENU** button does the same with mouse or touch
 - Enter or the REMATCH button starts another match on the result screen;
@@ -681,11 +690,12 @@ three packed 4096 PBR maps. The build pipeline lives in
 - **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` issues the Lobber to the
   Support role, so Lumen and Oasis carry it in the shipped 4v4 roster (Rook and
   the other Tanks/Fighters keep the VK-7, Assassins the Pocket Storm, Marksmen
-  the Longlook). The Lobber's catalog splash fields (60 splash / 3.5 m) are not
-  simulated yet - it currently lands direct hits like the hitscan primaries;
-  explosive projectile and splash resolution are the follow-up.
+  the Longlook). Lobber bombs and Boomtube rockets fire as true ballistic
+  projectiles with the catalog splash fields (Lobber 60 splash / 3.5 m and two
+  bounces, Boomtube 70 splash / 4 m plus 80 direct) resolved by the shared
+  explosion rules.
 
-**M2 weapon handling (implemented).** Every combatant carries a primary and the
+**M3 combat depth (implemented).** Every combatant carries a primary and the
 M1 Tap sidearm (`weapon.m1_tap`, the 13th `weapons.json` row with
 `"slot": "Sidearm"`). `WeaponGripProfiles.cs` holds one right-hand grip profile
 per catalog weapon id; all twelve primaries mount their own authored prefab
@@ -696,13 +706,27 @@ firing and melee for
 remounts the new model; respawn resets to the primary. The masked upper-body
 layer adds `Melee1/2/3` (UAL `Punch_Jab`, `Punch_Cross`, `Sword_Attack`), fired
 from the simulation's monotonic `MeleeAttackCount` with the combo step mapped
-back from `MeleeComboStep`. Pooled `LineRenderer` tracers and sphere muzzle
-flashes are spawned from `MatchBootstrap.ShotFired` in `OnShotFired`, melee
-swings add a world-space ring flash, and the HUD panel shows the raised slot,
-weapon name, magazine, reload/raise state, holstered weapon, Rift Fist state
-and a swap flash. The core simulates the three-hit light combo (22 / 22 / 35
-damage, 3rd-hit knockback, +8% ultimate per hit, +15% per kill); heavy melee,
-air slam, grenades and pickups remain design-only.
+back from `MeleeComboStep`; heavy strikes and air slams reuse the finisher
+swing. Pooled `LineRenderer` tracers, sphere muzzle flashes, explosion and
+flash-bang rings, pickup chimes and a local-only grenade landing arc are
+spawned from the simulation events, the HUD shows weapon/ammo/swap state plus
+Rift Fist light, heavy, slam and grenade cooldowns (and a white-out vignette
+while Flash-blinded), and `ProceduralSfx` synthesizes all combat sound effects
+at boot with no shipped audio files.
+
+The core simulates the three-hit light combo (22 / 22 / 35 damage, 3rd-hit
+knockback, +8% ultimate per hit, +15% per kill), the held heavy strike (0.2 s
+wind-up, 50 damage, shield break), the airborne air slam (40 damage in 2.5 m,
+1.0 s cooldown), Frag / Flash / Sticky grenades with hold-to-cook throws and
+cook-off self damage, explosive Lobber / Boomtube projectiles with linear
+splash falloff, knockback, rocket jumps and 40% self damage, kill / assist
+attribution over a 5 s window, and respawning Ammo / Health / Fuel pickups
+with a 2 s spawn lock. `MatchRoster` places the six Riftyard pickups at fixed
+simulation ids so offline, host and dedicated server match; replication
+protocol v4 and input-log v3 carry projectiles, pickups, heavy/slam/grenade
+state and the new input flags. Still design-only: Blind diminishing returns,
+folding assists / the damage ledger into the state hash, and weapon
+mastery/skins.
 
 ```powershell
 # Rebuild the humanoid prefab, controller and mask from the source art

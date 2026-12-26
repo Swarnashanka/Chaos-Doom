@@ -32,6 +32,8 @@ namespace ChaosDoom.Core.Replication
             byte extra = 0;
             if (input.Melee) extra |= 1 << 0;
             if (input.Swap) extra |= 1 << 1;
+            if (input.AirSlam) extra |= 1 << 2;
+            if (input.Grenade) extra |= 1 << 3;
             writer.WriteByte(extra);
         }
 
@@ -44,6 +46,8 @@ namespace ChaosDoom.Core.Replication
             float pitch = ReadFloat(reader);
             byte actions = reader.ReadByte();
             byte extra = reader.ReadByte();
+            if ((actions & ~0x7F) != 0) throw new FormatException("Unknown input action flags.");
+            if ((extra & ~0x0F) != 0) throw new FormatException("Unknown input extra flags.");
 
             return new InputCommand(
                 id,
@@ -59,7 +63,9 @@ namespace ChaosDoom.Core.Replication
                 ability2: (actions & (1 << 5)) != 0,
                 ultimate: (actions & (1 << 6)) != 0,
                 melee: (extra & (1 << 0)) != 0,
-                swap: (extra & (1 << 1)) != 0);
+                swap: (extra & (1 << 1)) != 0,
+                airSlam: (extra & (1 << 2)) != 0,
+                grenade: (extra & (1 << 3)) != 0);
         }
 
         private static void WriteFloat(SnapshotWriter writer, float value)

@@ -101,7 +101,14 @@ internal static class TestWeapon
         float reloadSeconds = 1.8f,
         float rangeOptimal = 25f,
         float rangeMax = 45f,
-        float spreadDegrees = 0f)
+        float spreadDegrees = 0f,
+        float splashDamage = 0f,
+        float splashRadius = 0f,
+        float splashFalloffMin = 0.25f,
+        float selfDamageMultiplier = 0.4f,
+        float projectileSpeed = 0f,
+        int bounceCount = 0,
+        float knockback = 0f)
     {
         return new WeaponState(
             "weapon.vk7_chatter",
@@ -115,6 +122,13 @@ internal static class TestWeapon
             roundsPerMinute,
             magazineSize,
             reloadSeconds,
-            spreadDegrees);
+            spreadDegrees,
+            splashDamage: splashDamage,
+            splashRadius: splashRadius,
+            splashFalloffMin: splashFalloffMin,
+            selfDamageMultiplier: selfDamageMultiplier,
+            projectileSpeed: projectileSpeed,
+            bounceCount: bounceCount,
+            knockback: knockback);
     }
 }

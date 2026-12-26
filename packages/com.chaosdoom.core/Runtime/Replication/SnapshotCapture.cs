@@ -35,7 +35,53 @@ namespace ChaosDoom.Core.Replication
                 snapshot.Zones.Add(From(simulation.Zones[i]));
             }
 
+            for (int i = 0; i < simulation.Projectiles.Count; i++)
+            {
+                snapshot.Projectiles.Add(From(simulation.Projectiles[i]));
+            }
+
+            for (int i = 0; i < simulation.Pickups.Count; i++)
+            {
+                snapshot.Pickups.Add(From(simulation.Pickups[i]));
+            }
+
             return snapshot;
+        }
+
+        private static ProjectileSnapshot From(ProjectileState projectile)
+        {
+            return new ProjectileSnapshot
+            {
+                Id = projectile.Id,
+                Kind = projectile.Kind,
+                SourceId = projectile.SourceId,
+                OwnerId = projectile.OwnerId,
+                Team = projectile.Team,
+                Position = projectile.Position,
+                Velocity = projectile.Velocity,
+                Radius = projectile.Radius,
+                RemainingRange = projectile.RemainingRange,
+                FuseRemaining = projectile.FuseRemaining,
+                Landed = projectile.Landed,
+                Stuck = projectile.Stuck,
+                StuckTargetId = projectile.StuckTargetId,
+                ConeDirection = projectile.ConeDirection
+            };
+        }
+
+        private static PickupSnapshot From(PickupState pickup)
+        {
+            return new PickupSnapshot
+            {
+                Id = pickup.Id,
+                Kind = pickup.Kind,
+                Position = pickup.Position,
+                Radius = pickup.Radius,
+                IsAvailable = pickup.IsAvailable,
+                IsLocked = pickup.IsLocked,
+                LockRemaining = pickup.LockRemaining,
+                RespawnRemaining = pickup.RespawnRemaining
+            };
         }
 
         private static ZoneSnapshot From(ZoneState zone)
@@ -84,6 +130,16 @@ namespace ChaosDoom.Core.Replication
                 MeleeCooldownRemaining = combatant.MeleeCooldownRemaining,
                 MeleeComboStep = combatant.MeleeComboStep,
                 MeleeAttackCount = combatant.MeleeAttackCount,
+                HeavyCooldownRemaining = combatant.HeavyCooldownRemaining,
+                AirSlamCooldownRemaining = combatant.AirSlamCooldownRemaining,
+                IsAirSlamming = combatant.IsAirSlamming,
+                HeavyAttackCount = combatant.HeavyAttackCount,
+                AirSlamCount = combatant.AirSlamCount,
+                GrenadeKind = combatant.GrenadeKind,
+                Grenades = combatant.Grenades,
+                GrenadeCooldownRemaining = combatant.GrenadeCooldownRemaining,
+                GrenadeChargeSeconds = combatant.GrenadeChargeSeconds,
+                IsCookingGrenade = combatant.IsCookingGrenade,
                 IsAlive = combatant.IsAlive,
                 Kills = combatant.Kills,
                 Deaths = combatant.Deaths,

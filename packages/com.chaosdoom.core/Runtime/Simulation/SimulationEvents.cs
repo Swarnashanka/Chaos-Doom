@@ -126,7 +126,10 @@ namespace ChaosDoom.Core.Simulation
         }
     }
 
-    /// <summary>A Rift Fist swing. <see cref="Step"/> is 1..3 for the light combo.</summary>
+    /// <summary>
+    /// A Rift Fist swing. <see cref="Step"/> is 1..3 for the light combo, 4 for
+    /// the heavy strike (breaks shields) and 5 for the airborne slam.
+    /// </summary>
     public readonly struct MeleeAttackEvent
     {
         public int AttackerId { get; }
@@ -140,6 +143,97 @@ namespace ChaosDoom.Core.Simulation
             Step = step;
             TargetId = targetId;
             Hit = hit;
+        }
+    }
+
+    /// <summary>
+    /// An explosive round or grenade detonated. Emitted for every explosion so
+    /// the presentation layer can spawn the blast FX and audio at the impact point.
+    /// </summary>
+    public readonly struct ExplosionEvent
+    {
+        public int ProjectileId { get; }
+        public string SourceId { get; }
+        public int OwnerId { get; }
+        public float X { get; }
+        public float Y { get; }
+        public float Z { get; }
+        public float Radius { get; }
+        public int DirectTargetId { get; }
+        public bool Hit { get; }
+
+        public ExplosionEvent(int projectileId, string sourceId, int ownerId, float x, float y, float z, float radius, int directTargetId, bool hit)
+        {
+            ProjectileId = projectileId;
+            SourceId = sourceId;
+            OwnerId = ownerId;
+            X = x;
+            Y = y;
+            Z = z;
+            Radius = radius;
+            DirectTargetId = directTargetId;
+            Hit = hit;
+        }
+    }
+
+    /// <summary>A grenade left the thrower's hand.</summary>
+    public readonly struct GrenadeThrownEvent
+    {
+        public int OwnerId { get; }
+        public GrenadeKind Kind { get; }
+        public float Charge { get; }
+        public float TargetX { get; }
+        public float TargetY { get; }
+        public float TargetZ { get; }
+
+        public GrenadeThrownEvent(int ownerId, GrenadeKind kind, float charge, float targetX, float targetY, float targetZ)
+        {
+            OwnerId = ownerId;
+            Kind = kind;
+            Charge = charge;
+            TargetX = targetX;
+            TargetY = targetY;
+            TargetZ = targetZ;
+        }
+    }
+
+    /// <summary>A combatant collected an ammo, health or fuel pickup.</summary>
+    public readonly struct PickupCollectedEvent
+    {
+        public int PickupId { get; }
+        public PickupKind Kind { get; }
+        public int CombatantId { get; }
+        public float X { get; }
+        public float Y { get; }
+        public float Z { get; }
+
+        public PickupCollectedEvent(int pickupId, PickupKind kind, int combatantId, float x, float y, float z)
+        {
+            PickupId = pickupId;
+            Kind = kind;
+            CombatantId = combatantId;
+            X = x;
+            Y = y;
+            Z = z;
+        }
+    }
+
+    /// <summary>A collected pickup has respawned and is locked for a short window.</summary>
+    public readonly struct PickupRespawnedEvent
+    {
+        public int PickupId { get; }
+        public PickupKind Kind { get; }
+        public float X { get; }
+        public float Y { get; }
+        public float Z { get; }
+
+        public PickupRespawnedEvent(int pickupId, PickupKind kind, float x, float y, float z)
+        {
+            PickupId = pickupId;
+            Kind = kind;
+            X = x;
+            Y = y;
+            Z = z;
         }
     }
 

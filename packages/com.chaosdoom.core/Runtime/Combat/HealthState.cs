@@ -77,6 +77,12 @@ namespace ChaosDoom.Core.Combat
             CurrentShield = MathF.Min(MaxShield, CurrentShield + amount);
         }
 
+        /// <summary>
+        /// Removes the whole shield pool immediately. Used by Rift Fist heavy
+        /// strikes, which break shields instead of chipping them down.
+        /// </summary>
+        public void BreakShield() => CurrentShield = 0f;
+
         public float Heal(float amount)
         {
             if (amount < 0f) throw new ArgumentOutOfRangeException(nameof(amount));

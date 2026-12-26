@@ -48,7 +48,32 @@ namespace ChaosDoom.Runtime
 
             AddTeam(simulation, heroes, weapons, abilities, TeamAHeroes, TdmMatch.TeamA, spawnX: -18f);
             AddTeam(simulation, heroes, weapons, abilities, TeamBHeroes, TdmMatch.TeamB, spawnX: 18f);
+            AddArenaPickups(simulation);
             return simulation;
+        }
+
+        /// <summary>
+        /// Pickup spots on the Riftyard: health and ammo on the mirrored side
+        /// lanes and fuel on the north and south spawn decks (vertical routes).
+        /// Kept here so offline play, a Fusion host and a dedicated server place
+        /// the exact same pickups at the same simulation ids.
+        /// </summary>
+        public static readonly (PickupKind Kind, Vec3 Position)[] ArenaPickups =
+        {
+            (PickupKind.Health, new Vec3(-24f, 0f, 8f)),
+            (PickupKind.Health, new Vec3(24f, 0f, -8f)),
+            (PickupKind.Ammo, new Vec3(-24f, 0f, -8f)),
+            (PickupKind.Ammo, new Vec3(24f, 0f, 8f)),
+            (PickupKind.Fuel, new Vec3(0f, 1.8f, 20.4f)),
+            (PickupKind.Fuel, new Vec3(0f, 1.8f, -20.4f))
+        };
+
+        private static void AddArenaPickups(MatchSimulation simulation)
+        {
+            for (int i = 0; i < ArenaPickups.Length; i++)
+            {
+                simulation.AddPickup(ArenaPickups[i].Kind, ArenaPickups[i].Position);
+            }
         }
 
         /// <summary>

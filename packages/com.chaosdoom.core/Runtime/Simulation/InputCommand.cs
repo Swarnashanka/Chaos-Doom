@@ -24,11 +24,24 @@ namespace ChaosDoom.Core.Simulation
         public bool Ability2 { get; }
         public bool Ultimate { get; }
 
-        /// <summary>Request one Rift Fist attack. The simulation advances the combo.</summary>
+        /// <summary>
+        /// Request one Rift Fist attack. Tapping performs the next light combo
+        /// swing; holding it for the 0.2 s wind-up performs the heavy strike.
+        /// The simulation advances the combo and tracks the hold.
+        /// </summary>
         public bool Melee { get; }
 
         /// <summary>Toggle primary/sidearm. Edge-detected by the simulation.</summary>
         public bool Swap { get; }
+
+        /// <summary>Request the air slam while airborne above the height threshold.</summary>
+        public bool AirSlam { get; }
+
+        /// <summary>
+        /// Held while charging/cooking a grenade. Releasing throws it; holding
+        /// past its fuse cooks it off at the owner's feet.
+        /// </summary>
+        public bool Grenade { get; }
 
         public InputCommand(
             int combatantId,
@@ -44,7 +57,9 @@ namespace ChaosDoom.Core.Simulation
             bool ability2 = false,
             bool ultimate = false,
             bool melee = false,
-            bool swap = false)
+            bool swap = false,
+            bool airSlam = false,
+            bool grenade = false)
         {
             if (combatantId < 0) throw new ArgumentOutOfRangeException(nameof(combatantId));
             if (float.IsNaN(yawDegrees) || float.IsInfinity(yawDegrees))
@@ -67,6 +82,8 @@ namespace ChaosDoom.Core.Simulation
             Ultimate = ultimate;
             Melee = melee;
             Swap = swap;
+            AirSlam = airSlam;
+            Grenade = grenade;
         }
 
         /// <summary>Stationary input used for disconnected players and tests.</summary>

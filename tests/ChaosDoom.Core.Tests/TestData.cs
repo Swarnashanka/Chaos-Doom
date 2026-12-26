@@ -60,6 +60,11 @@ internal sealed class WeaponDto
     public float FalloffMin { get; set; }
     public float SplashDamage { get; set; }
     public float SplashRadius { get; set; }
+    public float SplashFalloffMin { get; set; }
+    public float SelfDamageMultiplier { get; set; }
+    public float ProjectileSpeed { get; set; }
+    public int BounceCount { get; set; }
+    public float Knockback { get; set; }
     public string Slot { get; set; } = "Primary";
     public float SpreadDegrees { get; set; }
     public float MoveSpeedMultiplier { get; set; }

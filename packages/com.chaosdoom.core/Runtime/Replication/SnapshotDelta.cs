@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using ChaosDoom.Core.Abilities;
+using ChaosDoom.Core.Numerics;
 using ChaosDoom.Core.Simulation;
 
 namespace ChaosDoom.Core.Replication
@@ -65,6 +66,24 @@ namespace ChaosDoom.Core.Replication
                 }
             }
 
+            delta.ProjectilesChanged = !ProjectilesEqual(baseline.Projectiles, current.Projectiles);
+            if (delta.ProjectilesChanged)
+            {
+                for (int i = 0; i < current.Projectiles.Count; i++)
+                {
+                    delta.Projectiles.Add(current.Projectiles[i].Clone());
+                }
+            }
+
+            delta.PickupsChanged = !PickupsEqual(baseline.Pickups, current.Pickups);
+            if (delta.PickupsChanged)
+            {
+                for (int i = 0; i < current.Pickups.Count; i++)
+                {
+                    delta.Pickups.Add(current.Pickups[i].Clone());
+                }
+            }
+
             return delta;
         }
 
@@ -98,6 +117,18 @@ namespace ChaosDoom.Core.Replication
             if (delta.ZonesChanged)
             {
                 SnapshotCodec.WriteZones(writer, delta.Zones);
+            }
+
+            writer.WriteByte(delta.ProjectilesChanged ? (byte)1 : (byte)0);
+            if (delta.ProjectilesChanged)
+            {
+                SnapshotCodec.WriteProjectiles(writer, delta.Projectiles);
+            }
+
+            writer.WriteByte(delta.PickupsChanged ? (byte)1 : (byte)0);
+            if (delta.PickupsChanged)
+            {
+                SnapshotCodec.WritePickups(writer, delta.Pickups);
             }
 
             writer.WriteChecksum();
@@ -161,6 +192,18 @@ namespace ChaosDoom.Core.Replication
                 delta.Zones = SnapshotCodec.ReadZones(reader);
             }
 
+            delta.ProjectilesChanged = reader.ReadByte() != 0;
+            if (delta.ProjectilesChanged)
+            {
+                delta.Projectiles = SnapshotCodec.ReadProjectiles(reader);
+            }
+
+            delta.PickupsChanged = reader.ReadByte() != 0;
+            if (delta.PickupsChanged)
+            {
+                delta.Pickups = SnapshotCodec.ReadPickups(reader);
+            }
+
             reader.VerifyChecksum();
             reader.EnsureFullyConsumed();
             return delta;
@@ -216,6 +259,24 @@ namespace ChaosDoom.Core.Replication
                 for (int i = 0; i < delta.Zones.Count; i++)
                 {
                     result.Zones.Add(delta.Zones[i].Clone());
+                }
+            }
+
+            if (delta.ProjectilesChanged)
+            {
+                result.Projectiles.Clear();
+                for (int i = 0; i < delta.Projectiles.Count; i++)
+                {
+                    result.Projectiles.Add(delta.Projectiles[i].Clone());
+                }
+            }
+
+            if (delta.PickupsChanged)
+            {
+                result.Pickups.Clear();
+                for (int i = 0; i < delta.Pickups.Count; i++)
+                {
+                    result.Pickups.Add(delta.Pickups[i].Clone());
                 }
             }
 
@@ -308,6 +369,24 @@ namespace ChaosDoom.Core.Replication
                 changed |= SnapshotField.Melee;
             }
 
+            if (SnapshotQuantization.Ticks(a.HeavyCooldownRemaining) != SnapshotQuantization.Ticks(b.HeavyCooldownRemaining)
+                || SnapshotQuantization.Ticks(a.AirSlamCooldownRemaining) != SnapshotQuantization.Ticks(b.AirSlamCooldownRemaining)
+                || a.IsAirSlamming != b.IsAirSlamming
+                || a.HeavyAttackCount != b.HeavyAttackCount
+                || a.AirSlamCount != b.AirSlamCount)
+            {
+                changed |= SnapshotField.Heavy;
+            }
+
+            if (a.GrenadeKind != b.GrenadeKind
+                || a.Grenades != b.Grenades
+                || SnapshotQuantization.Ticks(a.GrenadeCooldownRemaining) != SnapshotQuantization.Ticks(b.GrenadeCooldownRemaining)
+                || SnapshotQuantization.Ticks(a.GrenadeChargeSeconds) != SnapshotQuantization.Ticks(b.GrenadeChargeSeconds)
+                || a.IsCookingGrenade != b.IsCookingGrenade)
+            {
+                changed |= SnapshotField.Grenade;
+            }
+
             return changed;
         }
 
@@ -383,6 +462,57 @@ namespace ChaosDoom.Core.Replication
             return true;
         }
 
+        private static bool ProjectilesEqual(List<ProjectileSnapshot> a, List<ProjectileSnapshot> b)
+        {
+            if (a.Count != b.Count) return false;
+
+            for (int i = 0; i < a.Count; i++)
+            {
+                ProjectileSnapshot x = a[i];
+                ProjectileSnapshot y = b[i];
+                if (x.Id != y.Id || x.Kind != y.Kind || x.OwnerId != y.OwnerId || x.Team != y.Team) return false;
+                if (!string.Equals(x.SourceId, y.SourceId, StringComparison.Ordinal)) return false;
+                if (!SamePosition(x.Position, y.Position)) return false;
+                if (!SamePosition(x.Velocity, y.Velocity)) return false;
+                if (SnapshotQuantization.Position(x.Radius) != SnapshotQuantization.Position(y.Radius)) return false;
+                if (SnapshotQuantization.Position(x.RemainingRange) != SnapshotQuantization.Position(y.RemainingRange)) return false;
+                bool xNoFuse = x.FuseRemaining < 0f;
+                bool yNoFuse = y.FuseRemaining < 0f;
+                if (xNoFuse != yNoFuse) return false;
+                if (!xNoFuse && SnapshotQuantization.Ticks(x.FuseRemaining) != SnapshotQuantization.Ticks(y.FuseRemaining)) return false;
+                if (x.Landed != y.Landed || x.Stuck != y.Stuck || x.StuckTargetId != y.StuckTargetId) return false;
+                if (!SamePosition(x.ConeDirection, y.ConeDirection)) return false;
+            }
+
+            return true;
+        }
+
+        private static bool PickupsEqual(List<PickupSnapshot> a, List<PickupSnapshot> b)
+        {
+            if (a.Count != b.Count) return false;
+
+            for (int i = 0; i < a.Count; i++)
+            {
+                PickupSnapshot x = a[i];
+                PickupSnapshot y = b[i];
+                if (x.Id != y.Id || x.Kind != y.Kind) return false;
+                if (!SamePosition(x.Position, y.Position)) return false;
+                if (SnapshotQuantization.Position(x.Radius) != SnapshotQuantization.Position(y.Radius)) return false;
+                if (x.IsAvailable != y.IsAvailable || x.IsLocked != y.IsLocked) return false;
+                if (SnapshotQuantization.ZoneTime(x.LockRemaining) != SnapshotQuantization.ZoneTime(y.LockRemaining)) return false;
+                if (SnapshotQuantization.ZoneTime(x.RespawnRemaining) != SnapshotQuantization.ZoneTime(y.RespawnRemaining)) return false;
+            }
+
+            return true;
+        }
+
+        private static bool SamePosition(Vec3 a, Vec3 b)
+        {
+            return SnapshotQuantization.Position(a.X) == SnapshotQuantization.Position(b.X)
+                && SnapshotQuantization.Position(a.Y) == SnapshotQuantization.Position(b.Y)
+                && SnapshotQuantization.Position(a.Z) == SnapshotQuantization.Position(b.Z);
+        }
+
         private static void WriteChangedFields(SnapshotWriter writer, SnapshotField changed, CombatantSnapshot value)
         {
             if ((changed & SnapshotField.Position) != 0) SnapshotCodec.WritePosition(writer, value.Position);
@@ -421,6 +551,23 @@ namespace ChaosDoom.Core.Replication
 
             if ((changed & SnapshotField.Statuses) != 0) SnapshotCodec.WriteStatuses(writer, value.Statuses);
             if ((changed & SnapshotField.Abilities) != 0) SnapshotCodec.WriteAbilities(writer, value.Abilities);
+            if ((changed & SnapshotField.Heavy) != 0)
+            {
+                writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.HeavyCooldownRemaining));
+                writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.AirSlamCooldownRemaining));
+                writer.WriteByte(value.IsAirSlamming ? (byte)1 : (byte)0);
+                writer.WriteVarUInt((uint)value.HeavyAttackCount);
+                writer.WriteVarUInt((uint)value.AirSlamCount);
+            }
+
+            if ((changed & SnapshotField.Grenade) != 0)
+            {
+                writer.WriteByte((byte)value.GrenadeKind);
+                writer.WriteVarUInt((uint)value.Grenades);
+                writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.GrenadeCooldownRemaining));
+                writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.GrenadeChargeSeconds));
+                writer.WriteByte(value.IsCookingGrenade ? (byte)1 : (byte)0);
+            }
         }
 
         private static CombatantSnapshot ReadChangedFields(SnapshotReader reader, SnapshotField changed)
@@ -467,6 +614,29 @@ namespace ChaosDoom.Core.Replication
 
             if ((changed & SnapshotField.Statuses) != 0) value.Statuses = SnapshotCodec.ReadStatuses(reader);
             if ((changed & SnapshotField.Abilities) != 0) value.Abilities = SnapshotCodec.ReadAbilities(reader);
+            if ((changed & SnapshotField.Heavy) != 0)
+            {
+                value.HeavyCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+                value.AirSlamCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+                value.IsAirSlamming = reader.ReadByte() != 0;
+                value.HeavyAttackCount = (int)reader.ReadVarUInt();
+                value.AirSlamCount = (int)reader.ReadVarUInt();
+            }
+
+            if ((changed & SnapshotField.Grenade) != 0)
+            {
+                value.GrenadeKind = (GrenadeKind)reader.ReadByte();
+                value.Grenades = (int)reader.ReadVarUInt();
+                value.GrenadeCooldownRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+                value.GrenadeChargeSeconds = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+                value.IsCookingGrenade = reader.ReadByte() != 0;
+
+                if (!Enum.IsDefined(typeof(GrenadeKind), value.GrenadeKind))
+                {
+                    throw new FormatException($"Unknown grenade kind {(int)value.GrenadeKind}.");
+                }
+            }
+
             return value;
         }
 
@@ -508,6 +678,23 @@ namespace ChaosDoom.Core.Replication
 
             if ((changed & SnapshotField.Statuses) != 0) target.Statuses = value.Statuses;
             if ((changed & SnapshotField.Abilities) != 0) target.Abilities = value.Abilities;
+            if ((changed & SnapshotField.Heavy) != 0)
+            {
+                target.HeavyCooldownRemaining = value.HeavyCooldownRemaining;
+                target.AirSlamCooldownRemaining = value.AirSlamCooldownRemaining;
+                target.IsAirSlamming = value.IsAirSlamming;
+                target.HeavyAttackCount = value.HeavyAttackCount;
+                target.AirSlamCount = value.AirSlamCount;
+            }
+
+            if ((changed & SnapshotField.Grenade) != 0)
+            {
+                target.GrenadeKind = value.GrenadeKind;
+                target.Grenades = value.Grenades;
+                target.GrenadeCooldownRemaining = value.GrenadeCooldownRemaining;
+                target.GrenadeChargeSeconds = value.GrenadeChargeSeconds;
+                target.IsCookingGrenade = value.IsCookingGrenade;
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ using ChaosDoom.Core.Content;
 using ChaosDoom.Core.Modes;
 using ChaosDoom.Core.Numerics;
 using ChaosDoom.Core.Simulation;
+using ChaosDoom.Core.Status;
 using UnityEngine;
 
 namespace ChaosDoom.Runtime
@@ -107,6 +108,19 @@ namespace ChaosDoom.Runtime
         private bool _pendingUltimate;
         private bool _pendingSwap;
         private bool _pendingMelee;
+        private bool _pendingGrenade;
+        private bool _pendingAirSlam;
+
+        private ProceduralSfx? _sfx;
+        private bool _wasBlinded;
+        private LineRenderer? _arcPreview;
+        private bool _arcPreviewFailed;
+        private readonly Vector3[] _arcPoints = new Vector3[64];
+        private readonly Dictionary<int, GameObject> _projectileViews = new();
+        private readonly Dictionary<int, GameObject> _pickupViews = new();
+        private readonly Dictionary<int, PickupViewState> _pickupViewStates = new();
+        private readonly HashSet<int> _aliveIds = new();
+        private readonly List<int> _staleIds = new();
 
         private string _bannerText = string.Empty;
         private float _bannerRemaining;
@@ -141,6 +155,16 @@ namespace ChaosDoom.Runtime
             public float StartScale;
             public Color Color;
             public bool Active;
+        }
+
+        private sealed class PickupViewState
+        {
+            public GameObject Root = null!;
+            public GameObject Icon = null!;
+            public GameObject Pad = null!;
+            public float Phase;
+            public bool LastAvailable;
+            public bool LastLocked;
         }
 
         private struct CastFlash
@@ -181,6 +205,7 @@ namespace ChaosDoom.Runtime
             Input.multiTouchEnabled = true;
             Application.targetFrameRate = 60;
             _touch = new TouchControls();
+            _sfx = gameObject.AddComponent<ProceduralSfx>();
             BuildWorld();
             StartCoroutine(Boot());
         }
@@ -471,6 +496,11 @@ namespace ChaosDoom.Runtime
             _simulation.ShotFired += OnShotFired;
             _simulation.MeleeAttack += OnMeleeAttack;
             _simulation.WeaponSwapped += OnWeaponSwapped;
+            _simulation.Explosion += OnExplosion;
+            _simulation.GrenadeThrown += OnGrenadeThrown;
+            _simulation.PickupCollected += OnPickupCollected;
+            _simulation.PickupRespawned += OnPickupRespawned;
+            _wasBlinded = false;
 
             _playerId = MatchRoster.CombatantIdForSlot(0);
             _yaw = 90f;
@@ -500,6 +530,8 @@ namespace ChaosDoom.Runtime
             _pendingAbility2 |= Input.GetKeyDown(KeyCode.E) | _touch.ConsumeAbility2();
             _pendingUltimate |= Input.GetKeyDown(KeyCode.F) | _touch.ConsumeUltimate();
             _pendingMelee |= Input.GetKeyDown(KeyCode.V) | _touch.ConsumeMelee();
+            _pendingGrenade |= Input.GetKeyDown(KeyCode.G) | _touch.ConsumeGrenade();
+            _pendingAirSlam |= Input.GetKeyDown(KeyCode.C) | _touch.ConsumeAirSlam();
 
             // Tab toggles; 1 / 2 select a slot directly by only requesting a
             // swap when the requested slot is not already raised.
@@ -517,6 +549,8 @@ namespace ChaosDoom.Runtime
             _pendingUltimate = false;
             _pendingSwap = false;
             _pendingMelee = false;
+            _pendingGrenade = false;
+            _pendingAirSlam = false;
         }
 
         private static bool TakePending(ref bool pending)
@@ -540,6 +574,18 @@ namespace ChaosDoom.Runtime
                 flash.Age += deltaTime;
                 if (flash.Age >= flash.Duration) _castFlashes.RemoveAt(i);
                 else _castFlashes[i] = flash;
+            }
+
+            if (_ready && _simulation is not null)
+            {
+                CombatantState? player = _simulation.Find(_playerId);
+                bool blinded = player is not null && player.IsAlive && player.Statuses.IsBlinded;
+                if (blinded && !_wasBlinded)
+                {
+                    _sfx?.Play(SfxKind.BlindRing, 0.55f, 0.5f);
+                    ShowBanner("BLINDED", new Color(1f, 1f, 1f), 1.2f);
+                }
+                _wasBlinded = blinded;
             }
         }
 
@@ -601,6 +647,7 @@ namespace ChaosDoom.Runtime
             if (damage.AttackerId != _playerId || damage.Amount <= 0f) return;
             _hitMarkerKill = damage.VictimHealthAfter <= 0f;
             _hitMarkerRemaining = _hitMarkerKill ? 0.35f : 0.2f;
+            _sfx?.Play(SfxKind.Hit, _hitMarkerKill ? 0.5f : 0.32f, 0.03f);
         }
 
         private void OnWeaponSwapped(WeaponSwappedEvent swap)
@@ -615,10 +662,43 @@ namespace ChaosDoom.Runtime
 
             float yaw = attacker.YawDegrees * Mathf.Deg2Rad;
             var forward = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
+            Vector3 feet = new Vector3(attacker.Position.X, attacker.Position.Y, attacker.Position.Z);
             Vector3 front = new Vector3(
                 attacker.Position.X,
                 attacker.Position.Y + 1.15f,
                 attacker.Position.Z) + forward * 0.95f;
+
+            if (melee.Step == 5)
+            {
+                // Air slam: shockwave ring on the ground around the landing spot.
+                _castFlashes.Add(new CastFlash(
+                    new Vec3(feet.x, feet.y + 0.1f, feet.z),
+                    CombatantState.AirSlamRadius,
+                    0f,
+                    0.42f,
+                    new Color(1f, 0.55f, 0.82f, 0.95f)));
+                SpawnFlash(feet + Vector3.up * 0.35f, new Color(1f, 0.72f, 0.9f, 0.75f), 1.6f, 0.3f);
+                _sfx?.PlayAt(SfxKind.AirSlam, feet, 0.85f, 0.06f);
+                return;
+            }
+
+            if (melee.Step == 4)
+            {
+                // Heavy strike: longer reach, gold shock ring and a weighty thump.
+                Vector3 heavyFront = new Vector3(
+                    attacker.Position.X,
+                    attacker.Position.Y + 1.15f,
+                    attacker.Position.Z) + forward * 1.25f;
+                _castFlashes.Add(new CastFlash(
+                    new Vec3(heavyFront.x, heavyFront.y - 0.2f, heavyFront.z),
+                    1.65f,
+                    0f,
+                    0.28f,
+                    new Color(1f, 0.82f, 0.4f, 0.95f)));
+                SpawnFlash(heavyFront, new Color(1f, 0.86f, 0.5f, 0.85f), 0.75f, 0.15f);
+                _sfx?.PlayAt(SfxKind.MeleeHeavy, heavyFront, 0.8f, 0.05f);
+                return;
+            }
 
             bool finisher = melee.Step >= 3;
             Color color = finisher
@@ -630,7 +710,99 @@ namespace ChaosDoom.Runtime
                 0f,
                 finisher ? 0.24f : 0.18f,
                 color));
+            _sfx?.PlayAt(SfxKind.MeleeSwing, front, 0.5f, 0.05f);
         }
+
+        private void OnExplosion(ExplosionEvent blast)
+        {
+            var center = new Vector3(blast.X, blast.Y, blast.Z);
+            bool flash = blast.SourceId == "grenade.flash";
+            bool sticky = blast.SourceId == "grenade.sticky";
+            bool grenade = blast.SourceId.StartsWith("grenade.", StringComparison.Ordinal);
+
+            Color ring = flash
+                ? new Color(1f, 0.98f, 0.88f, 0.95f)
+                : sticky
+                    ? new Color(0.78f, 0.55f, 1f, 0.95f)
+                    : new Color(1f, 0.58f, 0.22f, 0.95f);
+            _castFlashes.Add(new CastFlash(
+                new Vec3(blast.X, blast.Y, blast.Z),
+                Mathf.Max(blast.Radius, 1.5f),
+                0f,
+                flash ? 0.30f : 0.38f,
+                ring));
+
+            Color core = flash
+                ? new Color(1f, 1f, 0.94f, 0.9f)
+                : sticky
+                    ? new Color(0.72f, 0.45f, 1f, 0.85f)
+                    : new Color(1f, 0.72f, 0.34f, 0.9f);
+            SpawnFlash(center, core, Mathf.Clamp(blast.Radius * 0.55f, 0.8f, 2.4f), flash ? 0.22f : 0.3f);
+
+            if (blast.DirectTargetId >= 0)
+            {
+                SpawnFlash(center, new Color(1f, 0.92f, 0.7f, 0.95f), 0.6f, 0.14f);
+            }
+
+            if (flash)
+            {
+                _sfx?.PlayAt(SfxKind.FlashBang, center, 0.85f, 0.05f);
+            }
+            else
+            {
+                _sfx?.PlayAt(SfxKind.Explosion, center, grenade ? 0.8f : 0.9f, 0.05f);
+            }
+        }
+
+        private void OnGrenadeThrown(GrenadeThrownEvent thrown)
+        {
+            CombatantState? thrower = _simulation.Find(thrown.OwnerId);
+            if (thrower is null) return;
+
+            Vector3 origin = new Vector3(thrower.Position.X, thrower.Position.Y + 1.4f, thrower.Position.Z);
+            _sfx?.PlayAt(SfxKind.GrenadeThrow, origin, 0.55f, 0.05f);
+            SpawnFlash(origin, new Color(1f, 0.9f, 0.7f, 0.5f), 0.32f, 0.08f);
+
+            // A thrower always hears the pin-pull, even when far from the camera.
+            if (thrown.OwnerId == _playerId)
+            {
+                string name = GrenadeRules.DisplayName(thrown.Kind);
+                ShowBanner($"{name} out!", new Color(1f, 0.86f, 0.55f), 0.9f);
+            }
+        }
+
+        private void OnPickupCollected(PickupCollectedEvent collected)
+        {
+            var at = new Vector3(collected.X, collected.Y + 1.0f, collected.Z);
+            Color color = PickupColor(collected.Kind);
+            SpawnFlash(at, color, 0.75f, 0.25f);
+            _sfx?.PlayAt(SfxKind.Pickup, at, 0.6f, 0.05f);
+
+            if (collected.CombatantId != _playerId) return;
+
+            string label = collected.Kind switch
+            {
+                PickupKind.Ammo => "AMMO REFILL",
+                PickupKind.Health => "HEALTH +50",
+                PickupKind.Fuel => "FUEL +50",
+                _ => "PICKUP"
+            };
+            ShowBanner(label, color, 1.1f);
+        }
+
+        private void OnPickupRespawned(PickupRespawnedEvent respawned)
+        {
+            var at = new Vector3(respawned.X, respawned.Y + 1.0f, respawned.Z);
+            SpawnFlash(at, PickupColor(respawned.Kind), 0.55f, 0.3f);
+        }
+
+        private static Color PickupColor(PickupKind kind) => kind switch
+        {
+            PickupKind.Ammo => new Color(1f, 0.74f, 0.24f, 0.95f),
+            PickupKind.Health => new Color(0.32f, 0.94f, 0.52f, 0.95f),
+            PickupKind.Fuel => new Color(0.28f, 0.78f, 1f, 0.95f),
+            _ => Color.white
+        };
 
         private void OnShotFired(ShotFiredEvent shot)
         {
@@ -917,6 +1089,7 @@ namespace ChaosDoom.Runtime
                 fx.Root.SetActive(false);
             }
             _activeFlashes.Clear();
+            if (_arcPreview is not null) _arcPreview.enabled = false;
         }
 
         private void ShowBanner(string text, Color color, float seconds)
@@ -960,7 +1133,12 @@ namespace ChaosDoom.Runtime
             bool ability1 = TakePending(ref _pendingAbility1);
             bool ability2 = TakePending(ref _pendingAbility2);
             bool ultimate = TakePending(ref _pendingUltimate);
-            bool melee = TakePending(ref _pendingMelee);
+            // Melee, grenade and jetpack are held inputs: tap V for a light
+            // swing, hold V for the heavy wind-up; hold G to cook, release to
+            // throw; C triggers the airborne slam.
+            bool melee = TakePending(ref _pendingMelee) | Input.GetKey(KeyCode.V) | _touch.MeleeHeld;
+            bool grenade = TakePending(ref _pendingGrenade) | Input.GetKey(KeyCode.G) | _touch.GrenadeHeld;
+            bool airSlam = TakePending(ref _pendingAirSlam);
             bool swap = TakePending(ref _pendingSwap);
 
             return new InputCommand(
@@ -977,7 +1155,9 @@ namespace ChaosDoom.Runtime
                 ability2: ability2,
                 ultimate: ultimate,
                 melee: melee,
-                swap: swap);
+                swap: swap,
+                airSlam: airSlam,
+                grenade: grenade);
         }
 
         private void UpdateCamera()
@@ -1343,6 +1523,19 @@ namespace ChaosDoom.Runtime
             _views.Clear();
             _humans.Clear();
 
+            foreach (GameObject projectileView in _projectileViews.Values)
+            {
+                if (projectileView is not null) Destroy(projectileView);
+            }
+            _projectileViews.Clear();
+
+            foreach (GameObject pickupView in _pickupViews.Values)
+            {
+                if (pickupView is not null) Destroy(pickupView);
+            }
+            _pickupViews.Clear();
+            _pickupViewStates.Clear();
+
             if (!_characterPrefabsChecked)
             {
                 _characterPrefabsChecked = true;
@@ -1481,6 +1674,409 @@ namespace ChaosDoom.Runtime
                         combatant.Velocity.Z));
                 }
             }
+
+            UpdateProjectileViews();
+            UpdatePickupViews();
+            UpdateGrenadeArc(_simulation.Find(_playerId));
+        }
+
+        /// <summary>
+        /// Local-player-only landing arc while a grenade is cooked: samples the
+        /// same ballistic launch the simulation uses so the landing spot shown
+        /// matches where the bomb actually goes. Hidden for every other state.
+        /// </summary>
+        private void UpdateGrenadeArc(CombatantState? player)
+        {
+            bool show = player is not null && player.IsAlive && player.IsCookingGrenade && player.Grenades > 0;
+            if (!show)
+            {
+                if (_arcPreview is not null) _arcPreview.enabled = false;
+                return;
+            }
+
+            if (_arcPreview is null && !_arcPreviewFailed)
+            {
+                Shader? shader = Shader.Find("Sprites/Default")
+                                 ?? Shader.Find("Standard")
+                                 ?? Shader.Find("Unlit/Color");
+                if (shader is null)
+                {
+                    _arcPreviewFailed = true;
+                    return;
+                }
+
+                var go = new GameObject("Grenade Arc Preview");
+                go.transform.SetParent(transform, false);
+                var line = go.AddComponent<LineRenderer>();
+                line.useWorldSpace = true;
+                line.textureMode = LineTextureMode.Stretch;
+                line.numCornerVertices = 2;
+                line.numCapVertices = 2;
+                line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                line.receiveShadows = false;
+                line.material = new Material(shader)
+                {
+                    name = "GrenadeArcPreview",
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                _arcPreview = line;
+            }
+            if (_arcPreview is null) return;
+
+            float charge = Mathf.Clamp01(player!.GrenadeChargeSeconds / GrenadeRules.FullChargeSeconds);
+            float range = GrenadeRules.ThrowRange(charge);
+
+            Vec3 aim = player.AimDirection;
+            float ax = aim.X;
+            float az = aim.Z;
+            float length = Mathf.Sqrt(ax * ax + az * az);
+            if (length < 0.0001f)
+            {
+                ax = 0f;
+                az = 1f;
+                length = 1f;
+            }
+            ax /= length;
+            az /= length;
+
+            float ox = player.Position.X + ax * 0.55f;
+            float oy = player.Position.Y + 1.45f;
+            float oz = player.Position.Z + az * 0.55f;
+
+            float tx = player.Position.X + ax * range;
+            float tz = player.Position.Z + az * range;
+            if (_worldGrid is not null)
+            {
+                tx = Mathf.Clamp(tx, _worldGrid.OriginX, _worldGrid.MaxX);
+                tz = Mathf.Clamp(tz, _worldGrid.OriginZ, _worldGrid.MaxZ);
+            }
+            float ty = PreviewGroundHeight(tx, tz, player.Position.Y + 4f) + 0.05f;
+
+            float flight = 0.45f + range * 0.03f;
+            float vx = (tx - ox) / flight;
+            float vy = (ty - oy) / flight + 0.5f * GrenadeRules.ThrowGravity * flight;
+            float vz = (tz - oz) / flight;
+
+            const float step = 0.04f;
+            int count = 0;
+            float px = ox, py = oy, pz = oz;
+            float cvx = vx, cvy = vy, cvz = vz;
+            _arcPoints[count++] = new Vector3(px, py, pz);
+            for (int i = 0; i < 58 && count < _arcPoints.Length; i++)
+            {
+                cvy -= GrenadeRules.ThrowGravity * step;
+                px += cvx * step;
+                py += cvy * step;
+                pz += cvz * step;
+
+                bool outside = _worldGrid is not null && _worldGrid.IsOutOfBounds(px, pz);
+                if (outside)
+                {
+                    px = Mathf.Clamp(px, _worldGrid!.OriginX, _worldGrid.MaxX);
+                    pz = Mathf.Clamp(pz, _worldGrid.OriginZ, _worldGrid.MaxZ);
+                    py = PreviewGroundHeight(px, pz, py) + 0.06f;
+                    _arcPoints[count++] = new Vector3(px, py, pz);
+                    break;
+                }
+
+                float ground = PreviewGroundHeight(px, pz, py);
+                if (cvy <= 0f && py <= ground + 0.06f)
+                {
+                    py = ground + 0.06f;
+                    _arcPoints[count++] = new Vector3(px, py, pz);
+                    break;
+                }
+
+                _arcPoints[count++] = new Vector3(px, py, pz);
+            }
+
+            Color color = player.GrenadeKind switch
+            {
+                GrenadeKind.Flash => new Color(1f, 0.98f, 0.86f, 0.95f),
+                GrenadeKind.Sticky => new Color(0.78f, 0.55f, 1f, 0.95f),
+                _ => new Color(1f, 0.62f, 0.28f, 0.95f)
+            };
+
+            _arcPreview.enabled = true;
+            _arcPreview.positionCount = count;
+            for (int i = 0; i < count; i++) _arcPreview.SetPosition(i, _arcPoints[i]);
+            _arcPreview.startWidth = 0.08f;
+            _arcPreview.endWidth = 0.035f;
+            _arcPreview.startColor = color;
+            _arcPreview.endColor = new Color(color.r, color.g, color.b, 0.3f);
+            Material material = _arcPreview.material;
+            if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
+        }
+
+        private float PreviewGroundHeight(float x, float z, float referenceY)
+        {
+            if (_worldGrid is null) return 0f;
+            return Mathf.Max(_worldGrid.HeightAt(x, z), _worldGrid.SupportHeightAt(x, z, referenceY, 0f));
+        }
+
+        /// <summary>
+        /// Mirrors the simulation's live explosive rounds and grenades with
+        /// lightweight primitives. One view per projectile id: rockets and
+        /// lobber bombs stretch along their flight path, grenades read as
+        /// coloured spheres (frag green, flash white, sticky violet).
+        /// </summary>
+        private void UpdateProjectileViews()
+        {
+            IReadOnlyList<ProjectileState> projectiles = _simulation.Projectiles;
+            _aliveIds.Clear();
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                ProjectileState projectile = projectiles[i];
+                if (projectile.Detonated) continue;
+                _aliveIds.Add(projectile.Id);
+
+                if (!_projectileViews.TryGetValue(projectile.Id, out GameObject? view) || view is null)
+                {
+                    view = CreateProjectileView(projectile);
+                    _projectileViews[projectile.Id] = view;
+                }
+
+                view.transform.position = new Vector3(projectile.Position.X, projectile.Position.Y, projectile.Position.Z);
+                if (!projectile.IsGrenade)
+                {
+                    Vec3 v = projectile.Velocity;
+                    if (v.SqrMagnitude > 0.01f)
+                    {
+                        view.transform.rotation = Quaternion.LookRotation(new Vector3(v.X, v.Y, v.Z));
+                    }
+                }
+            }
+
+            RemoveStaleViews(_projectileViews);
+        }
+
+        private GameObject CreateProjectileView(ProjectileState projectile)
+        {
+            var root = new GameObject($"Projectile {projectile.Kind} {projectile.Id}");
+            root.transform.SetParent(transform, false);
+
+            switch (projectile.Kind)
+            {
+                case ProjectileKind.Rocket:
+                    // Capsule's long axis is local Y; rotate it onto +Z so it lies along the aim.
+                    CreatePrimitiveVisual(PrimitiveType.Capsule, root.transform, Vector3.zero, new Vector3(90f, 0f, 0f),
+                        new Vector3(0.15f, 0.30f, 0.15f), new Color(1f, 0.44f, 0.16f), "RocketBody");
+                    CreatePrimitiveVisual(PrimitiveType.Sphere, root.transform, new Vector3(0f, 0f, 0.32f), Vector3.zero,
+                        new Vector3(0.16f, 0.16f, 0.22f), new Color(1f, 0.86f, 0.5f), "RocketTip");
+                    break;
+                case ProjectileKind.LobberBomb:
+                    CreatePrimitiveVisual(PrimitiveType.Sphere, root.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.26f, 0.26f, 0.26f), new Color(0.86f, 0.78f, 0.22f), "Bomb");
+                    break;
+                case ProjectileKind.FlashGrenade:
+                    CreatePrimitiveVisual(PrimitiveType.Sphere, root.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.28f, 0.28f, 0.28f), new Color(0.96f, 0.97f, 1f), "FlashGrenade");
+                    break;
+                case ProjectileKind.StickyGrenade:
+                    CreatePrimitiveVisual(PrimitiveType.Sphere, root.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.28f, 0.28f, 0.28f), new Color(0.72f, 0.42f, 1f), "StickyGrenade");
+                    break;
+                case ProjectileKind.FragGrenade:
+                    CreatePrimitiveVisual(PrimitiveType.Sphere, root.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.30f, 0.30f, 0.30f), new Color(0.4f, 0.62f, 0.3f), "FragGrenade");
+                    break;
+                default:
+                    CreatePrimitiveVisual(PrimitiveType.Sphere, root.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.24f, 0.24f, 0.24f), Color.white, "Projectile");
+                    break;
+            }
+
+            return root;
+        }
+
+        /// <summary>
+        /// Mirrors map pickups: a flat pad on the floor and a floating icon
+        /// that bobs and turns. Collected pickups hide their icon and dim their
+        /// pad; freshly (re)spawned pickups still locked for 2 s show a grey
+        /// icon at reduced size so players can see they are not yet claimable.
+        /// </summary>
+        private void UpdatePickupViews()
+        {
+            IReadOnlyList<PickupState> pickups = _simulation.Pickups;
+            _aliveIds.Clear();
+            float time = Time.time;
+
+            for (int i = 0; i < pickups.Count; i++)
+            {
+                PickupState pickup = pickups[i];
+                _aliveIds.Add(pickup.Id);
+
+                if (!_pickupViewStates.TryGetValue(pickup.Id, out PickupViewState? state) || state is null)
+                {
+                    state = CreatePickupView(pickup);
+                    _pickupViewStates[pickup.Id] = state;
+                    _pickupViews[pickup.Id] = state.Root;
+                }
+
+                Color baseColor = PickupColor(pickup.Kind);
+                if (state.LastAvailable != pickup.IsAvailable || state.LastLocked != pickup.IsLocked)
+                {
+                    state.LastAvailable = pickup.IsAvailable;
+                    state.LastLocked = pickup.IsLocked;
+
+                    Color iconColor = pickup.IsLocked
+                        ? new Color(0.55f, 0.57f, 0.62f, 1f)
+                        : baseColor;
+                    SetVisualColor(state.Icon, iconColor);
+                    Color padColor = pickup.IsAvailable
+                        ? new Color(baseColor.r * 0.42f, baseColor.g * 0.42f, baseColor.b * 0.42f, 1f)
+                        : new Color(0.12f, 0.13f, 0.16f, 1f);
+                    SetVisualColor(state.Pad, padColor);
+                }
+
+                bool visible = pickup.IsAvailable;
+                if (state.Icon.activeSelf != visible) state.Icon.SetActive(visible);
+
+                if (!visible) continue;
+
+                float speed = pickup.IsLocked ? 1.6f : 2.8f;
+                float bob = Mathf.Sin(time * speed + state.Phase) * 0.12f;
+                state.Icon.transform.position = new Vector3(
+                    pickup.Position.X,
+                    pickup.Position.Y + 1.1f + bob,
+                    pickup.Position.Z);
+                float spin = pickup.IsLocked ? 26f : 70f;
+                state.Icon.transform.rotation = Quaternion.Euler(0f, time * spin + state.Phase * 57.3f, 0f);
+                float scale = pickup.IsLocked ? 0.72f : 1f + 0.05f * Mathf.Sin(time * 5f + state.Phase);
+                state.Icon.transform.localScale = Vector3.one * scale;
+            }
+
+            foreach (int id in _pickupViews.Keys)
+            {
+                if (!_aliveIds.Contains(id)) _staleIds.Add(id);
+            }
+            for (int i = 0; i < _staleIds.Count; i++)
+            {
+                int id = _staleIds[i];
+                if (_pickupViews.TryGetValue(id, out GameObject? view) && view is not null) Destroy(view);
+                _pickupViews.Remove(id);
+                _pickupViewStates.Remove(id);
+            }
+            _staleIds.Clear();
+        }
+
+        private PickupViewState CreatePickupView(PickupState pickup)
+        {
+            var root = new GameObject($"Pickup {pickup.Kind} {pickup.Id}");
+            root.transform.SetParent(transform, false);
+            root.transform.position = new Vector3(pickup.Position.X, pickup.Position.Y, pickup.Position.Z);
+
+            Color baseColor = PickupColor(pickup.Kind);
+            Color padColor = new Color(baseColor.r * 0.42f, baseColor.g * 0.42f, baseColor.b * 0.42f, 1f);
+            GameObject pad = CreatePrimitiveVisual(PrimitiveType.Cylinder, root.transform,
+                new Vector3(0f, 0.025f, 0f), Vector3.zero,
+                new Vector3(pickup.Radius * 2f, 0.025f, pickup.Radius * 2f), padColor, "Pad");
+
+            var icon = new GameObject("Icon");
+            icon.transform.SetParent(root.transform, false);
+
+            switch (pickup.Kind)
+            {
+                case PickupKind.Health:
+                    // 3D cross: one bar on each axis so it reads from any angle.
+                    CreatePrimitiveVisual(PrimitiveType.Cube, icon.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.62f, 0.20f, 0.20f), baseColor, "CrossX");
+                    CreatePrimitiveVisual(PrimitiveType.Cube, icon.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.20f, 0.62f, 0.20f), baseColor, "CrossY");
+                    CreatePrimitiveVisual(PrimitiveType.Cube, icon.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.20f, 0.20f, 0.62f), baseColor, "CrossZ");
+                    break;
+                case PickupKind.Ammo:
+                    CreatePrimitiveVisual(PrimitiveType.Cube, icon.transform, new Vector3(0f, -0.08f, 0f), Vector3.zero,
+                        new Vector3(0.62f, 0.28f, 0.38f), new Color(0.82f, 0.55f, 0.18f), "Crate");
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        CreatePrimitiveVisual(PrimitiveType.Capsule, icon.transform,
+                            new Vector3(i * 0.19f, 0.19f, 0f), Vector3.zero,
+                            new Vector3(0.13f, 0.16f, 0.13f), baseColor, "Round");
+                    }
+                    break;
+                default:
+                    CreatePrimitiveVisual(PrimitiveType.Capsule, icon.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.32f, 0.34f, 0.32f), baseColor, "FuelCell");
+                    CreatePrimitiveVisual(PrimitiveType.Cube, icon.transform, Vector3.zero, Vector3.zero,
+                        new Vector3(0.36f, 0.08f, 0.36f), new Color(0.9f, 0.97f, 1f), "FuelBand");
+                    break;
+            }
+
+            icon.SetActive(pickup.IsAvailable);
+            var state = new PickupViewState
+            {
+                Root = root,
+                Icon = icon,
+                Pad = pad,
+                Phase = pickup.Id * 1.7f,
+                LastAvailable = true,
+                LastLocked = false
+            };
+            if (pickup.IsLocked)
+            {
+                SetVisualColor(icon, new Color(0.55f, 0.57f, 0.62f, 1f));
+            }
+            state.LastAvailable = pickup.IsAvailable;
+            state.LastLocked = pickup.IsLocked;
+            return state;
+        }
+
+        private GameObject CreatePrimitiveVisual(
+            PrimitiveType type,
+            Transform parent,
+            Vector3 localPosition,
+            Vector3 localEuler,
+            Vector3 localScale,
+            Color color,
+            string name)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            Collider collider = go.GetComponent<Collider>();
+            if (collider is not null) Destroy(collider);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = Quaternion.Euler(localEuler);
+            go.transform.localScale = localScale;
+            ApplyColor(go, color);
+            Renderer renderer = go.GetComponent<Renderer>();
+            if (renderer is not null)
+            {
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+            return go;
+        }
+
+        private static void SetVisualColor(GameObject root, Color color)
+        {
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer is null) continue;
+                Material material = renderer.material;
+                material.color = color;
+                if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+                if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
+            }
+        }
+
+        private void RemoveStaleViews(Dictionary<int, GameObject> views)
+        {
+            _staleIds.Clear();
+            foreach (int id in views.Keys)
+            {
+                if (!_aliveIds.Contains(id)) _staleIds.Add(id);
+            }
+            for (int i = 0; i < _staleIds.Count; i++)
+            {
+                int id = _staleIds[i];
+                if (views.TryGetValue(id, out GameObject? view) && view is not null) Destroy(view);
+                views.Remove(id);
+            }
+            _staleIds.Clear();
         }
 
         private static void ApplyColor(GameObject target, Color color)
@@ -1607,6 +2203,7 @@ namespace ChaosDoom.Runtime
             }
 
             DrawCastFlashes(viewW, viewH);
+            DrawBlindOverlay(viewW, viewH, _simulation.Find(_playerId));
             DrawHud(viewW, viewH);
             DrawScoreboard(viewW);
             DrawCrosshair(viewW, viewH);
@@ -1639,7 +2236,7 @@ namespace ChaosDoom.Runtime
             float textW = width - 28f;
             float weaponTextW = width - 18f;
 
-            GUI.Box(new Rect(x, y, width, 236f), GUIContent.none);
+            GUI.Box(new Rect(x, y, width, 260f), GUIContent.none);
 
             GUI.Label(new Rect(textX, y + 6f, textW, 32f),
                 $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B",
@@ -1699,18 +2296,49 @@ namespace ChaosDoom.Runtime
                 string meleeState = player.MeleeCooldownRemaining > 0f
                     ? $"{player.MeleeCooldownRemaining:0.0}s"
                     : player.MeleeComboStep == 2 ? "COMBO 2" : "READY";
+                string heavyState = player.HeavyCooldownRemaining > 0f
+                    ? $"{player.HeavyCooldownRemaining:0.0}s"
+                    : "READY";
+                string slamState = player.IsAirSlamming
+                    ? "SLAMMING"
+                    : player.AirSlamCooldownRemaining > 0f
+                        ? $"{player.AirSlamCooldownRemaining:0.0}s"
+                        : "READY";
                 GUI.Label(new Rect(textX, y + 178f, textW, 22f),
-                    $"RIFT FIST {meleeState}   SWAP 1 / 2 / Tab",
+                    $"RIFT FIST {meleeState}   HEAVY {heavyState}   SLAM {slamState}",
+                    _small);
+
+                string grenadeName = GrenadeRules.DisplayName(player.GrenadeKind);
+                string grenadeState;
+                if (player.IsCookingGrenade)
+                {
+                    float charge = Mathf.Clamp01(player.GrenadeChargeSeconds / GrenadeRules.FullChargeSeconds);
+                    grenadeState = $"COOKING {charge * 100f:0}%  {Mathf.Max(0f, player.GrenadeFuseRemaining):0.0}s";
+                }
+                else if (player.Grenades <= 0)
+                {
+                    grenadeState = player.GrenadeCooldownRemaining > 0f
+                        ? $"EMPTY  {player.GrenadeCooldownRemaining:0.0}s"
+                        : "EMPTY";
+                }
+                else
+                {
+                    grenadeState = player.GrenadeCooldownRemaining > 0f
+                        ? $"{player.GrenadeCooldownRemaining:0.0}s"
+                        : "READY";
+                }
+                GUI.Label(new Rect(textX, y + 200f, textW, 22f),
+                    $"GRENADE {grenadeName} x{player.Grenades}  {grenadeState}",
                     _small);
             }
 
-            GUI.Label(new Rect(textX, y + 204f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
+            GUI.Label(new Rect(textX, y + 224f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
 
             if (_bannerRemaining > 0f && !string.IsNullOrEmpty(_bannerText))
             {
                 float bannerW = Mathf.Min(540f, viewW - 24f);
                 float bannerX = (viewW - bannerW) * 0.5f;
-                float bannerY = y + 248f;
+                float bannerY = y + 272f;
                 float fade = Mathf.Clamp01(_bannerRemaining / 0.3f);
                 Color previous = GUI.color;
                 GUI.color = new Color(1f, 1f, 1f, 0.92f * fade);
@@ -1734,10 +2362,50 @@ namespace ChaosDoom.Runtime
 
             if (!touch)
             {
-                GUI.Label(new Rect(viewW * 0.5f - 480f, viewH - 30f, 960f, 24f),
-                    "WASD move  ·  Space jump  ·  Shift jet  ·  Mouse aim & fire  ·  Q / E / F abilities  ·  R reload  ·  V melee  ·  1 / 2 / Tab swap",
+                GUI.Label(new Rect(viewW * 0.5f - 560f, viewH - 30f, 1120f, 24f),
+                    "WASD move  ·  Space jump  ·  Shift jet  ·  Click fire  ·  Q / E / F abilities  ·  R reload  ·  V melee (hold = heavy)  ·  G grenade  ·  C air slam  ·  1 / 2 / Tab swap",
                     _centerSmall);
             }
+        }
+
+        /// <summary>
+        /// Flash-bang whiteout for the local player: a pulsing full-screen
+        /// wash plus a bright vignette rim and a countdown tag, fading out as
+        /// the Blind status expires.
+        /// </summary>
+        private void DrawBlindOverlay(float viewW, float viewH, CombatantState? player)
+        {
+            if (player is null || !player.IsAlive || !player.Statuses.IsBlinded) return;
+
+            float remaining = 0f;
+            IReadOnlyList<ActiveStatusEffect> active = player.Statuses.Active;
+            for (int i = 0; i < active.Count; i++)
+            {
+                if (active[i].Kind == StatusEffectKind.Blind && active[i].RemainingSeconds > remaining)
+                {
+                    remaining = active[i].RemainingSeconds;
+                }
+            }
+            if (remaining <= 0f) remaining = 0.1f;
+
+            Color previous = GUI.color;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 18f);
+            float strength = Mathf.Clamp01(remaining / GrenadeRules.FlashBlindSeconds);
+            GUI.color = new Color(1f, 0.99f, 0.94f, (0.30f + 0.16f * pulse) * (0.55f + 0.45f * strength));
+            GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
+
+            EnsureRingTexture();
+            if (_ringTexture is not null)
+            {
+                float size = Mathf.Max(viewW, viewH) * 1.25f;
+                GUI.color = new Color(1f, 1f, 0.97f, 0.55f * strength);
+                GUI.DrawTexture(new Rect((viewW - size) * 0.5f, (viewH - size) * 0.5f, size, size), _ringTexture);
+            }
+
+            GUI.color = new Color(1f, 1f, 1f, 0.92f);
+            GUI.Label(new Rect(viewW * 0.5f - 200f, viewH * 0.62f, 400f, 28f),
+                $"FLASHED  {remaining:0.0}s", _centerSmall);
+            GUI.color = previous;
         }
 
         private void DrawCrosshair(float viewW, float viewH)

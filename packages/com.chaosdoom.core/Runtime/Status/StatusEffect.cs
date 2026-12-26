@@ -19,7 +19,13 @@ namespace ChaosDoom.Core.Status
         Regen = 6,
         Weaken = 7,
         Fortify = 8,
-        HealBlock = 9
+        HealBlock = 9,
+
+        /// <summary>
+        /// Flash grenade effect: the screen vignettes and aim assist is disabled.
+        /// The server also widens the victim's shot spread while it is active.
+        /// </summary>
+        Blind = 10
     }
 
     /// <summary>
@@ -252,6 +258,7 @@ namespace ChaosDoom.Core.Status
         public bool CanMove => !Has(StatusEffectKind.Stun) && !Has(StatusEffectKind.Root);
         public bool CanAct => !Has(StatusEffectKind.Stun) && !Has(StatusEffectKind.Silence);
         public bool IsStunned => Has(StatusEffectKind.Stun);
+        public bool IsBlinded => Has(StatusEffectKind.Blind);
 
         public static bool IsNegative(StatusEffectKind kind)
         {
@@ -261,7 +268,8 @@ namespace ChaosDoom.Core.Status
                 || kind == StatusEffectKind.Root
                 || kind == StatusEffectKind.Burn
                 || kind == StatusEffectKind.Weaken
-                || kind == StatusEffectKind.HealBlock;
+                || kind == StatusEffectKind.HealBlock
+                || kind == StatusEffectKind.Blind;
         }
 
         private void ApplyRate(in StatusEffect effect)

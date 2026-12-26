@@ -43,7 +43,9 @@ public sealed class NetworkProtocolTests
             ability2: false,
             ultimate: true,
             melee: true,
-            swap: true);
+            swap: true,
+            airSlam: true,
+            grenade: true);
 
         InputCommand decoded = MatchProtocol.ReadInput(MatchProtocol.EncodeInput(input));
 
@@ -61,6 +63,40 @@ public sealed class NetworkProtocolTests
         Assert.True(decoded.Ultimate);
         Assert.True(decoded.Melee);
         Assert.True(decoded.Swap);
+        Assert.True(decoded.AirSlam);
+        Assert.True(decoded.Grenade);
+
+        // All new flags clear must round-trip as false, not bleed bits between bytes.
+        InputCommand plain = MatchProtocol.ReadInput(MatchProtocol.EncodeInput(
+            new InputCommand(4, 0f, 0f, 0f, 0f, melee: true)));
+        Assert.True(plain.Melee);
+        Assert.False(plain.AirSlam);
+        Assert.False(plain.Grenade);
+        Assert.False(plain.Swap);
+    }
+
+    [Fact]
+    public void Protocol_RejectsUnknownInputFlagBits()
+    {
+        byte[] packet = MatchProtocol.EncodeInput(new InputCommand(1, 0f, 0f, 0f, 0f));
+
+        // Layout: kind, version, combatantId, four float varints, actions, extra.
+        byte[] badExtra = (byte[])packet.Clone();
+        badExtra[badExtra.Length - 1] = 0x10;
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadInput(badExtra));
+
+        byte[] badActions = (byte[])packet.Clone();
+        badActions[badActions.Length - 2] = 0x80;
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadInput(badActions));
+
+        // The top nibble of the extra byte is valid for Melee/Swap/AirSlam/Grenade.
+        byte[] validExtra = (byte[])packet.Clone();
+        validExtra[validExtra.Length - 1] = 0x0F;
+        InputCommand decoded = MatchProtocol.ReadInput(validExtra);
+        Assert.True(decoded.Melee);
+        Assert.True(decoded.Swap);
+        Assert.True(decoded.AirSlam);
+        Assert.True(decoded.Grenade);
     }
 
     [Fact]
