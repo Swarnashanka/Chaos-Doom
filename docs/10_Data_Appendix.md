@@ -303,6 +303,9 @@ embedded in every client build; it is not a credential.
   "mode": "offline",
   "sessionName": "chaos-doom-dev",
   "maxPlayers": 16,
+  "lanPort": 47800,
+  "lanDiscoveryPort": 47801,
+  "lanHost": "",
   "gameMode": "mode.tdm",
   "durationSeconds": 300,
   "scoreLimit": 0,
@@ -314,15 +317,28 @@ Rules:
 
 - `tickRate` must equal `MatchSimulation.TickRate` (30). `NetworkConfigTests`
   and the Unity EditMode suite fail on drift.
-- `mode` is `offline`, `host`, `server`, or `client`. `offline` runs the local
-  bot match; `host` starts a Fusion session and simulates; `server` (alias
-  `dedicated`) starts a headless authoritative session with no local player;
-  `client` joins and renders authoritative snapshots. `-chaosMode`,
-  `-chaosHost`, `-chaosServer`, and `-chaosClient` override it for a headless
-  server or playtest.
-- `sessionName` is the Fusion room name shared by host and client. `-chaosSession`
-  overrides it. Use a unique name per playtest.
+- `mode` is `offline`, `host`, `server`, `client`, `lanhost`, or `lanclient`.
+  `offline` runs the local bot match; `host` starts a Fusion session and
+  simulates; `server` (alias `dedicated`) starts a headless authoritative
+  session with no local player; `client` joins and renders authoritative Fusion
+  snapshots. `lanhost` and `lanclient` use the direct TCP hotspot/LAN transport
+  with no internet or cloud service: the host listens on `lanPort` and the
+  client connects to `lanHost`. `-chaosMode`, `-chaosHost`, `-chaosServer`,
+  `-chaosClient`, `-chaosLanHost`, and `-chaosLanClient` override it for a
+  headless server or playtest.
+- `sessionName` is the room name shared by host and client (Fusion session name
+  or hotspot LAN advertisement label). `-chaosSession` overrides it. Use a
+  unique name per playtest.
 - `maxPlayers` is clamped to 2-16; team modes occupy 8 slots (4v4) and FFA can fill all 16.
+- `lanPort` is the local TCP port for `lanhost`/`lanclient` (default 47800).
+  `-chaosLanPort` overrides it.
+- `lanDiscoveryPort` is the UDP port a hotspot LAN host answers discovery probes
+  on (default 47801). `-chaosLanDiscoveryPort` overrides it. The menu's SCAN LAN
+  broadcasts probes to the default port.
+- `lanHost` is the host address a `lanclient` joins, as `host` or `host:port`
+  (for example `192.168.43.1` or `192.168.43.1:47800`); empty means the host was
+  not supplied. The LAN menu fills it from the host IP field or a discovered
+  host, and `-chaosLanAddress` overrides it.
 - `gameMode` is the catalog mode id (`mode.tdm` or `mode.ffa`; legacy `tdm`/`ffa` is normalised).
 - `durationSeconds` is clamped to 60-600 seconds, and `scoreLimit` of 0 means time-based play only.
 - `hero` is the local player's hero id from `heroes.json`; LAN menu selections are stored in device-local `PlayerPrefs` and applied in memory without rewriting `network.json`.
@@ -450,10 +466,12 @@ the sidearm in the direct-fire TTK table.
 
 Runtime launch defaults in `network.json` are `maxPlayers: 16`,
 `gameMode: "mode.tdm"`, `durationSeconds: 300`, `scoreLimit: 0`, and
-`hero: "hero.rook"`. The LAN menu can override mode (`mode.tdm` / `mode.ffa`),
-hero id, duration (60–600 seconds), and session name. FFA is time-based by
-default (`scoreLimit: 0`), supports 16 solo combatants, and awards the match to
-the highest kill score at time expiry (ties are a draw).
+`hero: "hero.rook"`. The HOTSPOT LAN menu can override mode (`mode.tdm` /
+`mode.ffa`), hero id, duration (60–600 seconds), session name, and (for joins)
+the host address; host/join role is `lanhost`/`lanclient` over local TCP.
+Fusion cloud roles remain selectable through `mode` and command-line switches.
+FFA is time-based by default (`scoreLimit: 0`), supports 16 solo combatants,
+and awards the match to the highest kill score at time expiry (ties are a draw).
 
 ### 4.6 Match Result Payload
 

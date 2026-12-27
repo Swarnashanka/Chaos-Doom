@@ -1,7 +1,9 @@
 #nullable enable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using ChaosDoom.Core.Content;
+using ChaosDoom.Core.Networking;
 using UnityEngine;
 
 namespace ChaosDoom.Runtime
@@ -51,6 +53,11 @@ namespace ChaosDoom.Runtime
         private string _selectedHeroId = MatchLaunchSettings.DefaultHero;
         private float _durationSeconds = MatchLaunchSettings.DefaultDurationSeconds;
         private string _sessionName = string.Empty;
+        private string _lanHostAddress = string.Empty;
+        private string _lanMessage = string.Empty;
+        private bool _lanDiscoveryStarted;
+        private float _nextLanScanTime;
+        private readonly List<LanDiscoveredHost> _lanHosts = new();
         private HeroCatalogData? _heroCatalog;
 
         private Texture2D? _panelTex;
@@ -105,6 +112,7 @@ namespace ChaosDoom.Runtime
             _selectedModeIndex = MatchLaunchSettings.IndexOfGameMode(MatchLaunchSettings.SavedGameMode);
             _selectedHeroId = MatchLaunchSettings.SavedHero;
             _durationSeconds = MatchLaunchSettings.SavedDurationSeconds;
+            _lanHostAddress = MatchLaunchSettings.SavedLanHost;
             _sessionName = "chaos-lan-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             BuildTextures();
             BuildBackdrop();
@@ -131,6 +139,7 @@ namespace ChaosDoom.Runtime
 
         private void OnDestroy()
         {
+            StopLanDiscovery();
             DestroyBackdrop();
             DestroyTexture(ref _panelTex);
             DestroyTexture(ref _cardTex);
@@ -179,6 +188,7 @@ namespace ChaosDoom.Runtime
             _pendingPlay = false;
             _pendingRole = "offline";
             _page = MenuPage.Main;
+            StopLanDiscovery();
 
             MatchLaunchSettings.RequestLaunch(
                 role,
@@ -187,7 +197,8 @@ namespace ChaosDoom.Runtime
                 _durationSeconds,
                 scoreLimit: 0,
                 maxPlayers: MatchLaunchSettings.MaxPlayersLimit,
-                sessionName: role == "offline" ? string.Empty : _sessionName);
+                sessionName: role == "offline" ? string.Empty : _sessionName,
+                lanHost: role == "lanclient" ? _lanHostAddress : string.Empty);
 
             DestroyBackdrop();
             _inMatch = true;
@@ -247,8 +258,56 @@ namespace ChaosDoom.Runtime
             }
             else if (Input.GetKeyDown(KeyCode.Escape))
             {
+                StopLanDiscovery();
                 _page = MenuPage.Main;
             }
+
+            if (_page != MenuPage.Lan)
+            {
+                StopLanDiscovery();
+            }
+        }
+
+        private void EnsureLanDiscovery()
+        {
+            if (!LanDiscoveryBridge.IsAvailable)
+            {
+                _lanHosts.Clear();
+                return;
+            }
+
+            if (!_lanDiscoveryStarted)
+            {
+                _lanDiscoveryStarted = true;
+                _lanMessage = "Scanning the local hotspot/LAN...";
+                _lanHosts.Clear();
+                _nextLanScanTime = 0f;
+                LanDiscoveryBridge.Start?.Invoke();
+            }
+
+            if (Time.unscaledTime < _nextLanScanTime) return;
+            _nextLanScanTime = Time.unscaledTime + 0.4f;
+
+            IReadOnlyList<LanDiscoveredHost> found = LanDiscoveryBridge.Discovered?.Invoke()
+                ?? Array.Empty<LanDiscoveredHost>();
+            _lanHosts.Clear();
+            for (int i = 0; i < found.Count && _lanHosts.Count < 3; i++)
+            {
+                _lanHosts.Add(found[i]);
+            }
+
+            if (_lanHosts.Count > 0 && string.Equals(_lanMessage, "Scanning the local hotspot/LAN...", StringComparison.Ordinal))
+            {
+                _lanMessage = string.Empty;
+            }
+        }
+
+        private void StopLanDiscovery()
+        {
+            if (!_lanDiscoveryStarted) return;
+            _lanDiscoveryStarted = false;
+            LanDiscoveryBridge.Stop?.Invoke();
+            _lanHosts.Clear();
         }
 
         private static void UnlockCursor()
@@ -770,17 +829,19 @@ namespace ChaosDoom.Runtime
 
         private void DrawLan(float viewW, float viewH)
         {
+            EnsureLanDiscovery();
+
             float panelW = Mathf.Min(920f, viewW * 0.72f);
             float x = 54f;
             float contentW = panelW - x - 46f;
 
-            GUI.Label(new Rect(x, 42f, contentW, 48f), "LAN / CUSTOM MATCH", _heading);
-            GUI.Label(new Rect(x, 92f, contentW, 46f),
-                "Choose a mode, hero and match length. Host or join a LAN/Fusion session; if no network session can start, the match runs locally with bots using these settings.",
+            GUI.Label(new Rect(x, 32f, contentW, 48f), "HOTSPOT LAN / CUSTOM MATCH", _heading);
+            GUI.Label(new Rect(x, 78f, contentW, 42f),
+                "Host or join directly over the same Wi-Fi hotspot/local network with no internet or cloud service. Select mode, hero and match length; if a network session cannot start it falls back to a local bot match.",
                 _bodyMutedWrap);
 
             // Mode selector
-            GUI.Label(new Rect(x, 144f, contentW, 22f), "MODE", _subheading);
+            GUI.Label(new Rect(x, 126f, contentW, 22f), "MODE", _subheading);
             int modeCount = MatchLaunchSettings.GameModeIds.Length;
             const float modeGap = 10f;
             float modeW = (contentW - modeGap * (modeCount - 1)) / modeCount;
@@ -788,88 +849,153 @@ namespace ChaosDoom.Runtime
             {
                 bool selected = i == _selectedModeIndex;
                 GUIStyle style = selected ? _selectedButton! : _button!;
-                string label = MatchLaunchSettings.GameModeLabels[i] + (selected ? "  ·  ACTIVE" : string.Empty);
-                if (GUI.Button(new Rect(x + i * (modeW + modeGap), 168f, modeW, 44f), label, style))
+                string label = MatchLaunchSettings.GameModeLabels[i] + (selected ? "  -  ACTIVE" : string.Empty);
+                if (GUI.Button(new Rect(x + i * (modeW + modeGap), 148f, modeW, 42f), label, style))
                 {
                     _selectedModeIndex = i;
                 }
             }
 
             // Hero selector
-            GUI.Label(new Rect(x, 226f, contentW, 22f), "HERO", _subheading);
-            if (GUI.Button(new Rect(x, 250f, 58f, 54f), "<", _button))
+            GUI.Label(new Rect(x, 198f, contentW, 22f), "HERO", _subheading);
+            if (GUI.Button(new Rect(x, 220f, 58f, 50f), "<", _button))
             {
                 CycleHero(-1);
             }
-            if (GUI.Button(new Rect(x + contentW - 58f, 250f, 58f, 54f), ">", _button))
+            if (GUI.Button(new Rect(x + contentW - 58f, 220f, 58f, 50f), ">", _button))
             {
                 CycleHero(1);
             }
-            GUI.Box(new Rect(x + 68f, 250f, contentW - 136f, 54f), GUIContent.none, _cardBox);
+            GUI.Box(new Rect(x + 68f, 220f, contentW - 136f, 50f), GUIContent.none, _cardBox);
             HeroEntryData? hero = SelectedHero;
             string heroLine = hero is null
-                ? $"{SelectedHeroName.ToUpperInvariant()}  ·  DEFAULT KIT + M1 TAP"
-                : $"{hero.Name.ToUpperInvariant()}  ·  {hero.Role.ToUpperInvariant()}  ·  {hero.Health:0} HP";
-            GUI.Label(new Rect(x + 78f, 250f, contentW - 156f, 54f), Fit(heroLine, _centerValue!, contentW - 156f), _centerValue);
-            GUI.Label(new Rect(x, 308f, contentW, 20f),
+                ? $"{SelectedHeroName.ToUpperInvariant()}  -  DEFAULT KIT + M1 TAP"
+                : $"{hero.Name.ToUpperInvariant()}  -  {hero.Role.ToUpperInvariant()}  -  {hero.Health:0} HP";
+            GUI.Label(new Rect(x + 78f, 220f, contentW - 156f, 50f), Fit(heroLine, _centerValue!, contentW - 156f), _centerValue);
+            GUI.Label(new Rect(x, 274f, contentW, 20f),
                 _heroCatalog is null
                     ? "Loading hero catalog..."
-                    : $"{_heroCatalog.Heroes.Count} heroes from heroes.json  ·  Default kit + M1 Tap",
+                    : $"{_heroCatalog.Heroes.Count} heroes from heroes.json  -  Default kit + M1 Tap",
                 _small);
 
             // Duration selector
-            GUI.Label(new Rect(x, 340f, contentW, 22f), "DURATION", _subheading);
-            if (GUI.Button(new Rect(x, 364f, 132f, 48f), "- 60s", _button))
+            GUI.Label(new Rect(x, 296f, contentW, 22f), "DURATION", _subheading);
+            if (GUI.Button(new Rect(x, 318f, 132f, 44f), "- 60s", _button))
             {
                 _durationSeconds = Mathf.Clamp(_durationSeconds - 60f,
                     MatchLaunchSettings.MinDurationSeconds, MatchLaunchSettings.MaxDurationSeconds);
             }
-            if (GUI.Button(new Rect(x + 142f, 364f, 132f, 48f), "+ 60s", _button))
+            if (GUI.Button(new Rect(x + 142f, 318f, 132f, 44f), "+ 60s", _button))
             {
                 _durationSeconds = Mathf.Clamp(_durationSeconds + 60f,
                     MatchLaunchSettings.MinDurationSeconds, MatchLaunchSettings.MaxDurationSeconds);
             }
-            GUI.Label(new Rect(x + 290f, 364f, 180f, 48f),
+            GUI.Label(new Rect(x + 290f, 318f, 180f, 44f),
                 MatchLaunchSettings.FormatDuration(_durationSeconds), _centerValue);
-            GUI.Label(new Rect(x + 486f, 368f, contentW - 486f, 40f),
+            GUI.Label(new Rect(x + 486f, 320f, contentW - 486f, 40f),
                 SelectedGameModeId == "mode.ffa"
                     ? "Time-based: most kills when time expires wins. 60-600 seconds."
                     : "Most kills when time expires wins. 60-600 seconds.",
                 _bodyMutedWrap);
 
             // Session name (host / join)
-            GUI.Label(new Rect(x, 430f, contentW, 22f), "SESSION NAME", _subheading);
-            _sessionName = GUI.TextField(new Rect(x, 454f, contentW, 38f), _sessionName ?? string.Empty, 64, _body);
-            GUI.Label(new Rect(x, 496f, contentW, 20f),
-                "Used for the LAN/Fusion session when hosting or joining.", _small);
+            GUI.Label(new Rect(x, 370f, contentW, 22f), "SESSION NAME", _subheading);
+            _sessionName = GUI.TextField(new Rect(x, 392f, contentW, 34f), _sessionName ?? string.Empty, 64, _body);
 
-            // Mode summary card
+            // Host address (join)
+            GUI.Label(new Rect(x, 432f, contentW, 22f), "HOST IP (JOIN HOTSPOT LAN)", _subheading);
+            _lanHostAddress = GUI.TextField(
+                new Rect(x, 454f, contentW - 150f, 34f),
+                _lanHostAddress ?? string.Empty,
+                64,
+                _body);
+            if (GUI.Button(new Rect(x + contentW - 140f, 454f, 140f, 34f), "SCAN LAN", _button))
+            {
+                StopLanDiscovery();
+                _lanMessage = "Scanning the local hotspot/LAN...";
+                EnsureLanDiscovery();
+            }
+
+            // Discovered hosts / status
+            if (_lanHosts.Count > 0)
+            {
+                const float hostGap = 8f;
+                float hostW = (contentW - hostGap * 2f) / 3f;
+                for (int i = 0; i < _lanHosts.Count && i < 3; i++)
+                {
+                    LanDiscoveredHost host = _lanHosts[i];
+                    string hostLabel = $"{host.Address}:{host.Advertisement.TcpPort}  " +
+                                       $"{LanDiscoveryProtocol.ModeLabel(host.Advertisement.GameMode)}  " +
+                                       $"{host.Advertisement.SessionName}";
+                    if (GUI.Button(
+                            new Rect(x + i * (hostW + hostGap), 496f, hostW, 28f),
+                            Fit(hostLabel, _button!, hostW - 12f),
+                            _button))
+                    {
+                        _lanHostAddress = $"{host.Address}:{host.Advertisement.TcpPort}";
+                        _lanMessage = $"Selected {host.Address} - press JOIN HOTSPOT";
+                    }
+                }
+            }
+            else
+            {
+                GUI.Label(new Rect(x, 498f, contentW, 24f),
+                    string.IsNullOrEmpty(_lanMessage)
+                        ? (LanDiscoveryBridge.IsAvailable
+                            ? "No hotspot hosts discovered yet. Start a host on the same hotspot or type its IP."
+                            : "LAN discovery is unavailable in this build (WebGL falls back to offline play).")
+                        : _lanMessage,
+                    _small);
+            }
+
+            if (!NetworkBoot.IsAvailable)
+            {
+                GUI.Label(new Rect(x, 526f, contentW, 20f),
+                    "Hotspot LAN networking is not available in this WebGL build; Host/Join fall back to offline bots.",
+                    _small);
+            }
+            else if (_lanHosts.Count > 0 && !string.IsNullOrEmpty(_lanMessage))
+            {
+                GUI.Label(new Rect(x, 526f, contentW, 20f), _lanMessage, _small);
+            }
+
+            // Mode summary
             string modeSummary = SelectedGameModeId == "mode.ffa"
-                ? "FREE FOR ALL  ·  16 PLAYERS  ·  SOLO PLAYERS + BOTS"
+                ? "FREE FOR ALL  -  16 PLAYERS  -  SOLO PLAYERS + BOTS"
                 : SelectedGameModeId == "mode.tdm"
-                    ? "TEAM DEATHMATCH  ·  4v4  ·  SOLO + BOTS"
-                    : $"{SelectedGameModeLabel}  ·  TEAM RULES  ·  4v4";
-            GUI.Box(new Rect(x, 528f, contentW, 42f), GUIContent.none, _cardBox);
-            GUI.Label(new Rect(x + 14f, 528f, contentW - 28f, 42f),
-                Fit($"{modeSummary}  ·  {MatchLaunchSettings.FormatDuration(_durationSeconds)}", _body!, contentW - 28f), _body);
+                    ? "TEAM DEATHMATCH  -  4v4  -  SOLO + BOTS"
+                    : $"{SelectedGameModeLabel}  -  TEAM RULES  -  4v4";
+            GUI.Label(new Rect(x, 548f, contentW, 22f),
+                Fit($"{modeSummary}  |  {MatchLaunchSettings.FormatDuration(_durationSeconds)}  |  Local TCP, no internet", _body!, contentW),
+                _body);
 
             float bottom = viewH - 112f;
-            if (GUI.Button(new Rect(x, bottom, 220f, 54f), "HOST LAN", _primaryButton))
+            if (GUI.Button(new Rect(x, bottom, 230f, 54f), "HOST HOTSPOT", _primaryButton))
             {
-                _pendingRole = "host";
+                _pendingRole = "lanhost";
                 _pendingPlay = true;
             }
-            if (GUI.Button(new Rect(x + 236f, bottom, 220f, 54f), "JOIN LAN", _button))
+            if (GUI.Button(new Rect(x + 246f, bottom, 230f, 54f), "JOIN HOTSPOT", _button))
             {
-                _pendingRole = "client";
-                _pendingPlay = true;
+                string address = (_lanHostAddress ?? string.Empty).Trim();
+                if (!LanDiscoveryProtocol.TryParseHostPort(address, LanDiscoveryProtocol.DefaultTcpPort, out _, out _))
+                {
+                    _lanMessage = "Enter the host IP (like 192.168.43.1) or pick a discovered host.";
+                }
+                else
+                {
+                    _lanHostAddress = address;
+                    _pendingRole = "lanclient";
+                    _pendingPlay = true;
+                }
             }
-            if (GUI.Button(new Rect(x + 472f, bottom, 200f, 54f), "BACK", _button))
+            if (GUI.Button(new Rect(x + 492f, bottom, 170f, 54f), "BACK", _button))
             {
+                StopLanDiscovery();
                 _page = MenuPage.Main;
             }
             GUI.Label(new Rect(x, viewH - 48f, contentW, 22f),
-                "Esc goes back  ·  HOST/JOIN falls back to a local match when Fusion is unavailable",
+                "Hotspot LAN uses local TCP + UDP discovery  |  Esc goes back  |  -chaosLanHost / -chaosLanClient for CLI",
                 _small);
         }
 

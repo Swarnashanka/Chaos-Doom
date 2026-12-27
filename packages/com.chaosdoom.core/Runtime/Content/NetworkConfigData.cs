@@ -20,13 +20,26 @@ namespace ChaosDoom.Core.Content
         /// <c>offline</c> runs the local bot match; <c>host</c> starts a Fusion
         /// session and simulates; <c>server</c>/<c>dedicated</c> starts a headless
         /// authoritative session with no local player; <c>client</c> joins a
-        /// session and renders the authoritative snapshots. Command-line switches
-        /// can override it.
+        /// Fusion session and renders the authoritative snapshots; <c>lanhost</c>
+        /// and <c>lanclient</c> use the direct TCP hotspot/LAN transport with no
+        /// internet or cloud service. Command-line switches can override it.
         /// </summary>
         public string Mode { get; set; } = "offline";
 
         public string SessionName { get; set; } = "chaos-doom-dev";
         public int MaxPlayers { get; set; } = 16;
+
+        /// <summary>Local TCP port used by the <c>lanhost</c>/<c>lanclient</c> transport.</summary>
+        public int LanPort { get; set; } = 47800;
+
+        /// <summary>UDP port a LAN host listens on for hotspot/LAN discovery probes.</summary>
+        public int LanDiscoveryPort { get; set; } = 47801;
+
+        /// <summary>
+        /// Host address entered in the LAN menu for <c>lanclient</c>. Accepts
+        /// <c>host</c> or <c>host:port</c>; empty means the host was not supplied.
+        /// </summary>
+        public string LanHost { get; set; } = string.Empty;
 
         /// <summary>
         /// Selected game mode id (`mode.tdm`, `mode.ffa`, ...). The legacy short
@@ -55,10 +68,10 @@ namespace ChaosDoom.Core.Content
         }
 
         /// <summary>
-        /// Resolves an optional command-line override into one of the four
-        /// supported roles. <c>dedicated</c> is normalised to <c>server</c>, and
-        /// anything unknown falls back to <c>offline</c> so a typo starts a
-        /// playable match instead of failing to boot.
+        /// Resolves an optional command-line override into one of the supported
+        /// roles. <c>dedicated</c> is normalised to <c>server</c>, and anything
+        /// unknown falls back to <c>offline</c> so a typo starts a playable
+        /// match instead of failing to boot.
         /// </summary>
         public string ResolveMode(string? overrideMode)
         {
@@ -71,6 +84,8 @@ namespace ChaosDoom.Core.Content
                 case "host":
                 case "server":
                 case "client":
+                case "lanhost":
+                case "lanclient":
                 case "offline":
                     return mode;
                 case "dedicated":

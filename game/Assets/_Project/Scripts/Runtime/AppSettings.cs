@@ -100,6 +100,7 @@ namespace ChaosDoom.Runtime
         public int ScoreLimit { get; set; }
         public int MaxPlayers { get; set; } = MatchLaunchSettings.MaxPlayersLimit;
         public string SessionName { get; set; } = string.Empty;
+        public string LanHost { get; set; } = string.Empty;
     }
 
     public static class MatchLaunchSettings
@@ -126,6 +127,7 @@ namespace ChaosDoom.Runtime
         private const string DurationKey = "chaos.launch.duration";
         private const string ScoreLimitKey = "chaos.launch.scoreLimit";
         private const string MaxPlayersKey = "chaos.launch.maxPlayers";
+        private const string LanHostKey = "chaos.launch.lanHost";
 
         private static MatchLaunchRequest? _pending;
 
@@ -135,6 +137,8 @@ namespace ChaosDoom.Runtime
             NetworkConfigData.NormalizeGameMode(PlayerPrefs.GetString(GameModeKey, DefaultGameMode));
 
         public static string SavedHero => PlayerPrefs.GetString(HeroKey, DefaultHero);
+
+        public static string SavedLanHost => PlayerPrefs.GetString(LanHostKey, string.Empty);
 
         public static float SavedDurationSeconds => Mathf.Clamp(
             PlayerPrefs.GetFloat(DurationKey, DefaultDurationSeconds),
@@ -166,7 +170,8 @@ namespace ChaosDoom.Runtime
             float durationSeconds,
             int scoreLimit,
             int maxPlayers,
-            string sessionName = "")
+            string sessionName = "",
+            string lanHost = "")
         {
             string normalizedRole = string.IsNullOrWhiteSpace(role)
                 ? "offline"
@@ -176,12 +181,14 @@ namespace ChaosDoom.Runtime
             float clampedDuration = Mathf.Clamp(durationSeconds, MinDurationSeconds, MaxDurationSeconds);
             int clampedScore = Mathf.Max(0, scoreLimit);
             int clampedPlayers = Mathf.Clamp(maxPlayers, 2, MaxPlayersLimit);
+            string normalizedLanHost = lanHost?.Trim() ?? string.Empty;
 
             PlayerPrefs.SetString(GameModeKey, normalizedMode);
             PlayerPrefs.SetString(HeroKey, normalizedHero);
             PlayerPrefs.SetFloat(DurationKey, clampedDuration);
             PlayerPrefs.SetInt(ScoreLimitKey, clampedScore);
             PlayerPrefs.SetInt(MaxPlayersKey, clampedPlayers);
+            PlayerPrefs.SetString(LanHostKey, normalizedLanHost);
             PlayerPrefs.Save();
 
             AppFlow.ResetMenuGate();
@@ -194,7 +201,8 @@ namespace ChaosDoom.Runtime
                 DurationSeconds = clampedDuration,
                 ScoreLimit = clampedScore,
                 MaxPlayers = clampedPlayers,
-                SessionName = sessionName?.Trim() ?? string.Empty
+                SessionName = sessionName?.Trim() ?? string.Empty,
+                LanHost = normalizedLanHost
             };
         }
 
@@ -219,6 +227,7 @@ namespace ChaosDoom.Runtime
             {
                 config.SessionName = pending.SessionName;
             }
+            config.LanHost = pending.LanHost ?? string.Empty;
         }
 
         public static string FormatDuration(float seconds)
@@ -313,7 +322,9 @@ namespace ChaosDoom.Runtime
             if (CommandLineOptions.Has("-chaosSkipMenu")) return false;
             if (CommandLineOptions.Has("-chaosHost") ||
                 CommandLineOptions.Has("-chaosClient") ||
-                CommandLineOptions.Has("-chaosServer"))
+                CommandLineOptions.Has("-chaosServer") ||
+                CommandLineOptions.Has("-chaosLanHost") ||
+                CommandLineOptions.Has("-chaosLanClient"))
             {
                 return false;
             }

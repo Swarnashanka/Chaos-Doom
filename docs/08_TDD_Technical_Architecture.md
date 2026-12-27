@@ -316,7 +316,10 @@ Why:
 - Fits 4v4 team (8-player) and 16-player FFA matches within the 30 Hz mobile budget.
 - Horizontal scaling via match-server orchestration.
 
-**Not using:** Shared Mode (client authority), Host Mode (host advantage), or peer-to-peer.
+Fusion is the online/dedicated-server topology. It is not using shared mode
+(client authority) or peer-to-peer region relays for online play. The separate
+hotspot/LAN demo path uses a direct authoritative host over local TCP when all
+devices share one hotspot or Wi-Fi network with no internet (see 6.3).
 
 ### 6.2 Network Flow
 
@@ -352,7 +355,8 @@ Why:
 **Project setup (implemented).** `Assets/_Project/Data/network.json` holds the
 Fusion App ID, the PlayFab title ID, app version, optional fixed region, the
 expected tick rate, and the session defaults (`mode`, `sessionName`,
-`maxPlayers`, `gameMode`, `durationSeconds`, `scoreLimit`, `hero`). Runtime
+`maxPlayers`, `lanPort`, `lanDiscoveryPort`, `lanHost`, `gameMode`,
+`durationSeconds`, `scoreLimit`, `hero`). Runtime
 menu choices are passed through device-local `PlayerPrefs` launch settings and
 applied to the loaded config without rewriting `network.json`.
 `ContentCatalog.LoadNetwork()` reads it, `NetworkConfigTests`
@@ -378,6 +382,45 @@ runs a host and client in one process, where the client receives its assignment
 and keyframe and then applies live deltas. All three are `[Explicit]`, so the
 offline PlayMode suite never depends on network access.
 
+**Hotspot LAN transport (2026-12-27).** For devices on the same phone hotspot
+or Wi-Fi LAN with no internet or cloud service, `FusionMatchSession` also runs
+`lanhost`/`lanclient` modes over the direct TCP transport in
+`ChaosDoom.Networking.LanTransport`:
+
+- The host listens for TCP peers on `lanPort` (default 47800) and gives each
+  accepted peer a synthetic `PlayerRef` index 1-15 (its own player is index 0),
+  mirroring the Fusion slot/player mapping. Clients connect to the host's
+  IPv4 address and optional port from `lanHost` (or the menu's discovered host
+  / typed IP field).
+- Messages use the same `MatchProtocol` packets and `SnapshotBroadcaster` /
+  `SnapshotReceiver` as the Fusion path, framed by `LanFrameBuffer`: a 4-byte
+  little-endian payload length followed by the packet. Socket threads only move
+  bytes and enqueue events; the Unity main thread drains them and ticks the
+  authoritative simulation, sends 20 Hz snapshots, requests keyframes on gaps
+  and applies 30 Hz client inputs.
+- UDP discovery (`LanDiscoveryProtocol`) uses a 6-byte probe (`CDLA` magic,
+  version, request kind) broadcast to port 47801, plus directed subnet
+  broadcasts. A host replies with a `LanAdvertisement` (session name, game
+  mode, duration, max/current players, TCP port). The LAN menu lists discovered
+  hosts for one-tap selection while keeping manual IP entry as the fallback.
+- `LanDiscoveryProtocol` and `LanFrameBuffer` live in `ChaosDoom.Core` and are
+  covered by Core unit tests. Sockets and the Android `WifiManager` multicast
+  lock live in `ChaosDoom.Networking`; `ChaosDoom.Runtime` only calls the
+  optional `LanDiscoveryBridge` delegates filled by `FusionNetworkBootstrap`.
+  WebGL excludes `ChaosDoom.Networking`, so the menu builds without socket
+  references, reports LAN discovery as unavailable, and LAN host/join falls
+  back to the local bot match.
+- Android builds get `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`
+  injected into the generated Gradle manifests by
+  `ChaosDoom.Editor.AndroidLanManifest` (an
+  `IPostGenerateGradleAndroidProject` callback); `INTERNET` and
+  `ACCESS_NETWORK_STATE` are already in the default manifest.
+- CLI/headless playtests use `-chaosLanHost`, `-chaosLanClient`,
+  `-chaosLanAddress <host[:port]>`, `-chaosLanPort` and
+  `-chaosLanDiscoveryPort`. `LanLoopbackPlayModeTests` in the offline PlayMode
+  suite starts a host and client over `127.0.0.1` on ephemeral ports and
+  verifies Welcome assignment, keyframe/delta application, authoritative ticks
+  and remote input consumption without internet or Fusion.
 
 ### 6.4 Network Object Model
 

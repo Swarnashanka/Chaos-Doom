@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using ChaosDoom.Core.Abilities;
 using ChaosDoom.Core.Content;
 using ChaosDoom.Core.Numerics;
+using ChaosDoom.Core.Networking;
 using ChaosDoom.Core.Replication;
 using ChaosDoom.Core.Simulation;
 using ChaosDoom.Runtime;
@@ -22,10 +23,11 @@ namespace ChaosDoom.Networking
     }
 
     /// <summary>
-    /// Fusion transport for the authoritative match. The host runs the same
-    /// <see cref="MatchSimulation"/> as offline play and streams keyframe/delta
-    /// snapshots over Fusion's reliable data channel. Clients send their intent
-    /// as input packets, apply snapshots, and render the replicated state.
+    /// Authoritative match session. Host simulation, per-player assignment and
+    /// view sync are shared by two transports: the Photon Fusion reliable data
+    /// channel (online host/client/server) and the direct TCP hotspot/LAN
+    /// transport (<c>lanhost</c>/<c>lanclient</c>) which works on a local
+    /// hotspot or Wi-Fi network with no internet or cloud service.
     ///
     /// Gameplay logic stays in <c>ChaosDoom.Core</c>; this class only owns the
     /// session, the per-player assignment, and the view sync. Client-side
@@ -54,6 +56,7 @@ namespace ChaosDoom.Networking
         public float cameraHeight = 5f;
 
         private NetworkRunner? _runner;
+        private LanTransport? _lanTransport;
         private MatchSimulation? _simulation;
         private SnapshotBroadcaster? _broadcaster;
         private readonly SnapshotReceiver _receiver = new();
@@ -92,8 +95,15 @@ namespace ChaosDoom.Networking
         private bool _initialized;
         private bool _connected;
         private bool _dedicated;
+        private bool _lanMode;
         private bool _ffaMode;
         private string _localHeroId = "hero.rook";
+        private string _gameModeId = "mode.tdm";
+        private string _lanHost = string.Empty;
+        private string _lanLocalAddress = string.Empty;
+        private int _lanPort = LanDiscoveryProtocol.DefaultTcpPort;
+        private int _lanDiscoveryPort = LanDiscoveryProtocol.DefaultDiscoveryPort;
+        private float _durationSeconds = 300f;
         private readonly Dictionary<PlayerRef, float> _pendingJoins = new();
         private readonly Dictionary<PlayerRef, string> _requestedHeroes = new();
         private int _localCombatantId = -1;
@@ -110,6 +120,7 @@ namespace ChaosDoom.Networking
         private int _snapshotsCaptured;
         private int _snapshotPacketsSent;
         private int _inputPacketsSent;
+        private int _remoteInputsReceived;
         private int _rejectedInputs;
         private long _bytesSent;
 
@@ -128,9 +139,13 @@ namespace ChaosDoom.Networking
         public int SnapshotsCaptured => _snapshotsCaptured;
         public int SnapshotPacketsSent => _snapshotPacketsSent;
         public int InputPacketsSent => _inputPacketsSent;
+        public int RemoteInputsReceived => _remoteInputsReceived;
         public int RejectedInputs => _rejectedInputs;
         public long BytesSent => _bytesSent;
         public string Status => _status;
+        public bool IsLanSession => _lanMode;
+        public string LanLocalAddress => _lanLocalAddress;
+        public int LanPort => _lanPort;
 
         public void Initialize(NetworkBootRequest request)
         {
@@ -139,23 +154,34 @@ namespace ChaosDoom.Networking
 
             _initialized = true;
             _seed = request.Seed;
-            _dedicated = string.Equals(request.Config.Mode, "server", StringComparison.OrdinalIgnoreCase);
-            role = ParseRole(request.Config.Mode);
+            string requestedMode = (request.Config.Mode ?? string.Empty).Trim().ToLowerInvariant();
+            _lanMode = requestedMode is "lanhost" or "lanclient";
+            _dedicated = string.Equals(requestedMode, "server", StringComparison.OrdinalIgnoreCase);
+            role = ParseRole(requestedMode);
             if (role == MatchNetworkRole.Offline) role = MatchNetworkRole.Host;
 
             sessionName = string.IsNullOrWhiteSpace(request.Config.SessionName)
                 ? "chaos-doom-dev"
                 : request.Config.SessionName;
             _ffaMode = request.Config.IsFreeForAll;
+            _gameModeId = NetworkConfigData.NormalizeGameMode(request.Config.GameMode);
             _localHeroId = string.IsNullOrWhiteSpace(request.Config.Hero)
                 ? "hero.rook"
                 : request.Config.Hero.Trim();
+            _lanHost = request.Config.LanHost?.Trim() ?? string.Empty;
+            _lanPort = request.Config.LanPort > 0 && request.Config.LanPort <= 65535
+                ? request.Config.LanPort
+                : LanDiscoveryProtocol.DefaultTcpPort;
+            _lanDiscoveryPort = request.Config.LanDiscoveryPort > 0 && request.Config.LanDiscoveryPort <= 65535
+                ? request.Config.LanDiscoveryPort
+                : LanDiscoveryProtocol.DefaultDiscoveryPort;
 
             int slotCapacity = MatchRoster.SlotCountFor(_ffaMode);
             maxPlayers = Math.Clamp(request.Config.MaxPlayers, 2, slotCapacity);
             float durationSeconds = request.Config.DurationSeconds <= 0f
                 ? 300f
                 : Mathf.Clamp(request.Config.DurationSeconds, 60f, 600f);
+            _durationSeconds = durationSeconds;
             int scoreLimit = Math.Max(0, request.Config.ScoreLimit);
 
             if (role == MatchNetworkRole.Host)
@@ -175,8 +201,182 @@ namespace ChaosDoom.Networking
                 };
             }
 
-            _status = $"starting {(_dedicated ? "server" : role.ToString().ToLowerInvariant())}...";
-            _ = StartSessionAsync();
+            _status = _lanMode
+                ? $"starting LAN {role.ToString().ToLowerInvariant()}..."
+                : $"starting {(_dedicated ? "server" : role.ToString().ToLowerInvariant())}...";
+            if (_lanMode)
+            {
+                StartLanSession();
+            }
+            else
+            {
+                _ = StartSessionAsync();
+            }
+        }
+
+        private void StartLanSession()
+        {
+            if (role == MatchNetworkRole.Host)
+            {
+                StartLanHost();
+            }
+            else
+            {
+                StartLanClient();
+            }
+        }
+
+        private bool StartLanHost()
+        {
+            if (_simulation is null || _broadcaster is null) return false;
+
+            var transport = new LanTransport(isHost: true);
+            if (!transport.StartHost(
+                    sessionName,
+                    _gameModeId,
+                    _durationSeconds,
+                    maxPlayers,
+                    _lanPort,
+                    _lanDiscoveryPort))
+            {
+                while (transport.TryDequeueEvent(out LanTransportEvent failure))
+                {
+                    if (failure.Kind == LanTransportEventKind.Error && !string.IsNullOrWhiteSpace(failure.Message))
+                    {
+                        _status = failure.Message;
+                    }
+                }
+                transport.Dispose();
+                Debug.LogError($"Chaos Doom LAN host failed: {_status}");
+                return false;
+            }
+
+            _lanTransport = transport;
+            _lanLocalAddress = LanTransport.GetLocalIPv4Address();
+            _connected = true;
+            HandlePlayerJoined(LocalPlayer);
+            _status = $"LAN host {_lanLocalAddress}:{_lanPort} ready; waiting for players";
+            UpdateLanAdvertisedCount();
+            Debug.Log($"Chaos Doom LAN host '{sessionName}' listening on {_lanLocalAddress}:{_lanPort}");
+            return true;
+        }
+
+        private bool StartLanClient()
+        {
+            if (!LanDiscoveryProtocol.TryParseHostPort(_lanHost, _lanPort, out string host, out int port))
+            {
+                _status = "LAN join needs a host IP (for example 192.168.43.1 or 192.168.43.1:47800)";
+                Debug.LogWarning($"Chaos Doom LAN join failed: {_status}");
+                return false;
+            }
+
+            _lanHost = host;
+            _lanPort = port;
+            var transport = new LanTransport(isHost: false);
+            _lanTransport = transport;
+            _status = $"connecting to LAN host {host}:{port}...";
+            transport.StartClient(host, port);
+            return true;
+        }
+
+        private PlayerRef LocalPlayer => _runner is not null ? _runner.LocalPlayer : PlayerRef.FromIndex(0);
+
+        private int ConnectedPlayerCount =>
+            _lanMode
+                ? (role == MatchNetworkRole.Host ? _playerCombatant.Count : (_connected ? 1 : 0))
+                : (_runner?.SessionInfo.PlayerCount ?? _playerCombatant.Count);
+
+        private bool TransportRunning =>
+            _lanMode
+                ? _lanTransport is not null && _connected
+                : _runner is not null && _runner.IsRunning;
+
+        private bool SendPacketToPlayer(PlayerRef player, byte[] packet)
+        {
+            if (packet is null || packet.Length == 0) return false;
+            if (_lanMode)
+            {
+                if (_lanTransport is null || player == LocalPlayer) return false;
+                return _lanTransport.SendToPeer(player.PlayerId, packet);
+            }
+
+            if (_runner is null || !_runner.IsRunning) return false;
+            _runner.SendReliableDataToPlayer(player, SnapshotKey, packet);
+            return true;
+        }
+
+        private bool SendPacketToServer(byte[] packet)
+        {
+            if (packet is null || packet.Length == 0) return false;
+            if (_lanMode)
+            {
+                return _lanTransport is not null && _lanTransport.SendToServer(packet);
+            }
+
+            if (_runner is null) return false;
+            _runner.SendReliableDataToServer(InputKey, packet);
+            return true;
+        }
+
+        private void UpdateLanAdvertisedCount()
+        {
+            if (_lanTransport is null) return;
+            _lanTransport.SetAdvertisedPlayerCount(Math.Max(1, _playerCombatant.Count));
+        }
+
+        private void ProcessLanEvents()
+        {
+            if (!_lanMode || _lanTransport is null) return;
+
+            while (_lanTransport.TryDequeueEvent(out LanTransportEvent transportEvent))
+            {
+                switch (transportEvent.Kind)
+                {
+                    case LanTransportEventKind.Connected:
+                        if (role == MatchNetworkRole.Host)
+                        {
+                            HandlePlayerJoined(PlayerRef.FromIndex(transportEvent.PeerId));
+                            UpdateLanAdvertisedCount();
+                        }
+                        else
+                        {
+                            _connected = true;
+                            _status = $"connected to LAN host {_lanHost}:{_lanPort}";
+                            SendPacketToServer(MatchProtocol.EncodeHeroSelect(_localHeroId));
+                        }
+                        break;
+
+                    case LanTransportEventKind.Data:
+                        if (role == MatchNetworkRole.Host)
+                        {
+                            HandleIncomingPacket(PlayerRef.FromIndex(transportEvent.PeerId), transportEvent.Payload);
+                        }
+                        else
+                        {
+                            HandleIncomingPacket(PlayerRef.FromIndex(0), transportEvent.Payload);
+                        }
+                        break;
+
+                    case LanTransportEventKind.Disconnected:
+                        if (role == MatchNetworkRole.Host)
+                        {
+                            HandlePlayerLeft(PlayerRef.FromIndex(transportEvent.PeerId));
+                            UpdateLanAdvertisedCount();
+                        }
+                        else
+                        {
+                            _connected = false;
+                            _status = "disconnected from LAN host";
+                        }
+                        break;
+
+                    case LanTransportEventKind.Error:
+                        _connected = false;
+                        _status = transportEvent.Message;
+                        Debug.LogWarning($"[ChaosDoom] {_status}");
+                        break;
+                }
+            }
         }
 
         private async Task StartSessionAsync()
@@ -233,9 +433,17 @@ namespace ChaosDoom.Networking
             _camera = Camera.main;
         }
 
+        private void OnDestroy()
+        {
+            _lanTransport?.Dispose();
+            _lanTransport = null;
+        }
+
         private void Update()
         {
             if (!_initialized) return;
+
+            ProcessLanEvents();
 
             if (!_dedicated && Input.GetKeyDown(KeyCode.Escape))
             {
@@ -243,7 +451,8 @@ namespace ChaosDoom.Networking
                 Cursor.visible = true;
             }
 
-            if (!_connected || _runner is null) return;
+            if (!_connected) return;
+            if (!_lanMode && _runner is null) return;
 
             if (!_dedicated)
             {
@@ -254,7 +463,7 @@ namespace ChaosDoom.Networking
 
             if (role == MatchNetworkRole.Host)
             {
-                FlushPendingJoins(_runner);
+                FlushPendingJoins();
                 // A dedicated server has no local view or combatant; it only
                 // accepts remote input and advances the simulation.
                 if (!_dedicated) UpdateAim();
@@ -287,9 +496,10 @@ namespace ChaosDoom.Networking
             if (role == MatchNetworkRole.Host)
             {
                 Debug.Log(
-                    $"[ChaosDoom] {(_dedicated ? "server" : "host")} tick {_simulation?.TickCount ?? 0} " +
+                    $"[ChaosDoom] {(_lanMode ? "lanhost" : _dedicated ? "server" : "host")} " +
+                    $"tick {_simulation?.TickCount ?? 0} " +
                     $"snapshots {_snapshotsCaptured} packets {_snapshotPacketsSent} " +
-                    $"players {_runner?.SessionInfo.PlayerCount ?? 0} tx {_bytesSent} B");
+                    $"players {ConnectedPlayerCount} tx {_bytesSent} B");
             }
             else
             {
@@ -361,7 +571,7 @@ namespace ChaosDoom.Networking
 
         private void BroadcastSnapshot(bool forceKeyframe)
         {
-            if (_simulation is null || _broadcaster is null || _runner is null) return;
+            if (_simulation is null || _broadcaster is null) return;
 
             MatchSnapshot snapshot = SnapshotCapture.From(_simulation);
             _latestSnapshot = snapshot;
@@ -369,15 +579,15 @@ namespace ChaosDoom.Networking
 
             foreach (KeyValuePair<PlayerRef, int> pair in _playerCombatant)
             {
-                if (pair.Key == _runner.LocalPlayer) continue;
+                if (pair.Key == LocalPlayer) continue;
                 if (!_broadcaster.HasPlayer(pair.Key.PlayerId)) continue;
-                if (!_runner.IsRunning) return;
+                if (!TransportRunning) return;
 
                 byte[] packet = _broadcaster.Build(
                     pair.Key.PlayerId,
                     snapshot,
                     forceKeyframe);
-                _runner.SendReliableDataToPlayer(pair.Key, SnapshotKey, packet);
+                if (!SendPacketToPlayer(pair.Key, packet)) continue;
                 _snapshotPacketsSent++;
                 _bytesSent += packet.Length;
             }
@@ -385,21 +595,22 @@ namespace ChaosDoom.Networking
 
         private void SendKeyframe(PlayerRef player)
         {
-            if (_simulation is null || _broadcaster is null || _runner is null) return;
-            if (!_broadcaster.HasPlayer(player.PlayerId) || !_runner.IsRunning) return;
+            if (_simulation is null || _broadcaster is null) return;
+            if (!_broadcaster.HasPlayer(player.PlayerId) || !TransportRunning) return;
 
             byte[] packet = _broadcaster.Build(
                 player.PlayerId,
                 SnapshotCapture.From(_simulation),
                 forceKeyframe: true);
-            _runner.SendReliableDataToPlayer(player, SnapshotKey, packet);
+            if (!SendPacketToPlayer(player, packet)) return;
             _snapshotPacketsSent++;
             _bytesSent += packet.Length;
         }
 
         private void SendClientInput(float deltaTime)
         {
-            if (_runner is null || _localCombatantId < 0) return;
+            if (_localCombatantId < 0) return;
+            if (!_lanMode && _runner is null) return;
 
             _clientAccumulator += deltaTime;
             int steps = 0;
@@ -407,9 +618,11 @@ namespace ChaosDoom.Networking
             {
                 InputCommand input = ReadLocalInput(_localCombatantId);
                 byte[] packet = MatchProtocol.EncodeInput(input);
-                _runner.SendReliableDataToServer(InputKey, packet);
-                _inputPacketsSent++;
-                _bytesSent += packet.Length;
+                if (SendPacketToServer(packet))
+                {
+                    _inputPacketsSent++;
+                    _bytesSent += packet.Length;
+                }
                 _clientAccumulator -= MatchSimulation.TickSeconds;
                 steps++;
             }
@@ -417,7 +630,7 @@ namespace ChaosDoom.Networking
             if (_receiver.NeedsKeyframe && Time.unscaledTime - _lastKeyframeRequest > 1f)
             {
                 _lastKeyframeRequest = Time.unscaledTime;
-                _runner.SendReliableDataToServer(InputKey, MatchProtocol.EncodeKeyframeRequest());
+                SendPacketToServer(MatchProtocol.EncodeKeyframeRequest());
             }
         }
 
@@ -488,21 +701,26 @@ namespace ChaosDoom.Networking
 
         public void OnPlayerJoined(NetworkRunner runner, PlayerRef player)
         {
+            HandlePlayerJoined(player);
+        }
+
+        private void HandlePlayerJoined(PlayerRef player)
+        {
             if (role != MatchNetworkRole.Host || _simulation is null || _broadcaster is null) return;
             if (_playerCombatant.ContainsKey(player) || _pendingJoins.ContainsKey(player)) return;
 
             // The host player is assigned immediately; remote players get a
             // short grace window for their HeroSelect packet so their chosen
             // hero slot is honoured before falling back to any free slot.
-            if (player == runner.LocalPlayer)
+            if (player == LocalPlayer)
             {
-                AssignPlayer(runner, player, requestedHero: null, allowFallback: true);
+                AssignPlayer(player, requestedHero: null, allowFallback: true);
                 return;
             }
 
             if (_requestedHeroes.TryGetValue(player, out string? requestedHero))
             {
-                AssignPlayer(runner, player, requestedHero, allowFallback: true);
+                AssignPlayer(player, requestedHero, allowFallback: true);
                 return;
             }
 
@@ -510,7 +728,7 @@ namespace ChaosDoom.Networking
             _status = $"{player} connected; waiting for hero selection";
         }
 
-        private void FlushPendingJoins(NetworkRunner runner)
+        private void FlushPendingJoins()
         {
             if (_pendingJoins.Count == 0) return;
 
@@ -532,12 +750,11 @@ namespace ChaosDoom.Networking
                 if (_playerCombatant.ContainsKey(player)) continue;
 
                 string? requestedHero = _requestedHeroes.TryGetValue(player, out string? hero) ? hero : null;
-                AssignPlayer(runner, player, requestedHero, allowFallback: true);
+                AssignPlayer(player, requestedHero, allowFallback: true);
             }
         }
 
         private void AssignPlayer(
-            NetworkRunner runner,
             PlayerRef player,
             string? requestedHero,
             bool allowFallback)
@@ -560,7 +777,7 @@ namespace ChaosDoom.Networking
             _playerCombatant[player] = combatantId;
             _pendingJoins.Remove(player);
 
-            if (player == runner.LocalPlayer)
+            if (player == LocalPlayer)
             {
                 _localCombatantId = combatantId;
                 _status = $"hosting as combatant {combatantId} ({HeroIdOf(combatantId) ?? "hero"})";
@@ -568,23 +785,26 @@ namespace ChaosDoom.Networking
             }
 
             _broadcaster.AddPlayer(player.PlayerId);
-            SendWelcome(runner, player, combatantId);
+            SendWelcome(player, combatantId);
+            UpdateLanAdvertisedCount();
             _status = $"{player} joined as combatant {combatantId} ({HeroIdOf(combatantId) ?? "hero"})";
         }
 
-        private void SendWelcome(NetworkRunner runner, PlayerRef player, int combatantId)
+        private void SendWelcome(PlayerRef player, int combatantId)
         {
             if (_simulation is null) return;
 
             byte[] welcome = MatchProtocol.EncodeWelcome(combatantId, _simulation.TickCount);
-            runner.SendReliableDataToPlayer(player, SnapshotKey, welcome);
-            _bytesSent += welcome.Length;
+            if (SendPacketToPlayer(player, welcome))
+            {
+                _bytesSent += welcome.Length;
+            }
             SendKeyframe(player);
         }
 
         private void TryReassignForHero(PlayerRef player, string requestedHero, int currentCombatantId)
         {
-            if (role != MatchNetworkRole.Host || _simulation is null || _runner is null) return;
+            if (role != MatchNetworkRole.Host || _simulation is null) return;
             if (string.Equals(HeroIdOf(currentCombatantId), requestedHero, StringComparison.OrdinalIgnoreCase))
             {
                 return;
@@ -610,7 +830,7 @@ namespace ChaosDoom.Networking
             _remoteInputs.Remove(currentCombatantId);
             _slotUsed[targetSlot] = true;
             _playerCombatant[player] = combatantId;
-            SendWelcome(_runner, player, combatantId);
+            SendWelcome(player, combatantId);
             _status = $"{player} switched to combatant {combatantId} ({HeroIdOf(combatantId) ?? "hero"})";
         }
 
@@ -620,6 +840,11 @@ namespace ChaosDoom.Networking
         }
 
         public void OnPlayerLeft(NetworkRunner runner, PlayerRef player)
+        {
+            HandlePlayerLeft(player);
+        }
+
+        private void HandlePlayerLeft(PlayerRef player)
         {
             _pendingJoins.Remove(player);
             _requestedHeroes.Remove(player);
@@ -638,6 +863,7 @@ namespace ChaosDoom.Networking
                 // A malformed assignment should not break the match loop.
             }
 
+            UpdateLanAdvertisedCount();
             _status = $"{player} left; bot takes combatant {combatantId}";
         }
 
@@ -647,8 +873,11 @@ namespace ChaosDoom.Networking
             ReliableKey key,
             ReadOnlySpan<byte> data)
         {
-            byte[] packet = data.ToArray();
+            HandleIncomingPacket(player, data.ToArray());
+        }
 
+        private void HandleIncomingPacket(PlayerRef player, byte[] packet)
+        {
             try
             {
                 MatchMessageKind kind = MatchProtocol.ReadKind(packet);
@@ -678,10 +907,10 @@ namespace ChaosDoom.Networking
                 {
                     TryReassignForHero(player, requestedHero, currentId);
                 }
-                else if (_runner is not null)
+                else
                 {
                     _pendingJoins.Remove(player);
-                    AssignPlayer(_runner, player, requestedHero, allowFallback: true);
+                    AssignPlayer(player, requestedHero, allowFallback: true);
                 }
 
                 return;
@@ -699,6 +928,7 @@ namespace ChaosDoom.Networking
                 }
 
                 _remoteInputs[assignedId] = input;
+                _remoteInputsReceived++;
                 return;
             }
 
@@ -761,8 +991,8 @@ namespace ChaosDoom.Networking
         {
             return value?.Trim().ToLowerInvariant() switch
             {
-                "host" or "server" or "dedicated" => MatchNetworkRole.Host,
-                "client" => MatchNetworkRole.Client,
+                "host" or "lanhost" or "server" or "dedicated" => MatchNetworkRole.Host,
+                "client" or "lanclient" => MatchNetworkRole.Client,
                 _ => MatchNetworkRole.Offline
             };
         }
@@ -1324,9 +1554,12 @@ namespace ChaosDoom.Networking
             EnsureStyles();
 
             float width = 460f;
-            GUI.Box(new Rect(12f, 12f, width, 240f), GUIContent.none);
+            GUI.Box(new Rect(12f, 12f, width, _lanMode ? 264f : 240f), GUIContent.none);
+            string roleLabel = _lanMode
+                ? (role == MatchNetworkRole.Host ? "LAN HOST" : "LAN CLIENT")
+                : role.ToString().ToUpperInvariant();
             GUI.Label(new Rect(24f, 18f, width - 24f, 26f),
-                $"CHAOS DOOM  {role.ToString().ToUpperInvariant()}  {sessionName}", _label!);
+                $"CHAOS DOOM  {roleLabel}  {sessionName}", _label!);
 
             MatchSnapshot? snapshot = _latestSnapshot;
 
@@ -1364,7 +1597,7 @@ namespace ChaosDoom.Networking
             }
 
             GUI.Label(new Rect(24f, 68f, width - 24f, 20f),
-                $"Players {(_runner?.SessionInfo.PlayerCount ?? 0)}/{maxPlayers}   " +
+                $"Players {ConnectedPlayerCount}/{maxPlayers}   " +
                 $"Combatant {_localCombatantId}   {(role == MatchNetworkRole.Client ? "snapshot client" : "authoritative host")}",
                 _small!);
 
@@ -1457,6 +1690,13 @@ namespace ChaosDoom.Networking
             GUI.Label(new Rect(24f, 194f, width - 24f, 20f),
                 "R reload  V melee (hold heavy)  G grenade  C air slam  Tab or 1/2 swap", _small!);
             GUI.Label(new Rect(24f, 216f, width - 24f, 20f), _status, _small!);
+            if (_lanMode)
+            {
+                string endpoint = role == MatchNetworkRole.Host
+                    ? $"Hotspot LAN host: {_lanLocalAddress}:{_lanPort}   Share this IP with clients"
+                    : $"Hotspot LAN client: {_lanHost}:{_lanPort}";
+                GUI.Label(new Rect(24f, 238f, width - 24f, 20f), endpoint, _small!);
+            }
         }
 
         private void EnsureStyles()

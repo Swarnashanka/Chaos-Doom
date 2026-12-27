@@ -97,6 +97,15 @@ TDM is the onboarding competitive mode. It must be simple, loud, and fast. The s
 
 FFA is the chaos sandbox. Spawn logic is critical: players should never spawn in the crossfire of two enemies. The mode favors assassins and fighters; marksmen need vertical power positions. Use "hot zone" weighting to spawn players away from the current leader.
 
+**In the demo:** the menu's **HOTSPOT LAN** page can host or join either FFA (16
+slots) or 4v4 TDM with a chosen hero and a 60-600 second duration. Devices on
+the same phone hotspot or Wi-Fi LAN use direct local TCP (host port 47800) and
+UDP discovery (port 47801) with no internet or cloud service; the host is
+authoritative and streams the same 20 Hz keyframe/delta snapshots as the Fusion
+path. If discovery is blocked, join by typing the host's IP (or `host:port`).
+WebGL builds exclude the socket assembly and fall back to the local bot match
+with the selected settings.
+
 ---
 
 ## 4. Capture the Flag (CTF)

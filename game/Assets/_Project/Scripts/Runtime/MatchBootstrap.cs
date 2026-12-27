@@ -288,7 +288,9 @@ namespace ChaosDoom.Runtime
         private bool TryStartNetworkedMatch(NetworkConfigData network)
         {
             string? overrideMode = CommandLineOptions.Value("-chaosMode");
-            if (CommandLineOptions.Has("-chaosHost")) overrideMode = "host";
+            if (CommandLineOptions.Has("-chaosLanHost")) overrideMode = "lanhost";
+            else if (CommandLineOptions.Has("-chaosLanClient")) overrideMode = "lanclient";
+            else if (CommandLineOptions.Has("-chaosHost")) overrideMode = "host";
             else if (CommandLineOptions.Has("-chaosClient")) overrideMode = "client";
             else if (CommandLineOptions.Has("-chaosServer")) overrideMode = "server";
 
@@ -302,6 +304,23 @@ namespace ChaosDoom.Runtime
             if (CommandLineOptions.Value("-chaosSession") is { Length: > 0 } session)
             {
                 network.SessionName = session;
+            }
+
+            if (CommandLineOptions.Value("-chaosLanAddress") is { Length: > 0 } lanAddress)
+            {
+                network.LanHost = lanAddress.Trim();
+            }
+
+            if (int.TryParse(CommandLineOptions.Value("-chaosLanPort"), out int lanPort) &&
+                lanPort > 0 && lanPort <= 65535)
+            {
+                network.LanPort = lanPort;
+            }
+
+            if (int.TryParse(CommandLineOptions.Value("-chaosLanDiscoveryPort"), out int discoveryPort) &&
+                discoveryPort > 0 && discoveryPort <= 65535)
+            {
+                network.LanDiscoveryPort = discoveryPort;
             }
 
             if (int.TryParse(CommandLineOptions.Value("-chaosSeed"), out int seedOverride))

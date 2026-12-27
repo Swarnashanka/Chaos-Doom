@@ -15,6 +15,9 @@ namespace ChaosDoom.Networking
         private static void Register()
         {
             NetworkBoot.StartNetworked = StartSession;
+            LanDiscoveryBridge.Start = LanDiscoveryClient.Start;
+            LanDiscoveryBridge.Stop = LanDiscoveryClient.Stop;
+            LanDiscoveryBridge.Discovered = LanDiscoveryClient.Discovered;
         }
 
         private static bool StartSession(NetworkBootRequest request)

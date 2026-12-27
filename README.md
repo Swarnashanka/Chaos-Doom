@@ -13,7 +13,7 @@
 - **Session length:** 4–8 minutes
 - **Core team size:** 3 people (design/production, Unity engineering, art/animation) plus selective outsourcing
 - **Engine:** Unity 6 LTS + URP
-- **Networking:** Photon Fusion 2.1, dedicated server mode
+- **Networking:** Photon Fusion 2.1 dedicated server mode online, plus direct Hotspot LAN over local TCP/UDP (no internet)
 - **Backend:** PlayFab (identity, economy, inventory, stats, matchmaking, leaderboards, live ops)
 - **Business model:** Cosmetic-only free-to-play, seasonal Chaos Pass, direct cosmetic purchases, optional rewarded ads
 - **Audience:** Ages 12–35; fans of Mini Militia, BombSquad, Brawl Stars, Stumble Guys, and battle royale shooters
@@ -351,10 +351,10 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
   button sits in the bottom-right corner. The game is landscape-only: portrait
   phone viewports get a rotate prompt.
 - The WebGL player runs the offline match: PLAY uses the saved menu selection
-  (4v4 TDM or 16-player FFA, selected hero and duration), and LAN / CUSTOM
-  host/join falls back to a local bot match with the same choices because the
-  Fusion netcode assembly is excluded from WebGL (Photon Fusion does not run in
-  browsers). Android
+  (4v4 TDM or 16-player FFA, selected hero and duration). The HOTSPOT LAN
+  host/join buttons in the menu fall back to a local bot match with the same
+  choices because the netcode assembly (Fusion and the local socket transport)
+  is excluded from WebGL. Android
   Build Support is installed through `tools/android/Install-UnityAndroidModule.ps1`,
   and `BuildScript.BuildAndroid` writes `game/Builds/Android/ChaosDoom.apk`.
   PlayFab login is attempted in the background and never blocks play.
@@ -379,7 +379,7 @@ Open `game/` in Unity 6.6, open any scene, and press Play. `MainMenuBootstrap`
 auto-creates itself after the scene loads and shows the front-end menu over the
 Riftyard arena; pressing **PLAY** (or Enter) spawns `MatchBootstrap`, which reads
 the catalogs from `Assets/_Project/Data` and starts the selected mode
-(default 4v4 TDM; 16-player FFA when chosen in LAN / Custom). The local
+(default 4v4 TDM; 16-player FFA when chosen in HOTSPOT LAN). The local
 player's selected hero is player-controlled; every other slot is a bot.
 
 - WASD move, Space jump, Left Shift jetpack, mouse aim/fire
@@ -397,11 +397,19 @@ player's selected hero is player-controlled; every other slot is a bot.
 `MainMenuBootstrap.cs` draws a landscape layout (720 logical units tall, the
 same scale as the HUD) with the live textured Riftyard arena behind it on a slow orbit
 camera: Play (solo vs bots, 4v4 TDM or 16-player FFA), Controls (desktop and
-touch reference), Graphics (Low / Medium / High), LAN / Custom, and Quit on
-desktop. LAN / Custom lets the player pick TDM or FFA, any hero from
+touch reference), Graphics (Low / Medium / High), HOTSPOT LAN, and Quit on
+desktop. HOTSPOT LAN lets the player pick TDM or FFA, any hero from
 `heroes.json`, a duration from 60 to 600 seconds (default 300), and a session
-name, then Host or Join over Fusion (falling back to a local bot match with the
-same settings when Fusion is unavailable). Selections are stored in device-local
+name, then **HOST HOTSPOT** or **JOIN HOTSPOT** directly over the same Wi-Fi
+hotspot/local network with no internet or cloud service. Joining accepts a typed
+host IP (`192.168.43.1` or `host:port`, default TCP port 47800) or picks a host
+found by the local UDP discovery scan (port 47801). The host HUD shows its
+local IP and port to share with clients. Hotspot LAN reuses the authoritative
+host simulation and 20 Hz keyframe/delta snapshot protocol; if the network
+transport is unavailable (WebGL) or a session cannot start, the match falls
+back to a local bot match with the same settings. Fusion cloud host/join remains
+available through `network.json` and the `-chaosHost`/`-chaosClient` flags.
+Selections are stored in device-local
 `PlayerPrefs` and handed to `MatchBootstrap` in memory, so runtime play never
 rewrites `network.json`. The menu and the pause /
 result overlays match the in-game art direction (amber, cyan, cream on dark
@@ -420,9 +428,12 @@ filtering and reflection probes. The preset applies immediately, also to an
 active match, and is re-applied on every launch.
 
 Network and headless paths bypass the menu: `-chaosSkipMenu`, `-chaosMode
-host|client|server`, `-chaosHost`, `-chaosClient` and `-chaosServer` make
-`MatchBootstrap` auto-create itself directly (portrait/landscape is still
-locked). `AppFlow.MenuEnabled` encapsulates this decision.
+host|client|server|lanhost|lanclient`, `-chaosHost`, `-chaosClient`,
+`-chaosServer`, `-chaosLanHost` and `-chaosLanClient` make `MatchBootstrap`
+auto-create itself directly (portrait/landscape is still locked).
+`-chaosLanAddress <host[:port]>`, `-chaosLanPort <tcp>` and
+`-chaosLanDiscoveryPort <udp>` configure LAN joins/discovery for headless or
+two-process playtests. `AppFlow.MenuEnabled` encapsulates this decision.
 
 On phones and tablets (or with `-chaosTouch` / `?touch=1`) the same match is
 driven by `TouchControls`: a floating left stick with a second FIRE button
@@ -882,6 +893,41 @@ the client applied 9 keyframes and 491 deltas with **0 rejected packets**,
 finishing within one tick of the server. This is the first end-to-end proof of
 the shipped build path: boot scene → catalogs → Fusion session → replicated
 combatants.
+
+### Play on a hotspot or local LAN (no internet)
+
+`FusionMatchSession` also acts as the hotspot/LAN adapter through modes
+`lanhost` and `lanclient`; the core simulation and snapshot protocol are shared
+with the Fusion path.
+
+1. On the host device, connect all devices to the same phone hotspot or Wi-Fi
+   LAN, open the menu's **HOTSPOT LAN** page, choose mode (TDM/FFA), hero,
+   duration and session name, then tap **HOST HOTSPOT**. The HUD shows the
+   host's local IPv4 address and TCP port (default `47800`).
+2. On each client device, open **HOTSPOT LAN**, tap **SCAN LAN** and pick the
+   discovered host, or type `host` / `host:port` into the host IP field, then
+   tap **JOIN HOTSPOT**. The client announces its hero, receives its slot
+   assignment and keyframe, and then streams 30 Hz inputs while applying 20 Hz
+   keyframe/delta snapshots from the authoritative host.
+3. Discovery is a 6-byte UDP probe (`CDLA`, version, kind) broadcast on port
+   `47801`; hosts reply with session name, mode, duration, player counts and
+   TCP port. There is no relay, account or cloud service in the path. If
+   discovery is blocked (some hotspots isolate clients), typing the host IP is
+   the fallback.
+4. Headless/CLI playtests can use `-chaosLanHost` on one process and
+   `-chaosLanClient -chaosLanAddress 127.0.0.1` on another, with
+   `-chaosLanPort` / `-chaosLanDiscoveryPort` to avoid port collisions.
+
+The transport lives in `ChaosDoom.Networking` (`LanTransport` +
+`LanDiscoveryClient`), while framing and discovery codecs
+(`LanFrameBuffer`, `LanDiscoveryProtocol`) are engine-independent in
+`ChaosDoom.Core`. `LanDiscoveryBridge` lets the menu query discovery without
+referencing sockets, so WebGL still compiles and simply reports discovery as
+unavailable. On Android, `AndroidLanManifest` injects `ACCESS_WIFI_STATE` and
+`CHANGE_WIFI_MULTICAST_STATE` into the generated Gradle manifest and
+`AndroidLanSupport` holds a `WifiManager.MulticastLock` while discovery runs.
+The PlayMode suite verifies the whole path offline over `127.0.0.1` in
+`LanLoopbackPlayModeTests` (Welcome, keyframe, deltas and remote inputs).
 
 ---
 
