@@ -113,7 +113,8 @@ namespace ChaosDoom.Core.Simulation
             float durationSeconds = 360f,
             float suddenDeathSeconds = 90f,
             float hitConeDegrees = 2.5f,
-            float headshotChance = 0.1f)
+            float headshotChance = 0.1f,
+            bool freeForAll = false)
         {
             if (hitConeDegrees < 0f || hitConeDegrees > 45f)
             {
@@ -127,9 +128,23 @@ namespace ChaosDoom.Core.Simulation
 
             Seed = seed;
             _random = new Random(seed);
-            Match = new TdmMatch(scoreLimit, durationSeconds, suddenDeathSeconds);
+            Match = new TdmMatch(scoreLimit, durationSeconds, suddenDeathSeconds, freeForAll);
             HitConeDegrees = hitConeDegrees;
             HeadshotChance = headshotChance;
+        }
+
+        /// <summary>True when every combatant fights for themselves (unique team ids).</summary>
+        public bool IsFreeForAll => Match.IsFreeForAll;
+
+        /// <summary>Finds the combatant that owns a team id (unique per player in FFA).</summary>
+        public CombatantState? FindByTeam(int team)
+        {
+            for (int i = 0; i < _combatants.Count; i++)
+            {
+                if (_combatants[i].Team == team) return _combatants[i];
+            }
+
+            return null;
         }
 
         public void AddCombatant(CombatantState combatant)
@@ -295,6 +310,17 @@ namespace ChaosDoom.Core.Simulation
                 Mix(ref hash, TickCount);
                 Mix(ref hash, Match.TeamAScore);
                 Mix(ref hash, Match.TeamBScore);
+                if (Match.IsFreeForAll)
+                {
+                    var ffaTeams = new List<int>(Match.FreeForAllScores.Keys);
+                    ffaTeams.Sort();
+                    Mix(ref hash, ffaTeams.Count);
+                    for (int i = 0; i < ffaTeams.Count; i++)
+                    {
+                        Mix(ref hash, ffaTeams[i]);
+                        Mix(ref hash, Match.FreeForAllScores[ffaTeams[i]]);
+                    }
+                }
 
                 for (int i = 0; i < _combatants.Count; i++)
                 {
@@ -2102,7 +2128,10 @@ namespace ChaosDoom.Core.Simulation
         {
             victim.RegisterDeath();
             Match.RegisterEnvironmentalKill(victim.Team);
-            Killed?.Invoke(new KillEvent(-1, victim.Id, victim.Team == TdmMatch.TeamA ? TdmMatch.TeamB : TdmMatch.TeamA, environmental: true));
+            int creditedTeam = Match.IsFreeForAll
+                ? -1
+                : victim.Team == TdmMatch.TeamA ? TdmMatch.TeamB : TdmMatch.TeamA;
+            Killed?.Invoke(new KillEvent(-1, victim.Id, creditedTeam, environmental: true));
         }
 
         private void RespawnCombatant(CombatantState combatant)

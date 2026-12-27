@@ -47,7 +47,7 @@ public sealed class NetworkConfigTests
 
         Assert.Contains(config.Mode, new[] { "offline", "host", "server", "dedicated", "client" });
         Assert.False(string.IsNullOrWhiteSpace(config.SessionName));
-        Assert.InRange(config.MaxPlayers, 2, 8);
+        Assert.InRange(config.MaxPlayers, 2, 16);
     }
 
     [Theory]
@@ -72,5 +72,38 @@ public sealed class NetworkConfigTests
         Assert.Equal("host", config.ResolveMode("host"));
         Assert.Equal("client", config.ResolveMode(null));
         Assert.Equal("client", config.ResolveMode("  "));
+    }
+
+    [Fact]
+    public void NetworkConfig_HasLaunchDefaults()
+    {
+        var config = TestData.Load<NetworkConfigData>("network.json");
+
+        Assert.Equal("mode.tdm", NetworkConfigData.NormalizeGameMode(config.GameMode));
+        Assert.Equal(16, config.MaxPlayers);
+        Assert.InRange(config.DurationSeconds, 60f, 600f);
+        Assert.Equal(0, config.ScoreLimit);
+        Assert.False(string.IsNullOrWhiteSpace(config.Hero));
+        Assert.False(config.IsFreeForAll);
+    }
+
+    [Theory]
+    [InlineData(null, "mode.tdm")]
+    [InlineData("", "mode.tdm")]
+    [InlineData("tdm", "mode.tdm")]
+    [InlineData("ffa", "mode.ffa")]
+    [InlineData("FFA", "mode.ffa")]
+    [InlineData(" mode.tdm ", "mode.tdm")]
+    public void NormalizeGameMode_AddsCatalogPrefix(string? mode, string expected)
+    {
+        Assert.Equal(expected, NetworkConfigData.NormalizeGameMode(mode));
+    }
+
+    [Fact]
+    public void IsFreeForAll_DependsOnNormalisedGameMode()
+    {
+        Assert.True(new NetworkConfigData { GameMode = "ffa" }.IsFreeForAll);
+        Assert.True(new NetworkConfigData { GameMode = "mode.ffa" }.IsFreeForAll);
+        Assert.False(new NetworkConfigData { GameMode = "mode.tdm" }.IsFreeForAll);
     }
 }

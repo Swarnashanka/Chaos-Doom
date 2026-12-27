@@ -2,7 +2,7 @@
   "version": 1,
   "modes": [
     { "id": "mode.tdm",      "name": "Team Deathmatch", "teamSize": 4, "durationSeconds": 360, "scoreLimit": 30, "launch": true,  "ranked": true,  "botsAllowed": true },
-    { "id": "mode.ffa",      "name": "Free For All",    "teamSize": 1, "durationSeconds": 360, "scoreLimit": 25, "launch": true,  "ranked": false, "botsAllowed": true },
+    { "id": "mode.ffa",      "name": "Free For All",    "teamSize": 1, "durationSeconds": 300, "scoreLimit": 0,  "launch": true,  "ranked": false, "botsAllowed": true },
     { "id": "mode.ctf",      "name": "Capture The Flag", "teamSize": 4, "durationSeconds": 420, "scoreLimit": 5,  "launch": true,  "ranked": true,  "botsAllowed": true },
     { "id": "mode.chaos",    "name": "Chaos Mode",      "teamSize": 4, "durationSeconds": 420, "scoreLimit": 20, "launch": true,  "ranked": false, "botsAllowed": true },
     { "id": "mode.koth",     "name": "King of the Hill", "teamSize": 4, "durationSeconds": 420, "scoreLimit": 250, "launch": false, "ranked": false, "botsAllowed": true },

@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 
 namespace ChaosDoom.Core.Content
 {
@@ -25,7 +26,33 @@ namespace ChaosDoom.Core.Content
         public string Mode { get; set; } = "offline";
 
         public string SessionName { get; set; } = "chaos-doom-dev";
-        public int MaxPlayers { get; set; } = 8;
+        public int MaxPlayers { get; set; } = 16;
+
+        /// <summary>
+        /// Selected game mode id (`mode.tdm`, `mode.ffa`, ...). The legacy short
+        /// form (`tdm`, `ffa`) is accepted and normalised by
+        /// <see cref="NormalizeGameMode"/>.
+        /// </summary>
+        public string GameMode { get; set; } = "mode.tdm";
+
+        /// <summary>Match timer in seconds (60-600 from the menu).</summary>
+        public float DurationSeconds { get; set; } = 300f;
+
+        /// <summary>Kill limit; 0 means the winner is the leader when time expires.</summary>
+        public int ScoreLimit { get; set; }
+
+        /// <summary>Hero id selected by the local player (from `heroes.json`).</summary>
+        public string Hero { get; set; } = "hero.rook";
+
+        public bool IsFreeForAll => string.Equals(NormalizeGameMode(GameMode), "mode.ffa", StringComparison.Ordinal);
+
+        /// <summary>Normalises a mode id to the catalog's `mode.`-prefixed form.</summary>
+        public static string NormalizeGameMode(string? mode)
+        {
+            string value = (mode ?? string.Empty).Trim().ToLowerInvariant();
+            if (value.Length == 0) return "mode.tdm";
+            return value.StartsWith("mode.", StringComparison.Ordinal) ? value : "mode." + value;
+        }
 
         /// <summary>
         /// Resolves an optional command-line override into one of the four

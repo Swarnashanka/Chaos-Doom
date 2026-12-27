@@ -66,10 +66,10 @@ TDM is the onboarding competitive mode. It must be simple, loud, and fast. The s
 
 ## 3. Free For All (FFA)
 
-**Players:** 8 solo players  
-**Length:** 6 minutes  
-**Win condition:** First player to **20 kills**, or highest score at time.  
-**Tiebreaker:** 60-second sudden death; first kill wins. If still tied, highest damage dealt wins.  
+**Players:** 16 solo players (hero selected per player from `heroes.json`)  
+**Length:** 5 minutes default, configurable 60–600 seconds in the LAN menu  
+**Win condition:** Highest kill score when the match timer expires. An optional score limit can end the match early (`scoreLimit > 0`).  
+**Tiebreaker:** Tied scores at time expiry (including 0–0) are a draw.  
 **Respawn:** 4 seconds; 2 seconds spawn protection.  
 **Map pool:** Riftyard, Ember Spire, Sky Bazaar, Neon Undercity, Orbital Junkyard, Doomheart.
 
@@ -79,7 +79,7 @@ TDM is the onboarding competitive mode. It must be simple, loud, and fast. The s
 - Assist = no point (solo mode).
 - Self-kill = **-1 point** (minimum 0).
 - Spawn selection: farthest valid spawn from the nearest living enemy; never within 15 m.
-- No teams, no revives, no duplicate hero restriction.
+- No teams, no revives; each combatant gets a distinct hero from `heroes.json` by default.
 - The top 3 players are shown on the podium; only first place gets the "Victory" result.
 - Bots fill empty slots after 30 seconds; bots are labeled.
 
@@ -89,7 +89,7 @@ TDM is the onboarding competitive mode. It must be simple, loud, and fast. The s
 |---|---|---|
 | Kill | +1 | 25 |
 | Headshot kill | +1 | +5 bonus |
-| Environmental kill | +1 | 30 |
+| Environmental kill | 0 (no team credited) | 30 |
 | Self-kill | -1 | 0 |
 | Assist | 0 | 10 |
 
@@ -335,7 +335,7 @@ These modes are designed and scoped for seasonal updates, not launch. They reuse
 | Mode | Team Size | Skill Weight | Latency Weight | Party Constraint |
 |---|---|---|---|---|
 | TDM | 4v4 | High | High | Max 5 (one waits/spectates) |
-| FFA | 8 solo | Medium | High | Solo queue; party members queue individually |
+| FFA | 16 solo | Medium | High | Solo queue; party members queue individually |
 | CTF | 4v4 | High | High | Max 5 (one waits/spectates) |
 | Chaos | 4v4 | Medium | High | Max 5 (one waits/spectates) |
 | Ranked | 4v4 | Very High | Very High | Max 3, within 2 tiers |
@@ -759,7 +759,8 @@ A central **Doomheart** (giant glowing core) surrounded by five floating islands
 
 ### 23.3 FFA Spawns
 
-- 8 spawn pads distributed around the map.
+- 16 spawn pads distributed around the arena perimeter.
+- The local player's selected hero spawns first; the remaining slots cycle through distinct heroes from `heroes.json`.
 - Spawn selection excludes any pad within 15 m of an enemy or 10 m of the current leader.
 - If no valid pad exists, spawn at the safest pad with 3 s protection.
 
@@ -816,8 +817,8 @@ A central **Doomheart** (giant glowing core) surrounded by five floating islands
 ## 25. Mode & Map Acceptance Criteria
 
 - [ ] All 4 launch modes are playable on at least 6 maps.
-- [ ] TDM matches end in 6 minutes with a score limit of 30.
-- [ ] FFA matches support 8 players and spawn safely.
+- [ ] TDM matches end in 6 minutes with a score limit of 30 (runtime launch defaults: 5 minutes, time-based `scoreLimit: 0`).
+- [ ] FFA matches support 16 players, use unique hero spawns, and declare the highest kill score at time expiry.
 - [ ] CTF flag can be picked up, thrown, returned, and captured.
 - [ ] Chaos Mode runs at least 4 events per match without breaking the map.
 - [ ] All 10 maps have 3 lanes, 2 vertical routes, and 3 spawn points per team.

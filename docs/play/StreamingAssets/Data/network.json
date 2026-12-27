@@ -6,5 +6,9 @@
   "tickRate": 30,
   "mode": "offline",
   "sessionName": "chaos-doom-dev",
-  "maxPlayers": 8
+  "maxPlayers": 16,
+  "gameMode": "mode.tdm",
+  "durationSeconds": 300,
+  "scoreLimit": 0,
+  "hero": "hero.rook"
 }

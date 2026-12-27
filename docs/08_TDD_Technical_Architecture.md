@@ -313,7 +313,7 @@ Why:
 - No host advantage or host migration.
 - Client-side prediction for responsive movement.
 - Tick-based simulation and lag compensation.
-- Fits 8-player matches and 30 Hz mobile budget.
+- Fits 4v4 team (8-player) and 16-player FFA matches within the 30 Hz mobile budget.
 - Horizontal scaling via match-server orchestration.
 
 **Not using:** Shared Mode (client authority), Host Mode (host advantage), or peer-to-peer.
@@ -346,13 +346,16 @@ Why:
 | Input delay | 0 ms (tune 0–2 ticks) | Fusion 2.1 input delay for resim cost |
 | Physics forecast | Off for gameplay props | Mobile CPU |
 | Reconnect | Enabled | Fusion 2.1 reconnect support |
-| Player count | 8 | 4v4; 8 FFA |
+| Player count | 16 | 4v4 (8 slots) TDM; 16 solo FFA |
 | Session | Unique per match | Coordinator-generated |
 
 **Project setup (implemented).** `Assets/_Project/Data/network.json` holds the
 Fusion App ID, the PlayFab title ID, app version, optional fixed region, the
 expected tick rate, and the session defaults (`mode`, `sessionName`,
-`maxPlayers`). `ContentCatalog.LoadNetwork()` reads it, `NetworkConfigTests`
+`maxPlayers`, `gameMode`, `durationSeconds`, `scoreLimit`, `hero`). Runtime
+menu choices are passed through device-local `PlayerPrefs` launch settings and
+applied to the loaded config without rewriting `network.json`.
+`ContentCatalog.LoadNetwork()` reads it, `NetworkConfigTests`
 and the Unity EditMode suite validate it, and `ChaosDoom.Editor.FusionSetup`
 writes the App ID into Fusion's `PhotonAppSettings.asset` after the SDK is
 imported (menu: **Chaos Doom → Apply Fusion App ID**). `PlayFabSession` performs a
@@ -391,7 +394,7 @@ offline PlayMode suite never depends on network access.
 | Ragdoll | Local prefab | Client | None |
 | Pickup | `NetworkPickup` | Server | Visual |
 
-**Physics Addon decision:** the Fusion 2.1 Physics Addon (predicted/resimulated rigidbodies) is **not used at launch**. It is CPU-expensive on low-end mobile and unnecessary for 8-player matches. Gameplay props are server-simulated with `NetworkTransform` forecast disabled; proxies interpolate. The addon may be evaluated post-launch for a payload/vehicle mode.
+**Physics Addon decision:** the Fusion 2.1 Physics Addon (predicted/resimulated rigidbodies) is **not used at launch**. It is CPU-expensive on low-end mobile and unnecessary for 8-16 player matches. Gameplay props are server-simulated with `NetworkTransform` forecast disabled; proxies interpolate. The addon may be evaluated post-launch for a payload/vehicle mode.
 
 ### 6.5 Network Input
 
@@ -502,7 +505,7 @@ ServerStart
 
 ### 6.12 Interest Management and Bandwidth
 
-- 8-player matches are small enough to replicate all players.
+- Matches of up to 16 players are small enough to replicate all players.
 - Props use Fusion object priority: objectives > deployables > destructibles > cosmetic props.
 - Cull particles/ragdolls beyond 60 m on clients.
 - Bandwidth target: 20–30 KB/s per client; cap 40 KB/s.
@@ -724,7 +727,7 @@ integers, so applying a delta reconstructs a keyframe byte-for-byte rather than
 approximately. Zones are sent only when their quantized state changes; an
 unchanged zone costs one flag byte per delta.
 
-Measured on the reference 8-player `MatchSim --netcode` run:
+Measured on the reference 8-player TDM `MatchSim --netcode` run:
 
 - keyframe: **285 bytes**
 - delta: **116-byte median, 228-byte p95, 350-byte peak** per simulation tick
@@ -984,7 +987,7 @@ Party leader queues
 
 ### 9.2 Rules
 
-- Team size: 4v4 (TDM, CTF, Chaos), 8 solo (FFA).
+- Team size: 4v4 / 8 slots (TDM), 16 solo (FFA).
 - Initial skill window: **±100 MMR**.
 - Expand **+50 MMR every 5 s**, max **±400**.
 - Latency preference: **< 80 ms**; acceptable **< 150 ms**; hard cap **200 ms** (casual), **150 ms** (ranked).
@@ -1272,10 +1275,10 @@ Region selection: client latency probes; matchmaker chooses lowest-latency healt
 | Startup | < 20 s (warm pool) |
 | Match capacity | 1 match per server process |
 | Tick rate | 30 Hz |
-| Max players | 8 |
+| Max players | 16 (8 in 4v4 team modes, 16 solo in FFA) |
 | Shutdown | On result + 30 s |
 
-**Why 2 vCPU:** 30 Hz physics, 8 players, server-authoritative projectiles/props, and headroom for anti-cheat logging. Profile in load tests; target 60% CPU at 8 players.
+**Why 2 vCPU:** 30 Hz physics, 8-player TDM / 16-player FFA, server-authoritative projectiles/props, and headroom for anti-cheat logging. Profile in load tests; target 60% CPU at 16 FFA players.
 
 ### 11.4 Autoscaling
 
@@ -1294,7 +1297,7 @@ Assumptions:
 - 300k MAU
 - 30k DAU
 - 6k peak CCU (20% of DAU)
-- 750 concurrent 8-player matches
+- 750 concurrent 8-player TDM matches (or fewer 16-player FFA matches)
 - 30% headroom → **975 servers**
 
 Bandwidth:
@@ -1559,7 +1562,7 @@ Push to main
 |---|---|---|
 | Mobile thermal throttling | FPS drops, battery drain | 30 Hz sim, quality tiers, thermal API, cap 60 FPS |
 | Netcode complexity | Delays MVP | Use Fusion prediction, start with host mode prototype, dedicated later |
-| Server cost | Unsustainable at scale | 8-player matches, 30 Hz, autoscaling, regional density |
+| Server cost | Unsustainable at scale | 8-16 player matches, 30 Hz, autoscaling, regional density |
 | Physics jitter | Bad feel | Server authority, clamps, cosmetic ragdolls, no client prop authority |
 | Cheating | Reputation damage | Server authority, integrity APIs, replay review |
 | Content pipeline | Slow seasons | Data-driven SOs, modular art kits, outsourcing |

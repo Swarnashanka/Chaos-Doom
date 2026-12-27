@@ -64,7 +64,12 @@ namespace ChaosDoom.Tests
             Assert.Contains(network.Mode, new[] { "offline", "host", "server", "dedicated", "client" });
             Assert.IsFalse(string.IsNullOrWhiteSpace(network.SessionName),
                 "A default Fusion session name is required.");
-            Assert.That(network.MaxPlayers, Is.InRange(2, 8));
+            Assert.That(network.MaxPlayers, Is.InRange(2, 16));
+            Assert.IsTrue(network.GameMode.StartsWith("mode."),
+                $"Game mode '{network.GameMode}' must use the catalog's mode. prefix.");
+            Assert.That(network.DurationSeconds, Is.InRange(60f, 600f));
+            Assert.That(network.ScoreLimit, Is.GreaterThanOrEqualTo(0));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(network.Hero));
         }
 
         [Test]
@@ -95,6 +100,59 @@ namespace ChaosDoom.Tests
                 Assert.NotNull(combatant.Abilities.Ability2, $"{hero.Name} is missing Ability2");
                 Assert.NotNull(combatant.Abilities.Ultimate, $"{hero.Name} is missing an Ultimate");
             }
+        }
+
+        [Test]
+        public void MatchRoster_TeamModeKeepsEightSlotsAndLocalHero()
+        {
+            HeroCatalogData heroes = ContentCatalog.LoadHeroes();
+            WeaponCatalogData weapons = ContentCatalog.LoadWeapons();
+            AbilityCatalogData abilities = ContentCatalog.LoadAbilities();
+
+            var simulation = MatchRoster.CreateSimulation(
+                seed: 7,
+                heroes,
+                weapons,
+                abilities,
+                localHeroId: "hero.kestrel");
+
+            Assert.AreEqual(8, simulation.Combatants.Count);
+            Assert.AreEqual(4, simulation.Combatants.Count(c => c.Team == 0));
+            Assert.AreEqual(4, simulation.Combatants.Count(c => c.Team == 1));
+            Assert.AreEqual(0, MatchRoster.CombatantIdForSlot(0));
+            Assert.AreEqual(100, MatchRoster.CombatantIdForSlot(4));
+            Assert.AreEqual("hero.kestrel", simulation.Find(0)!.HeroId);
+            Assert.IsFalse(simulation.Match.IsFreeForAll);
+            Assert.AreEqual(300f, simulation.Match.RemainingSeconds, 0.001f);
+        }
+
+        [Test]
+        public void MatchRoster_FreeForAllBuildsSixteenDistinctHeroes()
+        {
+            HeroCatalogData heroes = ContentCatalog.LoadHeroes();
+            WeaponCatalogData weapons = ContentCatalog.LoadWeapons();
+            AbilityCatalogData abilities = ContentCatalog.LoadAbilities();
+
+            var simulation = MatchRoster.CreateSimulation(
+                seed: 7,
+                heroes,
+                weapons,
+                abilities,
+                scoreLimit: 0,
+                durationSeconds: 300f,
+                ffaMode: true,
+                localHeroId: "hero.kestrel");
+
+            Assert.AreEqual(16, simulation.Combatants.Count);
+            Assert.AreEqual(16, simulation.Combatants.Select(c => c.Team).Distinct().Count());
+            Assert.AreEqual(16, simulation.Combatants.Select(c => c.HeroId).Distinct().Count());
+            Assert.AreEqual(16, simulation.Combatants.Select(c => c.Id).Distinct().Count());
+            Assert.IsTrue(simulation.Match.IsFreeForAll);
+            Assert.AreEqual("hero.kestrel", simulation.Find(0)!.HeroId);
+            Assert.AreEqual("hero.kestrel", MatchRoster.FindHero(heroes, 0, ffaMode: true, "hero.kestrel").Id);
+            Assert.AreEqual(15, MatchRoster.SlotForCombatantId(15, ffaMode: true));
+            Assert.AreEqual(15, MatchRoster.CombatantIdForSlot(15, ffaMode: true));
+            Assert.AreEqual(16, MatchRoster.PlayerSlots);
         }
     }
 }

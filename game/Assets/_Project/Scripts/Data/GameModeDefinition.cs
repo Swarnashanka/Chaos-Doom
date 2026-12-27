@@ -13,9 +13,9 @@ namespace ChaosDoom.Data
         [TextArea(2, 4)] public string description;
 
         [Header("Match")]
-        [Range(1, 8)] public int teamSize = 4;
-        [Min(30f)] public float durationSeconds = 360f;
-        [Min(1)] public int scoreLimit = 30;
+        [Range(1, 16)] public int teamSize = 4;
+        [Min(30f)] public float durationSeconds = 300f;
+        [Min(0)] public int scoreLimit = 0; // 0 = time-based only, >0 = kill limit
         [Min(0f)] public float respawnSeconds = 4f;
         [Min(0f)] public float spawnProtectionSeconds = 2f;
         [Min(0f)] public float suddenDeathSeconds = 90f;

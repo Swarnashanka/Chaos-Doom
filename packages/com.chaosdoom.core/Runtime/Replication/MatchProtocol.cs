@@ -24,7 +24,10 @@ namespace ChaosDoom.Core.Replication
         Input = 4,
 
         /// <summary>Client asks the server for a fresh keyframe.</summary>
-        KeyframeRequest = 5
+        KeyframeRequest = 5,
+
+        /// <summary>Client announces its selected hero id before/at join.</summary>
+        HeroSelect = 6
     }
 
     /// <summary>
@@ -78,6 +81,35 @@ namespace ChaosDoom.Core.Replication
             return new[] { (byte)MatchMessageKind.KeyframeRequest, Version };
         }
 
+        public static byte[] EncodeHeroSelect(string heroId)
+        {
+            if (string.IsNullOrWhiteSpace(heroId))
+            {
+                throw new ArgumentException("A hero id is required.", nameof(heroId));
+            }
+
+            var writer = new SnapshotWriter(32);
+            writer.WriteByte((byte)MatchMessageKind.HeroSelect);
+            writer.WriteByte(Version);
+            writer.WriteString(heroId.Trim());
+            return writer.ToArray();
+        }
+
+        public static string ReadHeroSelect(byte[] data)
+        {
+            RequireKind(data, MatchMessageKind.HeroSelect);
+
+            var reader = new SnapshotReader(Payload(data));
+            string heroId = reader.ReadString();
+            reader.EnsureFullyRead();
+            if (string.IsNullOrWhiteSpace(heroId))
+            {
+                throw new FormatException("Hero selection packet is missing a hero id.");
+            }
+
+            return heroId;
+        }
+
         public static MatchMessageKind ReadKind(byte[] data)
         {
             if (data is null) throw new ArgumentNullException(nameof(data));
@@ -88,7 +120,7 @@ namespace ChaosDoom.Core.Replication
             }
 
             var kind = (MatchMessageKind)data[0];
-            if (kind < MatchMessageKind.Keyframe || kind > MatchMessageKind.KeyframeRequest)
+            if (kind < MatchMessageKind.Keyframe || kind > MatchMessageKind.HeroSelect)
             {
                 throw new FormatException($"Unknown match message kind {data[0]}.");
             }

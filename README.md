@@ -67,7 +67,7 @@ Every 30 seconds, something should happen that makes the player laugh, gasp, or 
 | Heroes | 20 (4 per role: Tank, Fighter, Assassin, Support, Marksman / long-range) |
 | Weapons | 12 primary weapons, 4 grenades, universal melee |
 | Maps | 10 |
-| Launch modes | Team Deathmatch (4v4), Free For All (8), Capture the Flag (4v4), Chaos Mode (4v4) |
+| Launch modes | Team Deathmatch (4v4), Free For All (16), Capture the Flag (4v4), Chaos Mode (4v4) |
 | Post-launch modes | King of the Hill, Survival Arena, Payload Escort, Bomb Defusal |
 | Progression | Account levels 1–100, hero mastery, weapon mastery, 3 daily / 5 weekly quests, achievements |
 | Ranked | 7 tiers, seasonal soft reset, regional leaderboards |
@@ -140,7 +140,7 @@ The architecture is designed for **1,000,000 registered players**, with a realis
 - 300,000 monthly active players
 - 30,000 daily active players
 - 6,000 peak concurrent users
-- 1,000 concurrent 8-player matches at peak, with 30% headroom
+- 1,000 concurrent 8-player TDM matches at peak, with 30% headroom (16-player FFA costs more)
 - 30 Hz dedicated simulation, 20 Hz snapshot send rate
 - 8-week seasons with 2 content patches per season
 
@@ -350,8 +350,11 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
   air slam, and 1 / 2 / Tab to swap primary and M1 Tap sidearm; a Fullscreen
   button sits in the bottom-right corner. The game is landscape-only: portrait
   phone viewports get a rotate prompt.
-- The WebGL player runs the offline 4v4 TDM. The Fusion netcode assembly is
-  excluded from WebGL because Photon Fusion does not run in browsers. Android
+- The WebGL player runs the offline match: PLAY uses the saved menu selection
+  (4v4 TDM or 16-player FFA, selected hero and duration), and LAN / CUSTOM
+  host/join falls back to a local bot match with the same choices because the
+  Fusion netcode assembly is excluded from WebGL (Photon Fusion does not run in
+  browsers). Android
   Build Support is installed through `tools/android/Install-UnityAndroidModule.ps1`,
   and `BuildScript.BuildAndroid` writes `game/Builds/Android/ChaosDoom.apk`.
   PlayFab login is attempted in the background and never blocks play.
@@ -375,8 +378,9 @@ imports keep their original sizes). The shipped WebGL data archive is about
 Open `game/` in Unity 6.6, open any scene, and press Play. `MainMenuBootstrap`
 auto-creates itself after the scene loads and shows the front-end menu over the
 Riftyard arena; pressing **PLAY** (or Enter) spawns `MatchBootstrap`, which reads
-the catalogs from `Assets/_Project/Data` and starts a 4v4 TDM. The first
-team-A hero is player-controlled; the other seven are bots.
+the catalogs from `Assets/_Project/Data` and starts the selected mode
+(default 4v4 TDM; 16-player FFA when chosen in LAN / Custom). The local
+player's selected hero is player-controlled; every other slot is a bot.
 
 - WASD move, Space jump, Left Shift jetpack, mouse aim/fire
 - Q / E / F cast Ability 1 / Ability 2 / Ultimate
@@ -392,8 +396,14 @@ team-A hero is player-controlled; the other seven are bots.
 **Front-end menu, landscape lock and graphics presets.**
 `MainMenuBootstrap.cs` draws a landscape layout (720 logical units tall, the
 same scale as the HUD) with the live textured Riftyard arena behind it on a slow orbit
-camera: Play (solo vs 7 bots), Controls (desktop and touch reference), Graphics
-(Low / Medium / High), and Quit on desktop. The menu and the pause /
+camera: Play (solo vs bots, 4v4 TDM or 16-player FFA), Controls (desktop and
+touch reference), Graphics (Low / Medium / High), LAN / Custom, and Quit on
+desktop. LAN / Custom lets the player pick TDM or FFA, any hero from
+`heroes.json`, a duration from 60 to 600 seconds (default 300), and a session
+name, then Host or Join over Fusion (falling back to a local bot match with the
+same settings when Fusion is unavailable). Selections are stored in device-local
+`PlayerPrefs` and handed to `MatchBootstrap` in memory, so runtime play never
+rewrites `network.json`. The menu and the pause /
 result overlays match the in-game art direction (amber, cyan, cream on dark
 slate). The whole game is landscape only: `BuildScript` sets Android's default
 interface orientation to landscape with portrait auto-rotate disabled,
@@ -488,7 +498,7 @@ package versions bundled with that editor.
 
 ### Human character pipeline
 
-All eight combatants share one humanoid animation stack; the simulation stays
+All combatants (up to 16 in FFA) share one humanoid animation stack; the simulation stays
 the brain and `CombatantHuman` only projects its state onto the rig. Rook,
 Kestrel, Wisp and Lumen swap in their rigged prototype hero models
 (`Rook_Rigged`, `Kestrel_Rigged`, `Wisp_Rigged` and `Lumen_Rigged`, below); the
@@ -818,8 +828,11 @@ moves bytes.
    line. `-chaosHost`, `-chaosClient`, and `-chaosServer` are shorthand flags.
 2. Set `sessionName` to the same value on both peers (or pass
    `-chaosSession <name>`), then press Play.
-3. The host runs the authoritative simulation, assigns join slots 0–7 (team A
-   then team B), and sends a `Welcome` plus a keyframe to each client. It streams
+3. The host runs the authoritative simulation, assigns join slots 0–7 for team
+   modes (team A then team B) or 0–15 for 16-player free-for-all, and sends a
+   `Welcome` plus a keyframe to each client. Clients announce their selected
+   hero on join; the host assigns a free slot carrying that hero when available
+   (otherwise the next free slot's roster hero). It streams
    20 Hz snapshots: deltas against each client's last packet, with a keyframe
    every three seconds.
 4. Clients send their `InputCommand` at 30 Hz. A delta whose baseline tick is
@@ -832,8 +845,10 @@ moves bytes.
    Rift Fist cooldown; swap/melee input is carried in the same `InputCommand`
    packets and reflected on the capsule views.
 
-`network.json` also holds `maxPlayers` (2–8) and is validated by
-`NetworkConfigTests` and the Unity EditMode suite. Client prediction and
+`network.json` also holds `maxPlayers` (2–16), `gameMode` (`mode.tdm` or
+`mode.ffa`), `durationSeconds` (60–600), `scoreLimit` (0 = time-based only) and
+`hero`, and is validated by `NetworkConfigTests` and the Unity EditMode suite.
+Client prediction and
 reconciliation are the next networking milestone; this adapter is deliberately
 server-authoritative.
 

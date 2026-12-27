@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ChaosDoom.Core.Content;
 using UnityEngine;
 
 namespace ChaosDoom.Runtime
@@ -8,15 +9,6 @@ namespace ChaosDoom.Runtime
     /// Player-selectable graphics tiers. These are performance/quality presets
     /// only: every player sees the same arena, heroes, weapons and animations;
     /// the preset changes shadow, texture, LOD, anti-aliasing and lighting cost.
-    /// </summary>
-    public enum GraphicsPreset
-    {
-        Low = 0,
-        Medium = 1,
-        High = 2
-    }
-
-    /// <summary>
     /// Persisted player preferences (device-local PlayerPrefs). No external
     /// files or user-supplied content are ever loaded; visuals come from the
     /// build and the developers' catalog data only.
@@ -90,6 +82,152 @@ namespace ChaosDoom.Runtime
             _ =>
                 "Best visuals. Cascaded shadows, full-resolution textures, 4x anti-aliasing, extended LOD distance."
         };
+    }
+
+    /// <summary>
+    /// One-shot launch request handed from the menu (or LAN menu) to
+    /// <see cref="MatchBootstrap"/>. Stored in memory so the same process can
+    /// start a custom match on Android, WebGL and desktop without rewriting the
+    /// read-only StreamingAssets copy of network.json. Player selections are
+    /// also persisted to PlayerPrefs so the menu remembers them next launch.
+    /// </summary>
+    public sealed class MatchLaunchRequest
+    {
+        public string Role { get; set; } = "offline";
+        public string GameMode { get; set; } = MatchLaunchSettings.DefaultGameMode;
+        public string Hero { get; set; } = MatchLaunchSettings.DefaultHero;
+        public float DurationSeconds { get; set; } = MatchLaunchSettings.DefaultDurationSeconds;
+        public int ScoreLimit { get; set; }
+        public int MaxPlayers { get; set; } = MatchLaunchSettings.MaxPlayersLimit;
+        public string SessionName { get; set; } = string.Empty;
+    }
+
+    public static class MatchLaunchSettings
+    {
+        public const float MinDurationSeconds = 60f;
+        public const float MaxDurationSeconds = 600f;
+        public const int MaxPlayersLimit = 16;
+        public const string DefaultGameMode = "mode.tdm";
+        public const string DefaultHero = "hero.rook";
+        public const float DefaultDurationSeconds = 300f;
+
+        public static readonly string[] GameModeIds =
+        {
+            "mode.tdm", "mode.ffa"
+        };
+
+        public static readonly string[] GameModeLabels =
+        {
+            "TDM", "FFA"
+        };
+
+        private const string GameModeKey = "chaos.launch.gameMode";
+        private const string HeroKey = "chaos.launch.hero";
+        private const string DurationKey = "chaos.launch.duration";
+        private const string ScoreLimitKey = "chaos.launch.scoreLimit";
+        private const string MaxPlayersKey = "chaos.launch.maxPlayers";
+
+        private static MatchLaunchRequest? _pending;
+
+        public static MatchLaunchRequest? Pending => _pending;
+
+        public static string SavedGameMode =>
+            NetworkConfigData.NormalizeGameMode(PlayerPrefs.GetString(GameModeKey, DefaultGameMode));
+
+        public static string SavedHero => PlayerPrefs.GetString(HeroKey, DefaultHero);
+
+        public static float SavedDurationSeconds => Mathf.Clamp(
+            PlayerPrefs.GetFloat(DurationKey, DefaultDurationSeconds),
+            MinDurationSeconds,
+            MaxDurationSeconds);
+
+        public static int IndexOfGameMode(string? gameModeId)
+        {
+            string normalized = NetworkConfigData.NormalizeGameMode(gameModeId);
+            for (int i = 0; i < GameModeIds.Length; i++)
+            {
+                if (string.Equals(GameModeIds[i], normalized, StringComparison.Ordinal)) return i;
+            }
+
+            return 0;
+        }
+
+        public static string LabelForGameMode(string? gameModeId)
+        {
+            int index = IndexOfGameMode(gameModeId);
+            return index >= 0 && index < GameModeLabels.Length ? GameModeLabels[index] : GameModeLabels[0];
+        }
+
+        /// <summary>Persists menu choices and queues a match launch for this process.</summary>
+        public static void RequestLaunch(
+            string role,
+            string gameMode,
+            string hero,
+            float durationSeconds,
+            int scoreLimit,
+            int maxPlayers,
+            string sessionName = "")
+        {
+            string normalizedRole = string.IsNullOrWhiteSpace(role)
+                ? "offline"
+                : role.Trim().ToLowerInvariant();
+            string normalizedMode = NetworkConfigData.NormalizeGameMode(gameMode);
+            string normalizedHero = string.IsNullOrWhiteSpace(hero) ? DefaultHero : hero.Trim();
+            float clampedDuration = Mathf.Clamp(durationSeconds, MinDurationSeconds, MaxDurationSeconds);
+            int clampedScore = Mathf.Max(0, scoreLimit);
+            int clampedPlayers = Mathf.Clamp(maxPlayers, 2, MaxPlayersLimit);
+
+            PlayerPrefs.SetString(GameModeKey, normalizedMode);
+            PlayerPrefs.SetString(HeroKey, normalizedHero);
+            PlayerPrefs.SetFloat(DurationKey, clampedDuration);
+            PlayerPrefs.SetInt(ScoreLimitKey, clampedScore);
+            PlayerPrefs.SetInt(MaxPlayersKey, clampedPlayers);
+            PlayerPrefs.Save();
+
+            AppFlow.ResetMenuGate();
+
+            _pending = new MatchLaunchRequest
+            {
+                Role = normalizedRole,
+                GameMode = normalizedMode,
+                Hero = normalizedHero,
+                DurationSeconds = clampedDuration,
+                ScoreLimit = clampedScore,
+                MaxPlayers = clampedPlayers,
+                SessionName = sessionName?.Trim() ?? string.Empty
+            };
+        }
+
+        /// <summary>
+        /// Applies the queued launch request to a loaded network config. When no
+        /// request was queued (command-line launches, tests) the config file is
+        /// left untouched.
+        /// </summary>
+        public static void ApplyTo(NetworkConfigData config)
+        {
+            if (config is null) throw new ArgumentNullException(nameof(config));
+            MatchLaunchRequest? pending = _pending;
+            if (pending is null) return;
+
+            config.Mode = pending.Role;
+            config.GameMode = pending.GameMode;
+            config.Hero = pending.Hero;
+            config.DurationSeconds = pending.DurationSeconds;
+            config.ScoreLimit = pending.ScoreLimit;
+            config.MaxPlayers = pending.MaxPlayers;
+            if (!string.IsNullOrWhiteSpace(pending.SessionName))
+            {
+                config.SessionName = pending.SessionName;
+            }
+        }
+
+        public static string FormatDuration(float seconds)
+        {
+            int total = Mathf.RoundToInt(Mathf.Clamp(seconds, MinDurationSeconds, MaxDurationSeconds));
+            return $"{total / 60}:{total % 60:00}";
+        }
+
+        public static void ClearPending() => _pending = null;
     }
 
     /// <summary>
@@ -167,8 +305,11 @@ namespace ChaosDoom.Runtime
             }
         }
 
+        public static void ResetMenuGate() => _menuEnabled = null;
+
         private static bool ResolveMenuEnabled()
         {
+            if (MatchLaunchSettings.Pending is not null) return false;
             if (CommandLineOptions.Has("-chaosSkipMenu")) return false;
             if (CommandLineOptions.Has("-chaosHost") ||
                 CommandLineOptions.Has("-chaosClient") ||

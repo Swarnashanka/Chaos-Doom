@@ -19,6 +19,7 @@ namespace ChaosDoom.Runtime
         [SerializeField] Button controlsButton = null!;
         [SerializeField] Button graphicsButton = null!;
         [SerializeField] Button quitButton = null!;
+        [SerializeField] Button lanButton = null!;
         [SerializeField] LANMultiplayerMenu lanMenu = null!;
 
         [Header("Graphics Presets")]
@@ -46,16 +47,16 @@ namespace ChaosDoom.Runtime
 
         void SetupButtonListeners()
         {
-            playButton.onClick.AddListener(OnPlay);
-            controlsButton.onClick.AddListener(OnControls);
-            graphicsButton.onClick.AddListener(OnGraphics);
-            quitButton.onClick.AddListener(OnQuit);
+            if (playButton != null) playButton.onClick.AddListener(OnPlay);
+            if (controlsButton != null) controlsButton.onClick.AddListener(OnControls);
+            if (graphicsButton != null) graphicsButton.onClick.AddListener(OnGraphics);
+            if (quitButton != null) quitButton.onClick.AddListener(OnQuit);
+            if (lanButton != null) lanButton.onClick.AddListener(ShowLANMenu);
 
-            // LAN multiplayer button listener
             if (lanMenu != null)
             {
-                lanMenu.HostButton.onClick.AddListener(OnHostLAN);
-                lanMenu.JoinButton.onClick.AddListener(OnJoinLAN);
+                if (lanMenu.hostButton != null) lanMenu.hostButton.onClick.AddListener(OnHostLAN);
+                if (lanMenu.joinButton != null) lanMenu.joinButton.onClick.AddListener(OnJoinLAN);
             }
         }
 
@@ -87,8 +88,15 @@ namespace ChaosDoom.Runtime
 
         void LoadMatch()
         {
-            // Save the current seed or settings here if needed
-            SceneManager.LoadScene("Match");
+            MatchLaunchSettings.RequestLaunch(
+                "offline",
+                MatchLaunchSettings.SavedGameMode,
+                MatchLaunchSettings.SavedHero,
+                MatchLaunchSettings.SavedDurationSeconds,
+                scoreLimit: 0,
+                maxPlayers: MatchLaunchSettings.MaxPlayersLimit);
+
+            RestartBootScene();
         }
 
         /// <summary>
@@ -96,7 +104,8 @@ namespace ChaosDoom.Runtime
         /// </summary>
         public void ShowLANMenu()
         {
-            mainMenuPanel.SetActive(false);
+            if (lanMenu == null) return;
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(false);
             lanMenu.gameObject.SetActive(true);
             lanMenu.Initialize();
         }
@@ -106,62 +115,82 @@ namespace ChaosDoom.Runtime
         /// </summary>
         public void HideLANMenu()
         {
-            lanMenu.gameObject.SetActive(false);
-            mainMenuPanel.SetActive(true);
+            if (lanMenu != null) lanMenu.gameObject.SetActive(false);
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(true);
         }
 
         /// <summary>
-        /// Start a LAN host game with the specified session name.
+        /// Start a LAN host game with the LAN menu's current selections.
         /// </summary>
         void OnHostLAN()
         {
-            string sessionName = lanMenu.SessionNameInput;
+            if (lanMenu == null) return;
+
+            string sessionName = lanMenu.SessionNameInput.Trim();
             if (string.IsNullOrEmpty(sessionName))
             {
                 sessionName = "chaos-lan-" + System.Guid.NewGuid().ToString("N").Substring(0, 8);
+                lanMenu.SetSessionName(sessionName);
             }
 
-            // Write host mode to network config
-            var dict = new System.Collections.Generic.Dictionary<string, object>
-            {
-                ["mode"] = "host",
-                ["sessionName"] = sessionName,
-                ["maxPlayers"] = 8
-            };
-            string json = System.Text.Json.JsonSerializer.Serialize(dict);
-            System.IO.File.WriteAllText("game/Assets/_Project/Data/network.json", json);
+            MatchLaunchSettings.RequestLaunch(
+                "host",
+                lanMenu.SelectedMode,
+                lanMenu.SelectedHero,
+                lanMenu.SelectedDuration,
+                scoreLimit: 0,
+                maxPlayers: MatchLaunchSettings.MaxPlayersLimit,
+                sessionName: sessionName);
 
-            Debug.Log($"Starting LAN host session: {sessionName}");
+            Debug.Log(
+                $"Starting LAN host session: {sessionName}, mode={lanMenu.SelectedMode}, " +
+                $"hero={lanMenu.SelectedHero}, duration={lanMenu.SelectedDuration}s");
 
-            // Fall back to offline match with bots (Fusion not available in this build)
-            SceneManager.LoadScene("Match");
+            RestartBootScene();
         }
 
         /// <summary>
-        /// Join a LAN game with the specified session name.
+        /// Join a LAN game with the LAN menu's current selections.
         /// </summary>
         void OnJoinLAN()
         {
-            string sessionName = lanMenu.SessionNameInput;
+            if (lanMenu == null) return;
+
+            string sessionName = lanMenu.JoinSessionInput.Trim();
+            if (string.IsNullOrEmpty(sessionName)) sessionName = lanMenu.SessionNameInput.Trim();
             if (string.IsNullOrEmpty(sessionName))
             {
                 sessionName = "chaos-lan-" + System.Guid.NewGuid().ToString("N").Substring(0, 8);
+                lanMenu.SetJoinSessionName(sessionName);
             }
 
-            // Write client mode to network config
-            var dict = new System.Collections.Generic.Dictionary<string, object>
+            MatchLaunchSettings.RequestLaunch(
+                "client",
+                lanMenu.SelectedMode,
+                lanMenu.SelectedHero,
+                lanMenu.SelectedDuration,
+                scoreLimit: 0,
+                maxPlayers: MatchLaunchSettings.MaxPlayersLimit,
+                sessionName: sessionName);
+
+            Debug.Log(
+                $"Starting LAN client session: {sessionName}, mode={lanMenu.SelectedMode}, " +
+                $"hero={lanMenu.SelectedHero}, duration={lanMenu.SelectedDuration}s");
+
+            RestartBootScene();
+        }
+
+        private static void RestartBootScene()
+        {
+            string activeScene = SceneManager.GetActiveScene().name;
+            if (!string.IsNullOrEmpty(activeScene) && activeScene != "Boot"
+                && SceneManager.GetSceneByName("Boot").IsValid())
             {
-                ["mode"] = "client",
-                ["sessionName"] = sessionName,
-                ["maxPlayers"] = 8
-            };
-            string json = System.Text.Json.JsonSerializer.Serialize(dict);
-            System.IO.File.WriteAllText("game/Assets/_Project/Data/network.json", json);
+                SceneManager.LoadScene("Boot");
+                return;
+            }
 
-            Debug.Log($"Starting LAN client session: {sessionName}");
-
-            // Fall back to offline match with bots (Fusion not available in this build)
-            SceneManager.LoadScene("Match");
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
         void ApplyDefaultGraphics()
@@ -184,13 +213,13 @@ namespace ChaosDoom.Runtime
             switch (preset)
             {
                 case GraphicsPreset.Low:
-                    QualitySettings.masterTextureLimit = 2;
+                    QualitySettings.globalTextureMipmapLimit = 2;
                     break;
                 case GraphicsPreset.Medium:
-                    QualitySettings.masterTextureLimit = 1;
+                    QualitySettings.globalTextureMipmapLimit = 1;
                     break;
                 case GraphicsPreset.High:
-                    QualitySettings.masterTextureLimit = 0;
+                    QualitySettings.globalTextureMipmapLimit = 0;
                     break;
             }
         }

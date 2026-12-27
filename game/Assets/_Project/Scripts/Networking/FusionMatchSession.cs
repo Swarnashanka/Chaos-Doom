@@ -42,7 +42,7 @@ namespace ChaosDoom.Networking
         [Header("Session")]
         public MatchNetworkRole role = MatchNetworkRole.Host;
         public string sessionName = "chaos-doom-dev";
-        public int maxPlayers = 8;
+        public int maxPlayers = 16;
         public int snapshotRate = SnapshotRate;
 
         [Header("Input")]
@@ -92,6 +92,10 @@ namespace ChaosDoom.Networking
         private bool _initialized;
         private bool _connected;
         private bool _dedicated;
+        private bool _ffaMode;
+        private string _localHeroId = "hero.rook";
+        private readonly Dictionary<PlayerRef, float> _pendingJoins = new();
+        private readonly Dictionary<PlayerRef, string> _requestedHeroes = new();
         private int _localCombatantId = -1;
         private int _seed;
 
@@ -142,7 +146,17 @@ namespace ChaosDoom.Networking
             sessionName = string.IsNullOrWhiteSpace(request.Config.SessionName)
                 ? "chaos-doom-dev"
                 : request.Config.SessionName;
-            maxPlayers = Math.Clamp(request.Config.MaxPlayers, 2, MatchRoster.PlayerSlots);
+            _ffaMode = request.Config.IsFreeForAll;
+            _localHeroId = string.IsNullOrWhiteSpace(request.Config.Hero)
+                ? "hero.rook"
+                : request.Config.Hero.Trim();
+
+            int slotCapacity = MatchRoster.SlotCountFor(_ffaMode);
+            maxPlayers = Math.Clamp(request.Config.MaxPlayers, 2, slotCapacity);
+            float durationSeconds = request.Config.DurationSeconds <= 0f
+                ? 300f
+                : Mathf.Clamp(request.Config.DurationSeconds, 60f, 600f);
+            int scoreLimit = Math.Max(0, request.Config.ScoreLimit);
 
             if (role == MatchNetworkRole.Host)
             {
@@ -150,7 +164,11 @@ namespace ChaosDoom.Networking
                     _seed,
                     request.Heroes,
                     request.Weapons,
-                    request.Abilities);
+                    request.Abilities,
+                    scoreLimit: scoreLimit,
+                    durationSeconds: durationSeconds,
+                    ffaMode: _ffaMode,
+                    localHeroId: _localHeroId);
                 _broadcaster = new SnapshotBroadcaster
                 {
                     KeyframeInterval = Math.Max(1, KeyframeEverySnapshots)
@@ -186,6 +204,13 @@ namespace ChaosDoom.Networking
                 }
 
                 _connected = true;
+                if (role == MatchNetworkRole.Client)
+                {
+                    _runner.SendReliableDataToServer(
+                        InputKey,
+                        MatchProtocol.EncodeHeroSelect(_localHeroId));
+                }
+
                 if (role == MatchNetworkRole.Host
                     && !_dedicated
                     && !_playerCombatant.ContainsKey(_runner.LocalPlayer))
@@ -229,6 +254,7 @@ namespace ChaosDoom.Networking
 
             if (role == MatchNetworkRole.Host)
             {
+                FlushPendingJoins(_runner);
                 // A dedicated server has no local view or combatant; it only
                 // accepts remote input and advances the simulation.
                 if (!_dedicated) UpdateAim();
@@ -463,36 +489,140 @@ namespace ChaosDoom.Networking
         public void OnPlayerJoined(NetworkRunner runner, PlayerRef player)
         {
             if (role != MatchNetworkRole.Host || _simulation is null || _broadcaster is null) return;
-            if (_playerCombatant.ContainsKey(player)) return;
+            if (_playerCombatant.ContainsKey(player) || _pendingJoins.ContainsKey(player)) return;
 
-            int slot = FindFreeSlot();
-            if (slot < 0)
+            // The host player is assigned immediately; remote players get a
+            // short grace window for their HeroSelect packet so their chosen
+            // hero slot is honoured before falling back to any free slot.
+            if (player == runner.LocalPlayer)
             {
-                _status = $"session full: {player} could not be assigned";
+                AssignPlayer(runner, player, requestedHero: null, allowFallback: true);
                 return;
             }
 
-            int combatantId = MatchRoster.CombatantIdForSlot(slot);
+            if (_requestedHeroes.TryGetValue(player, out string? requestedHero))
+            {
+                AssignPlayer(runner, player, requestedHero, allowFallback: true);
+                return;
+            }
+
+            _pendingJoins[player] = Time.unscaledTime + 1.5f;
+            _status = $"{player} connected; waiting for hero selection";
+        }
+
+        private void FlushPendingJoins(NetworkRunner runner)
+        {
+            if (_pendingJoins.Count == 0) return;
+
+            List<PlayerRef>? due = null;
+            foreach (KeyValuePair<PlayerRef, float> pair in _pendingJoins)
+            {
+                if (Time.unscaledTime >= pair.Value)
+                {
+                    (due ??= new List<PlayerRef>()).Add(pair.Key);
+                }
+            }
+
+            if (due is null) return;
+
+            for (int i = 0; i < due.Count; i++)
+            {
+                PlayerRef player = due[i];
+                _pendingJoins.Remove(player);
+                if (_playerCombatant.ContainsKey(player)) continue;
+
+                string? requestedHero = _requestedHeroes.TryGetValue(player, out string? hero) ? hero : null;
+                AssignPlayer(runner, player, requestedHero, allowFallback: true);
+            }
+        }
+
+        private void AssignPlayer(
+            NetworkRunner runner,
+            PlayerRef player,
+            string? requestedHero,
+            bool allowFallback)
+        {
+            if (role != MatchNetworkRole.Host || _simulation is null || _broadcaster is null) return;
+            if (_playerCombatant.ContainsKey(player)) return;
+
+            int slot = FindFreeSlotForHero(requestedHero, allowFallback);
+            if (slot < 0)
+            {
+                _pendingJoins.Remove(player);
+                _status = allowFallback
+                    ? $"session full: {player} could not be assigned"
+                    : $"{player} keeps the fallback hero; requested hero is already taken";
+                return;
+            }
+
+            int combatantId = MatchRoster.CombatantIdForSlot(slot, _ffaMode);
             _slotUsed[slot] = true;
             _playerCombatant[player] = combatantId;
+            _pendingJoins.Remove(player);
 
             if (player == runner.LocalPlayer)
             {
                 _localCombatantId = combatantId;
-                _status = $"hosting as combatant {combatantId}";
+                _status = $"hosting as combatant {combatantId} ({HeroIdOf(combatantId) ?? "hero"})";
                 return;
             }
 
             _broadcaster.AddPlayer(player.PlayerId);
+            SendWelcome(runner, player, combatantId);
+            _status = $"{player} joined as combatant {combatantId} ({HeroIdOf(combatantId) ?? "hero"})";
+        }
+
+        private void SendWelcome(NetworkRunner runner, PlayerRef player, int combatantId)
+        {
+            if (_simulation is null) return;
+
             byte[] welcome = MatchProtocol.EncodeWelcome(combatantId, _simulation.TickCount);
             runner.SendReliableDataToPlayer(player, SnapshotKey, welcome);
             _bytesSent += welcome.Length;
             SendKeyframe(player);
-            _status = $"{player} joined as combatant {combatantId}";
+        }
+
+        private void TryReassignForHero(PlayerRef player, string requestedHero, int currentCombatantId)
+        {
+            if (role != MatchNetworkRole.Host || _simulation is null || _runner is null) return;
+            if (string.Equals(HeroIdOf(currentCombatantId), requestedHero, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            int targetSlot = FindFreeSlotForHero(requestedHero, allowFallback: false);
+            if (targetSlot < 0) return;
+
+            int currentSlot;
+            try
+            {
+                currentSlot = MatchRoster.SlotForCombatantId(currentCombatantId, _ffaMode);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return;
+            }
+
+            if (targetSlot == currentSlot) return;
+
+            int combatantId = MatchRoster.CombatantIdForSlot(targetSlot, _ffaMode);
+            if (currentSlot >= 0 && currentSlot < _slotUsed.Length) _slotUsed[currentSlot] = false;
+            _remoteInputs.Remove(currentCombatantId);
+            _slotUsed[targetSlot] = true;
+            _playerCombatant[player] = combatantId;
+            SendWelcome(_runner, player, combatantId);
+            _status = $"{player} switched to combatant {combatantId} ({HeroIdOf(combatantId) ?? "hero"})";
+        }
+
+        private string? HeroIdOf(int combatantId)
+        {
+            return _simulation?.Find(combatantId)?.HeroId;
         }
 
         public void OnPlayerLeft(NetworkRunner runner, PlayerRef player)
         {
+            _pendingJoins.Remove(player);
+            _requestedHeroes.Remove(player);
             if (!_playerCombatant.TryGetValue(player, out int combatantId)) return;
 
             _playerCombatant.Remove(player);
@@ -501,7 +631,7 @@ namespace ChaosDoom.Networking
 
             try
             {
-                _slotUsed[MatchRoster.SlotForCombatantId(combatantId)] = false;
+                _slotUsed[MatchRoster.SlotForCombatantId(combatantId, _ffaMode)] = false;
             }
             catch (ArgumentOutOfRangeException)
             {
@@ -539,6 +669,24 @@ namespace ChaosDoom.Networking
 
         private void HandleServerPacket(PlayerRef player, MatchMessageKind kind, byte[] packet)
         {
+            if (kind == MatchMessageKind.HeroSelect)
+            {
+                string requestedHero = MatchProtocol.ReadHeroSelect(packet);
+                _requestedHeroes[player] = requestedHero;
+
+                if (_playerCombatant.TryGetValue(player, out int currentId))
+                {
+                    TryReassignForHero(player, requestedHero, currentId);
+                }
+                else if (_runner is not null)
+                {
+                    _pendingJoins.Remove(player);
+                    AssignPlayer(_runner, player, requestedHero, allowFallback: true);
+                }
+
+                return;
+            }
+
             if (!_playerCombatant.TryGetValue(player, out int assignedId)) return;
 
             if (kind == MatchMessageKind.Input)
@@ -586,14 +734,27 @@ namespace ChaosDoom.Networking
             }
         }
 
-        private int FindFreeSlot()
+        private int FindFreeSlotForHero(string? requestedHero, bool allowFallback)
         {
-            for (int slot = 0; slot < _slotUsed.Length; slot++)
+            int limit = Math.Min(MatchRoster.SlotCountFor(_ffaMode), _slotUsed.Length);
+            limit = Math.Min(limit, Math.Max(1, maxPlayers));
+            string? wanted = string.IsNullOrWhiteSpace(requestedHero) ? null : requestedHero.Trim();
+            int firstFree = -1;
+
+            for (int slot = 0; slot < limit; slot++)
             {
-                if (!_slotUsed[slot]) return slot;
+                if (_slotUsed[slot]) continue;
+                if (wanted is null) return slot;
+                if (firstFree < 0) firstFree = slot;
+
+                int combatantId = MatchRoster.CombatantIdForSlot(slot, _ffaMode);
+                if (string.Equals(HeroIdOf(combatantId), wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    return slot;
+                }
             }
 
-            return -1;
+            return allowFallback ? firstFree : -1;
         }
 
         private static MatchNetworkRole ParseRole(string? value)
@@ -851,9 +1012,11 @@ namespace ChaosDoom.Networking
                 Collider collider = view.GetComponent<Collider>();
                 if (collider is not null) Destroy(collider);
 
-                Color color = team == 0
-                    ? new Color(1f, 0.45f, 0.15f)
-                    : new Color(0.15f, 0.8f, 0.9f);
+                Color color = _ffaMode
+                    ? FfaColor(team)
+                    : team == 0
+                        ? new Color(1f, 0.45f, 0.15f)
+                        : new Color(0.15f, 0.8f, 0.9f);
                 if (id == _localCombatantId) color = Color.Lerp(color, Color.white, 0.35f);
                 ApplyColor(view, color);
                 _views[id] = view;
@@ -1031,9 +1194,11 @@ namespace ChaosDoom.Networking
                 Collider collider = view.GetComponent<Collider>();
                 if (collider is not null) Destroy(collider);
 
-                Color color = team == 0
-                    ? new Color(1f, 0.35f, 0.1f, 0.20f)
-                    : new Color(0.1f, 0.7f, 1f, 0.20f);
+                Color color = _ffaMode
+                    ? FfaColor(team, 0.20f)
+                    : team == 0
+                        ? new Color(1f, 0.35f, 0.1f, 0.20f)
+                        : new Color(0.1f, 0.7f, 1f, 0.20f);
                 ApplyUnlitColor(view, color);
                 _zoneViews[id] = view;
             }
@@ -1112,6 +1277,25 @@ namespace ChaosDoom.Networking
             _camera.transform.rotation = Quaternion.LookRotation(focus - _camera.transform.position);
         }
 
+        private static readonly Color[] FfaPalette =
+        {
+            new Color(1f, 0.45f, 0.15f),
+            new Color(0.15f, 0.8f, 0.9f),
+            new Color(0.55f, 0.90f, 0.30f),
+            new Color(0.95f, 0.35f, 0.70f),
+            new Color(0.95f, 0.85f, 0.25f),
+            new Color(0.60f, 0.45f, 1f),
+            new Color(0.25f, 0.90f, 0.65f),
+            new Color(1f, 0.55f, 0.55f)
+        };
+
+        private static Color FfaColor(int team, float alpha = 1f)
+        {
+            Color color = FfaPalette[Math.Abs(team) % FfaPalette.Length];
+            color.a = alpha;
+            return color;
+        }
+
         private static void ApplyColor(GameObject target, Color color)
         {
             Renderer renderer = target.GetComponent<Renderer>();
@@ -1148,10 +1332,35 @@ namespace ChaosDoom.Networking
 
             if (snapshot is not null)
             {
-                GUI.Label(new Rect(24f, 46f, width - 24f, 20f),
-                    $"A {snapshot.TeamAScore} - {snapshot.TeamBScore} B   " +
-                    $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}",
-                    _small!);
+                string scoreLine;
+                if (_ffaMode)
+                {
+                    int bestKills = 0;
+                    int bestId = -1;
+                    for (int i = 0; i < snapshot.Combatants.Count; i++)
+                    {
+                        CombatantSnapshot c = snapshot.Combatants[i];
+                        if (c.Kills > bestKills)
+                        {
+                            bestKills = c.Kills;
+                            bestId = c.Id;
+                        }
+                    }
+
+                    int localKills = snapshot.Find(_localCombatantId)?.Kills ?? 0;
+                    scoreLine = bestId >= 0
+                        ? $"FFA  You {localKills}  Leader C{bestId} {bestKills}   " +
+                          $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}"
+                        : $"FFA  You {localKills}   " +
+                          $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}";
+                }
+                else
+                {
+                    scoreLine = $"A {snapshot.TeamAScore} - {snapshot.TeamBScore} B   " +
+                                $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}";
+                }
+
+                GUI.Label(new Rect(24f, 46f, width - 24f, 20f), scoreLine, _small!);
             }
 
             GUI.Label(new Rect(24f, 68f, width - 24f, 20f),

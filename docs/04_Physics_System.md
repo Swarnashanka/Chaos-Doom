@@ -226,7 +226,7 @@ direction = normalize(direction)
 
 - Deaths feel physical and funny.
 - Ragdolls do not affect gameplay.
-- Ragdolls are cheap enough for 8-player mobile matches.
+- Ragdolls are cheap enough for 8-16 player mobile matches.
 - Network sync is robust at 150 ms ping.
 
 ### 6.2 Rig
@@ -549,7 +549,7 @@ If the ragdoll budget is exceeded, the oldest ragdoll is frozen and faded immedi
 | **Total gameplay** | **20–30 KB/s** |
 | Target ceiling | 40 KB/s |
 
-At 8 players, server egress is roughly 160–240 KB/s per match, plus overhead. With 1,000 matches, 160–240 MB/s egress at peak. This is a real infrastructure cost and is included in the capacity model.
+At 8-player TDM scale, server egress is roughly 160–240 KB/s per match, plus overhead. With 1,000 matches, 160–240 MB/s egress at peak; a full 16-player FFA match roughly doubles it. This is a real infrastructure cost and is included in the capacity model.
 
 ### 11.6 Physics Anti-Cheat
 

@@ -302,7 +302,11 @@ embedded in every client build; it is not a credential.
   "tickRate": 30,
   "mode": "offline",
   "sessionName": "chaos-doom-dev",
-  "maxPlayers": 8
+  "maxPlayers": 16,
+  "gameMode": "mode.tdm",
+  "durationSeconds": 300,
+  "scoreLimit": 0,
+  "hero": "hero.rook"
 }
 ```
 
@@ -318,7 +322,10 @@ Rules:
   server or playtest.
 - `sessionName` is the Fusion room name shared by host and client. `-chaosSession`
   overrides it. Use a unique name per playtest.
-- `maxPlayers` is clamped to 2–8, matching the MVP 4v4 roster.
+- `maxPlayers` is clamped to 2-16; team modes occupy 8 slots (4v4) and FFA can fill all 16.
+- `gameMode` is the catalog mode id (`mode.tdm` or `mode.ffa`; legacy `tdm`/`ffa` is normalised).
+- `durationSeconds` is clamped to 60-600 seconds, and `scoreLimit` of 0 means time-based play only.
+- `hero` is the local player's hero id from `heroes.json`; LAN menu selections are stored in device-local `PlayerPrefs` and applied in memory without rewriting `network.json`.
 - `appIdFusion` and `playFabTitleId` are public identifiers, not secrets.
   PlayFab developer/server keys must never ship in a client build.
 - `appVersion` participates in matchmaking; players on different builds must
@@ -440,6 +447,13 @@ the sidearm in the direct-fire TTK table.
   }
 }
 ```
+
+Runtime launch defaults in `network.json` are `maxPlayers: 16`,
+`gameMode: "mode.tdm"`, `durationSeconds: 300`, `scoreLimit: 0`, and
+`hero: "hero.rook"`. The LAN menu can override mode (`mode.tdm` / `mode.ffa`),
+hero id, duration (60–600 seconds), and session name. FFA is time-based by
+default (`scoreLimit: 0`), supports 16 solo combatants, and awards the match to
+the highest kill score at time expiry (ties are a draw).
 
 ### 4.6 Match Result Payload
 

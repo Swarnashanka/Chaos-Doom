@@ -111,6 +111,16 @@ public sealed class NetworkProtocolTests
     }
 
     [Fact]
+    public void Protocol_HeroSelectCarriesHeroId()
+    {
+        byte[] packet = MatchProtocol.EncodeHeroSelect("hero.kestrel");
+
+        Assert.Equal(MatchMessageKind.HeroSelect, MatchProtocol.ReadKind(packet));
+        Assert.Equal("hero.kestrel", MatchProtocol.ReadHeroSelect(packet));
+        Assert.Throws<ArgumentException>(() => MatchProtocol.EncodeHeroSelect("  "));
+    }
+
+    [Fact]
     public void Protocol_RejectsUnknownVersion()
     {
         byte[] packet = MatchProtocol.EncodeKeyframeRequest();

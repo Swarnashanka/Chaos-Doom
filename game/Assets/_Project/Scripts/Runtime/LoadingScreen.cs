@@ -43,16 +43,13 @@ namespace ChaosDoom.Runtime
             loadingPanel.SetActive(true);
             progressText.text = "0%";
             progressFill.fillAmount = 0f;
-            loadingMessageText.text = "Preparing content…
-
-";
+            loadingMessageText.text = "Preparing content…";
 
             // Prepare content catalogs
             float startTime = Time.time;
             yield return ContentCatalog.Prepare((message) =>
             {
-                loadingMessageText.text = message ?? "Preparing content…
-";
+                loadingMessageText.text = message ?? "Preparing content…";
             });
 
             // Ensure minimum load time for visual coherence

@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Collections;
+using ChaosDoom.Core.Content;
 using UnityEngine;
 
 namespace ChaosDoom.Runtime
@@ -22,7 +24,8 @@ namespace ChaosDoom.Runtime
         {
             Main,
             Controls,
-            Graphics
+            Graphics,
+            Lan
         }
 
         private const float LogicalHeight = TouchControls.LogicalHeight;
@@ -42,6 +45,13 @@ namespace ChaosDoom.Runtime
         private bool _pendingPlay;
         private bool _pendingQuit;
         private GraphicsPreset? _pendingGraphics;
+        private string _pendingRole = "offline";
+
+        private int _selectedModeIndex;
+        private string _selectedHeroId = MatchLaunchSettings.DefaultHero;
+        private float _durationSeconds = MatchLaunchSettings.DefaultDurationSeconds;
+        private string _sessionName = string.Empty;
+        private HeroCatalogData? _heroCatalog;
 
         private Texture2D? _panelTex;
         private Texture2D? _cardTex;
@@ -68,6 +78,7 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _key;
         private GUIStyle? _value;
         private GUIStyle? _centerLabel;
+        private GUIStyle? _centerValue;
         private GUIStyle? _primaryButton;
         private GUIStyle? _button;
         private GUIStyle? _selectedButton;
@@ -91,9 +102,31 @@ namespace ChaosDoom.Runtime
         private void Awake()
         {
             AppSettings.Initialize();
+            _selectedModeIndex = MatchLaunchSettings.IndexOfGameMode(MatchLaunchSettings.SavedGameMode);
+            _selectedHeroId = MatchLaunchSettings.SavedHero;
+            _durationSeconds = MatchLaunchSettings.SavedDurationSeconds;
+            _sessionName = "chaos-lan-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             BuildTextures();
             BuildBackdrop();
             UnlockCursor();
+            StartCoroutine(LoadHeroCatalogRoutine());
+        }
+
+        private IEnumerator LoadHeroCatalogRoutine()
+        {
+            yield return ContentCatalog.Prepare(_ => { });
+            try
+            {
+                _heroCatalog = ContentCatalog.LoadHeroes();
+                if (_heroCatalog.Find(_selectedHeroId) is null && _heroCatalog.Heroes.Count > 0)
+                {
+                    _selectedHeroId = _heroCatalog.Heroes[0].Id;
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"Could not load hero catalog for the menu: {exception.Message}");
+            }
         }
 
         private void OnDestroy()
@@ -118,12 +151,44 @@ namespace ChaosDoom.Runtime
             texture = null;
         }
 
-        /// <summary>Starts the offline solo match (same as pressing PLAY).</summary>
+        private string SelectedGameModeId =>
+            MatchLaunchSettings.GameModeIds[Mathf.Clamp(_selectedModeIndex, 0, MatchLaunchSettings.GameModeIds.Length - 1)];
+
+        private string SelectedGameModeLabel => MatchLaunchSettings.LabelForGameMode(SelectedGameModeId);
+
+        private HeroEntryData? SelectedHero
+        {
+            get
+            {
+                if (_heroCatalog is null || _heroCatalog.Heroes.Count == 0) return null;
+                return _heroCatalog.Find(_selectedHeroId) ?? _heroCatalog.Heroes[0];
+            }
+        }
+
+        private string SelectedHeroName => SelectedHero?.Name ?? "Rook";
+
+        /// <summary>Starts the offline solo match using the menu's current selections.</summary>
         public void StartSoloMatch()
+        {
+            BeginMatch("offline");
+        }
+
+        private void BeginMatch(string role)
         {
             if (_inMatch) return;
             _pendingPlay = false;
+            _pendingRole = "offline";
             _page = MenuPage.Main;
+
+            MatchLaunchSettings.RequestLaunch(
+                role,
+                SelectedGameModeId,
+                _selectedHeroId,
+                _durationSeconds,
+                scoreLimit: 0,
+                maxPlayers: MatchLaunchSettings.MaxPlayersLimit,
+                sessionName: role == "offline" ? string.Empty : _sessionName);
+
             DestroyBackdrop();
             _inMatch = true;
             UnlockCursor();
@@ -150,7 +215,9 @@ namespace ChaosDoom.Runtime
 
             if (_pendingPlay)
             {
-                StartSoloMatch();
+                string role = _pendingRole;
+                _pendingRole = "offline";
+                BeginMatch(role);
                 return;
             }
 
@@ -379,6 +446,13 @@ namespace ChaosDoom.Runtime
                 alignment = TextAnchor.MiddleCenter,
                 normal = { textColor = Muted }
             };
+            _centerValue = new GUIStyle(_body)
+            {
+                fontSize = 18,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = Cream }
+            };
 
             _primaryButton = new GUIStyle(GUI.skin.button)
             {
@@ -453,6 +527,10 @@ namespace ChaosDoom.Runtime
                     DrawPanel(viewW, viewH, Mathf.Min(920f, viewW * 0.72f));
                     DrawGraphics(viewW, viewH);
                     break;
+                case MenuPage.Lan:
+                    DrawPanel(viewW, viewH, Mathf.Min(920f, viewW * 0.72f));
+                    DrawLan(viewW, viewH);
+                    break;
                 default:
                     DrawPanel(viewW, viewH, Mathf.Min(680f, viewW * 0.54f));
                     DrawMain(viewW, viewH);
@@ -492,34 +570,42 @@ namespace ChaosDoom.Runtime
             GUI.Label(new Rect(x + 26f, 238f, panelW - x - 40f, 24f),
                 "THE WORLD ENDED. THE PARTY STARTED.",
                 _tagline);
-            GUI.Label(new Rect(x + 26f, 266f, panelW - x - 40f, 22f),
-                "RIFTYARD  ·  4v4 TEAM DEATHMATCH  ·  SOLO VS BOTS",
-                _small);
+            string flavor = SelectedGameModeId == "mode.ffa"
+                ? "RIFTYARD  ·  16-PLAYER FREE FOR ALL  ·  SOLO VS BOTS"
+                : $"RIFTYARD  ·  {SelectedGameModeLabel}  ·  SOLO VS BOTS";
+            GUI.Label(new Rect(x + 26f, 266f, panelW - x - 40f, 22f), flavor, _small);
 
             float bx = x + 2f;
             float bw = Mathf.Min(370f, panelW - bx - 44f);
-            float by = 316f;
+            float by = 306f;
 
             if (GUI.Button(new Rect(bx, by, bw, 82f), "PLAY", _primaryButton))
             {
+                _pendingRole = "offline";
                 _pendingPlay = true;
             }
 
-            by += 100f;
-            if (GUI.Button(new Rect(bx, by, bw, 56f), "CONTROLS", _button))
+            by += 92f;
+            if (GUI.Button(new Rect(bx, by, bw, 52f), "CONTROLS", _button))
             {
                 _page = MenuPage.Controls;
             }
 
-            by += 70f;
-            if (GUI.Button(new Rect(bx, by, bw, 56f), "GRAPHICS", _button))
+            by += 62f;
+            if (GUI.Button(new Rect(bx, by, bw, 52f), "GRAPHICS", _button))
             {
                 _page = MenuPage.Graphics;
             }
 
+            by += 62f;
+            if (GUI.Button(new Rect(bx, by, bw, 52f), "LAN / CUSTOM", _button))
+            {
+                _page = MenuPage.Lan;
+            }
+
 #if !UNITY_WEBGL
-            by += 70f;
-            if (GUI.Button(new Rect(bx, by, 190f, 48f), "QUIT", _button))
+            by += 62f;
+            if (GUI.Button(new Rect(bx, by, 190f, 44f), "QUIT", _button))
             {
                 _pendingQuit = true;
             }
@@ -530,23 +616,31 @@ namespace ChaosDoom.Runtime
             float sw = panelW - sx - 30f;
             if (sw > 110f)
             {
-                GUI.Label(new Rect(sx, 320f, sw, 20f), "GRAPHICS", _small);
-                GUI.Label(new Rect(sx, 338f, sw, 26f), AppSettings.DisplayName(AppSettings.Graphics), _subheading);
-                GUI.Label(new Rect(sx, 368f, sw, 20f), "SOLO  ·  OFFLINE", _small);
-                GUI.Label(new Rect(sx, 386f, sw, 20f), "FIRST TO 30", _small);
+                GUI.Label(new Rect(sx, 308f, sw, 20f), "GRAPHICS", _small);
+                GUI.Label(new Rect(sx, 326f, sw, 26f), AppSettings.DisplayName(AppSettings.Graphics), _subheading);
+                GUI.Label(new Rect(sx, 358f, sw, 20f), "MATCH", _small);
+                GUI.Label(new Rect(sx, 376f, sw, 22f),
+                    Fit($"{SelectedGameModeLabel} · {SelectedHeroName}", _body!, sw), _body);
+                GUI.Label(new Rect(sx, 400f, sw, 20f),
+                    $"{MatchLaunchSettings.FormatDuration(_durationSeconds)}  ·  MOST KILLS", _small);
             }
 
             // Hero card on the right side over the arena when there is room.
             if (viewW - panelW > 380f)
             {
+                HeroEntryData? hero = SelectedHero;
+                string role = hero?.Role ?? "Tank";
+                float health = hero?.Health ?? 280f;
                 float cw = 324f;
                 float cx = viewW - cw - 28f;
                 float cy = viewH - 150f;
                 GUI.Box(new Rect(cx, cy, cw, 118f), GUIContent.none, _cardBox);
-                GUI.Label(new Rect(cx + 18f, cy + 12f, cw - 36f, 26f), "ROOK · THE LAST WALL", _subheading);
-                GUI.Label(new Rect(cx + 18f, cy + 40f, cw - 36f, 22f), "Tank  ·  280 HP", _body);
-                GUI.Label(new Rect(cx + 18f, cy + 64f, cw - 36f, 22f), "VK-7 Chatter + M1 Tap", _bodyMuted);
-                GUI.Label(new Rect(cx + 18f, cy + 88f, cw - 36f, 20f), "Solo vs 7 bots  ·  Riftyard", _small);
+                GUI.Label(new Rect(cx + 18f, cy + 12f, cw - 36f, 26f),
+                    $"{SelectedHeroName.ToUpperInvariant()} · {role.ToUpperInvariant()}", _subheading);
+                GUI.Label(new Rect(cx + 18f, cy + 40f, cw - 36f, 22f), $"{role}  ·  {health:0} HP", _body);
+                GUI.Label(new Rect(cx + 18f, cy + 64f, cw - 36f, 22f), "Default kit + M1 Tap", _bodyMuted);
+                GUI.Label(new Rect(cx + 18f, cy + 88f, cw - 36f, 20f),
+                    $"{SelectedGameModeLabel}  ·  {MatchLaunchSettings.FormatDuration(_durationSeconds)}  ·  Riftyard", _small);
             }
 
             GUI.Label(new Rect(x + 26f, viewH - 40f, panelW - x - 40f, 22f),
@@ -672,6 +766,130 @@ namespace ChaosDoom.Runtime
             GUI.Label(new Rect(x + 264f, viewH - 76f, contentW - 264f, 22f),
                 "Changes save for the next launch",
                 _small);
+        }
+
+        private void DrawLan(float viewW, float viewH)
+        {
+            float panelW = Mathf.Min(920f, viewW * 0.72f);
+            float x = 54f;
+            float contentW = panelW - x - 46f;
+
+            GUI.Label(new Rect(x, 42f, contentW, 48f), "LAN / CUSTOM MATCH", _heading);
+            GUI.Label(new Rect(x, 92f, contentW, 46f),
+                "Choose a mode, hero and match length. Host or join a LAN/Fusion session; if no network session can start, the match runs locally with bots using these settings.",
+                _bodyMutedWrap);
+
+            // Mode selector
+            GUI.Label(new Rect(x, 144f, contentW, 22f), "MODE", _subheading);
+            int modeCount = MatchLaunchSettings.GameModeIds.Length;
+            const float modeGap = 10f;
+            float modeW = (contentW - modeGap * (modeCount - 1)) / modeCount;
+            for (int i = 0; i < modeCount; i++)
+            {
+                bool selected = i == _selectedModeIndex;
+                GUIStyle style = selected ? _selectedButton! : _button!;
+                string label = MatchLaunchSettings.GameModeLabels[i] + (selected ? "  ·  ACTIVE" : string.Empty);
+                if (GUI.Button(new Rect(x + i * (modeW + modeGap), 168f, modeW, 44f), label, style))
+                {
+                    _selectedModeIndex = i;
+                }
+            }
+
+            // Hero selector
+            GUI.Label(new Rect(x, 226f, contentW, 22f), "HERO", _subheading);
+            if (GUI.Button(new Rect(x, 250f, 58f, 54f), "<", _button))
+            {
+                CycleHero(-1);
+            }
+            if (GUI.Button(new Rect(x + contentW - 58f, 250f, 58f, 54f), ">", _button))
+            {
+                CycleHero(1);
+            }
+            GUI.Box(new Rect(x + 68f, 250f, contentW - 136f, 54f), GUIContent.none, _cardBox);
+            HeroEntryData? hero = SelectedHero;
+            string heroLine = hero is null
+                ? $"{SelectedHeroName.ToUpperInvariant()}  ·  DEFAULT KIT + M1 TAP"
+                : $"{hero.Name.ToUpperInvariant()}  ·  {hero.Role.ToUpperInvariant()}  ·  {hero.Health:0} HP";
+            GUI.Label(new Rect(x + 78f, 250f, contentW - 156f, 54f), Fit(heroLine, _centerValue!, contentW - 156f), _centerValue);
+            GUI.Label(new Rect(x, 308f, contentW, 20f),
+                _heroCatalog is null
+                    ? "Loading hero catalog..."
+                    : $"{_heroCatalog.Heroes.Count} heroes from heroes.json  ·  Default kit + M1 Tap",
+                _small);
+
+            // Duration selector
+            GUI.Label(new Rect(x, 340f, contentW, 22f), "DURATION", _subheading);
+            if (GUI.Button(new Rect(x, 364f, 132f, 48f), "- 60s", _button))
+            {
+                _durationSeconds = Mathf.Clamp(_durationSeconds - 60f,
+                    MatchLaunchSettings.MinDurationSeconds, MatchLaunchSettings.MaxDurationSeconds);
+            }
+            if (GUI.Button(new Rect(x + 142f, 364f, 132f, 48f), "+ 60s", _button))
+            {
+                _durationSeconds = Mathf.Clamp(_durationSeconds + 60f,
+                    MatchLaunchSettings.MinDurationSeconds, MatchLaunchSettings.MaxDurationSeconds);
+            }
+            GUI.Label(new Rect(x + 290f, 364f, 180f, 48f),
+                MatchLaunchSettings.FormatDuration(_durationSeconds), _centerValue);
+            GUI.Label(new Rect(x + 486f, 368f, contentW - 486f, 40f),
+                SelectedGameModeId == "mode.ffa"
+                    ? "Time-based: most kills when time expires wins. 60-600 seconds."
+                    : "Most kills when time expires wins. 60-600 seconds.",
+                _bodyMutedWrap);
+
+            // Session name (host / join)
+            GUI.Label(new Rect(x, 430f, contentW, 22f), "SESSION NAME", _subheading);
+            _sessionName = GUI.TextField(new Rect(x, 454f, contentW, 38f), _sessionName ?? string.Empty, 64, _body);
+            GUI.Label(new Rect(x, 496f, contentW, 20f),
+                "Used for the LAN/Fusion session when hosting or joining.", _small);
+
+            // Mode summary card
+            string modeSummary = SelectedGameModeId == "mode.ffa"
+                ? "FREE FOR ALL  ·  16 PLAYERS  ·  SOLO PLAYERS + BOTS"
+                : SelectedGameModeId == "mode.tdm"
+                    ? "TEAM DEATHMATCH  ·  4v4  ·  SOLO + BOTS"
+                    : $"{SelectedGameModeLabel}  ·  TEAM RULES  ·  4v4";
+            GUI.Box(new Rect(x, 528f, contentW, 42f), GUIContent.none, _cardBox);
+            GUI.Label(new Rect(x + 14f, 528f, contentW - 28f, 42f),
+                Fit($"{modeSummary}  ·  {MatchLaunchSettings.FormatDuration(_durationSeconds)}", _body!, contentW - 28f), _body);
+
+            float bottom = viewH - 112f;
+            if (GUI.Button(new Rect(x, bottom, 220f, 54f), "HOST LAN", _primaryButton))
+            {
+                _pendingRole = "host";
+                _pendingPlay = true;
+            }
+            if (GUI.Button(new Rect(x + 236f, bottom, 220f, 54f), "JOIN LAN", _button))
+            {
+                _pendingRole = "client";
+                _pendingPlay = true;
+            }
+            if (GUI.Button(new Rect(x + 472f, bottom, 200f, 54f), "BACK", _button))
+            {
+                _page = MenuPage.Main;
+            }
+            GUI.Label(new Rect(x, viewH - 48f, contentW, 22f),
+                "Esc goes back  ·  HOST/JOIN falls back to a local match when Fusion is unavailable",
+                _small);
+        }
+
+        private void CycleHero(int direction)
+        {
+            if (_heroCatalog is null || _heroCatalog.Heroes.Count == 0) return;
+
+            int index = 0;
+            for (int i = 0; i < _heroCatalog.Heroes.Count; i++)
+            {
+                if (string.Equals(_heroCatalog.Heroes[i].Id, _selectedHeroId, StringComparison.Ordinal))
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            int count = _heroCatalog.Heroes.Count;
+            index = ((index + direction) % count + count) % count;
+            _selectedHeroId = _heroCatalog.Heroes[index].Id;
         }
 
         private static string Fit(string text, GUIStyle style, float maxWidth)

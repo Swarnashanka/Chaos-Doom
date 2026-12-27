@@ -49,6 +49,10 @@ namespace ChaosDoom.Runtime
         private string? _loadError;
         private bool _ready;
         private bool _networkSessionActive;
+        private bool _ffaMode;
+        private string _localHeroId = "hero.rook";
+        private int _scoreLimit;
+        private float _durationSeconds = 300f;
 
         private readonly Dictionary<int, GameObject> _views = new();
         private readonly Dictionary<int, CombatantHuman> _humans = new();
@@ -237,7 +241,18 @@ namespace ChaosDoom.Runtime
                 yield break;
             }
 
-            if (TryStartNetworkedMatch())
+            NetworkConfigData network = LoadNetworkConfig();
+            MatchLaunchSettings.ApplyTo(network);
+            MatchLaunchSettings.ClearPending();
+            _ffaMode = network.IsFreeForAll;
+            _localHeroId = string.IsNullOrWhiteSpace(network.Hero) ? "hero.rook" : network.Hero.Trim();
+            _durationSeconds = Mathf.Clamp(
+                network.DurationSeconds <= 0f ? MatchLaunchSettings.DefaultDurationSeconds : network.DurationSeconds,
+                MatchLaunchSettings.MinDurationSeconds,
+                MatchLaunchSettings.MaxDurationSeconds);
+            _scoreLimit = Mathf.Max(0, network.ScoreLimit);
+
+            if (TryStartNetworkedMatch(network))
             {
                 _ready = true;
                 PlayFabSession.LoginInBackground();
@@ -252,24 +267,26 @@ namespace ChaosDoom.Runtime
             PlayFabSession.LoginInBackground();
         }
 
+        private static NetworkConfigData LoadNetworkConfig()
+        {
+            try
+            {
+                return ContentCatalog.LoadNetwork();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"Could not read network.json; using offline play. {exception.Message}");
+                return new NetworkConfigData();
+            }
+        }
+
         /// <summary>
         /// Starts the Fusion session when <c>network.json</c> or a command-line
         /// switch selects host, server, or client mode. Returns false to run the
         /// offline match, including when the netcode assembly is not present.
         /// </summary>
-        private bool TryStartNetworkedMatch()
+        private bool TryStartNetworkedMatch(NetworkConfigData network)
         {
-            NetworkConfigData network;
-            try
-            {
-                network = ContentCatalog.LoadNetwork();
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"Could not read network.json; using offline play. {exception.Message}");
-                return false;
-            }
-
             string? overrideMode = CommandLineOptions.Value("-chaosMode");
             if (CommandLineOptions.Has("-chaosHost")) overrideMode = "host";
             else if (CommandLineOptions.Has("-chaosClient")) overrideMode = "client";
@@ -487,7 +504,15 @@ namespace ChaosDoom.Runtime
             _pendingResume = false;
             _pendingRestart = false;
             _pendingExitToMenu = false;
-            _simulation = MatchRoster.CreateSimulation(seed, _heroes, _weapons, _abilities);
+            _simulation = MatchRoster.CreateSimulation(
+                seed,
+                _heroes,
+                _weapons,
+                _abilities,
+                scoreLimit: _scoreLimit,
+                durationSeconds: _durationSeconds,
+                ffaMode: _ffaMode,
+                localHeroId: _localHeroId);
             if (_worldGrid is not null) _simulation.World = _worldGrid;
 
             _simulation.AbilityCast += OnAbilityCast;
@@ -502,7 +527,7 @@ namespace ChaosDoom.Runtime
             _simulation.PickupRespawned += OnPickupRespawned;
             _wasBlinded = false;
 
-            _playerId = MatchRoster.CombatantIdForSlot(0);
+            _playerId = MatchRoster.CombatantIdForSlot(0, _ffaMode);
             _yaw = 90f;
             _pitch = 0f;
             _accumulator = 0f;
@@ -1587,11 +1612,7 @@ namespace ChaosDoom.Runtime
                 Collider collider = capsule.GetComponent<Collider>();
                 if (collider is not null) Destroy(collider);
 
-                Color teamColor = combatant.Team == TdmMatch.TeamA
-                    ? new Color(1f, 0.45f, 0.15f)
-                    : new Color(0.15f, 0.8f, 0.9f);
-
-                if (combatant.Id == _playerId) teamColor = Color.Lerp(teamColor, Color.white, 0.35f);
+                Color teamColor = CombatantTint(combatant, new Color(1f, 0.45f, 0.15f), new Color(0.15f, 0.8f, 0.9f), 0.35f);
                 ApplyColor(capsule, teamColor);
 
                 _views[combatant.Id] = capsule;
@@ -1633,12 +1654,42 @@ namespace ChaosDoom.Runtime
             if (human is null) return view;
 
             _humans[combatant.Id] = human;
-            Color tint = combatant.Team == TdmMatch.TeamA
-                ? new Color(1f, 0.62f, 0.30f)
-                : new Color(0.35f, 0.82f, 1f);
-            if (combatant.Id == _playerId) tint = Color.Lerp(tint, Color.white, 0.45f);
+            Color tint = CombatantTint(combatant, new Color(1f, 0.62f, 0.30f), new Color(0.35f, 0.82f, 1f), 0.45f);
             human.SetTeamTint(tint);
             return view;
+        }
+
+        private static readonly Color[] FfaPalette =
+        {
+            new Color(1f, 0.45f, 0.15f),
+            new Color(0.15f, 0.8f, 0.9f),
+            new Color(0.55f, 0.90f, 0.30f),
+            new Color(0.95f, 0.35f, 0.70f),
+            new Color(0.95f, 0.85f, 0.25f),
+            new Color(0.60f, 0.45f, 1f),
+            new Color(0.25f, 0.90f, 0.65f),
+            new Color(1f, 0.55f, 0.55f)
+        };
+
+        private Color CombatantTint(CombatantState combatant, Color teamA, Color teamB, float localWhiten)
+        {
+            Color tint;
+            if (_ffaMode)
+            {
+                int index = Mathf.Abs(combatant.Team) % FfaPalette.Length;
+                tint = FfaPalette[index];
+            }
+            else
+            {
+                tint = combatant.Team == TdmMatch.TeamA ? teamA : teamB;
+            }
+
+            if (combatant.Id == _playerId)
+            {
+                tint = Color.Lerp(tint, Color.white, localWhiten);
+            }
+
+            return tint;
         }
 
         private void SyncViews()
@@ -2238,9 +2289,20 @@ namespace ChaosDoom.Runtime
 
             GUI.Box(new Rect(x, y, width, 260f), GUIContent.none);
 
-            GUI.Label(new Rect(textX, y + 6f, textW, 32f),
-                $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B",
-                _label);
+            CombatantState? localPlayer = _simulation.Find(_playerId);
+            string header;
+            if (_simulation.Match.IsFreeForAll)
+            {
+                FindFfaLeader(out string leaderName, out int leaderKills);
+                header = $"CHAOS DOOM   FFA {_simulation.Combatants.Count}   YOU {localPlayer?.Kills ?? 0}   " +
+                         $"LEADER {leaderName} {leaderKills}";
+            }
+            else
+            {
+                header = $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B";
+            }
+
+            GUI.Label(new Rect(textX, y + 6f, textW - 96f, 32f), Fit(header, _label!, textW - 96f), _label);
 
             if (!_simulation.IsOver &&
                 GUI.Button(new Rect(x + width - 90f, y + 8f, 78f, 28f), "MENU", _menuHudButton))
@@ -2515,7 +2577,7 @@ namespace ChaosDoom.Runtime
             GUI.Box(new Rect(cx - 230f, cy - 170f, 460f, 336f), GUIContent.none);
             GUI.Label(new Rect(cx - 210f, cy - 154f, 420f, 42f), "PAUSED", _centerLabel);
             GUI.Label(new Rect(cx - 210f, cy - 108f, 420f, 24f),
-                "Riftyard  ·  4v4 Team Deathmatch",
+                _ffaMode ? "Riftyard  ·  16-Player Free For All" : "Riftyard  ·  4v4 Team Deathmatch",
                 _centerSmall);
 
             if (GUI.Button(new Rect(cx - 150f, cy - 66f, 300f, 50f), "RESUME", _pauseButton))
@@ -2537,12 +2599,24 @@ namespace ChaosDoom.Runtime
 
         private void DrawResult(float viewW, float viewH)
         {
-            string result = _simulation.Match.WinningTeam switch
+            string result;
+            if (_simulation.Match.IsFreeForAll)
             {
-                TdmMatch.TeamA => "TEAM A WINS",
-                TdmMatch.TeamB => "TEAM B WINS",
-                _ => "DRAW"
-            };
+                int? winnerTeam = _simulation.Match.WinningTeam;
+                CombatantState? winner = winnerTeam.HasValue ? _simulation.FindByTeam(winnerTeam.Value) : null;
+                result = winner is not null
+                    ? $"{winner.Name.ToUpperInvariant()} WINS"
+                    : "DRAW";
+            }
+            else
+            {
+                result = _simulation.Match.WinningTeam switch
+                {
+                    TdmMatch.TeamA => "TEAM A WINS",
+                    TdmMatch.TeamB => "TEAM B WINS",
+                    _ => "DRAW"
+                };
+            }
 
             float cx = viewW * 0.5f;
             float cy = viewH * 0.5f;
@@ -2576,6 +2650,33 @@ namespace ChaosDoom.Runtime
             int count = _simulation.Combatants.Count;
 
             GUI.Box(new Rect(x, y, width, 34f + lineHeight * count), GUIContent.none);
+
+            if (_simulation.Match.IsFreeForAll)
+            {
+                GUI.Label(new Rect(x + 10f, y + 7f, width - 20f, 24f), "RANK  HERO          K / D / DMG", _small);
+
+                var ranked = new List<CombatantState>(_simulation.Combatants);
+                ranked.Sort((a, b) =>
+                {
+                    int kills = b.Kills.CompareTo(a.Kills);
+                    if (kills != 0) return kills;
+                    int deaths = a.Deaths.CompareTo(b.Deaths);
+                    return deaths != 0 ? deaths : b.DamageDealt.CompareTo(a.DamageDealt);
+                });
+
+                float rankY = y + 32f;
+                for (int i = 0; i < ranked.Count; i++)
+                {
+                    CombatantState c = ranked[i];
+                    GUI.Label(new Rect(x + 10f, rankY, width - 20f, lineHeight),
+                        $"{i + 1,2}    {c.Name,-10}  {c.Kills,2} / {c.Deaths,2} / {c.DamageDealt,5:0}",
+                        _small);
+                    rankY += lineHeight;
+                }
+
+                return;
+            }
+
             GUI.Label(new Rect(x + 10f, y + 7f, width - 20f, 24f), "TEAM   HERO          K / D / DMG", _small);
 
             float rowY = y + 32f;
@@ -2587,6 +2688,21 @@ namespace ChaosDoom.Runtime
                     $"{team}   {c.Name,-8}  {c.Kills,2} / {c.Deaths,2} / {c.DamageDealt,5:0}",
                     _small);
                 rowY += lineHeight;
+            }
+        }
+
+        private void FindFfaLeader(out string name, out int kills)
+        {
+            name = "-";
+            kills = 0;
+            for (int i = 0; i < _simulation.Combatants.Count; i++)
+            {
+                CombatantState c = _simulation.Combatants[i];
+                if (c.Kills > kills)
+                {
+                    kills = c.Kills;
+                    name = c.Name;
+                }
             }
         }
 
