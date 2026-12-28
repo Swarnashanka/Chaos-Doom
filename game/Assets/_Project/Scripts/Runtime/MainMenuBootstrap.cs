@@ -46,6 +46,11 @@ namespace ChaosDoom.Runtime
         private GameObject? _matchObject;
         private GameObject? _backdrop;
         private Camera? _camera;
+        private ProceduralSfx? _sfx;
+        private Vector2 _logicalMouse;
+        private int _hoverCounter;
+        private int _hoverCandidate;
+        private int _lastHoverId;
 
         private bool _pendingPlay;
         private bool _pendingQuit;
@@ -205,6 +210,8 @@ namespace ChaosDoom.Runtime
         private void Awake()
         {
             AppSettings.Initialize();
+            _sfx = ProceduralSfx.Instance;
+            _sfx?.PlayLoop(SfxKind.MenuMusic, 0.30f);
             _selectedModeIndex = MatchLaunchSettings.IndexOfGameMode(MatchLaunchSettings.SavedGameMode);
             _selectedHeroId = MatchLaunchSettings.SavedHero;
             _durationSeconds = MatchLaunchSettings.SavedDurationSeconds;
@@ -235,6 +242,7 @@ namespace ChaosDoom.Runtime
 
         private void OnDestroy()
         {
+            _sfx?.StopLoop(SfxKind.MenuMusic, 0.05f);
             StopLanDiscovery();
             DestroyBackdrop();
             if (_logoOwned) DestroyTexture(ref _logoEmblem);
@@ -342,6 +350,8 @@ namespace ChaosDoom.Runtime
                 sessionName: role == "offline" ? string.Empty : _sessionName,
                 lanHost: role == "lanclient" ? _lanHostAddress : string.Empty);
 
+            _sfx?.StopLoop(SfxKind.MenuMusic, 0.22f);
+            _lastHoverId = 0;
             DestroyBackdrop();
             _inMatch = true;
             UnlockCursor();
@@ -382,7 +392,9 @@ namespace ChaosDoom.Runtime
                 // overlay or the result screen): rebuild the front-end.
                 _inMatch = false;
                 _page = MenuPage.Main;
+                _lastHoverId = 0;
                 BuildBackdrop();
+                _sfx?.PlayLoop(SfxKind.MenuMusic, 0.30f);
             }
 
             UnlockCursor();
@@ -395,11 +407,14 @@ namespace ChaosDoom.Runtime
             {
                 if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
                 {
+                    PlayUi(SfxKind.UiOpen, 0.42f);
                     StartSoloMatch();
                 }
             }
             else if (Input.GetKeyDown(KeyCode.Escape))
             {
+                PlayUi(SfxKind.UiBack, 0.38f);
+                _lastHoverId = 0;
                 StopLanDiscovery();
                 _page = MenuPage.Main;
             }
@@ -1131,6 +1146,10 @@ namespace ChaosDoom.Runtime
             EnsureStyles();
 
             float ui = TouchControls.UiScale;
+            Vector2 rawMouse = Input.mousePosition;
+            _logicalMouse = new Vector2(rawMouse.x / ui, (Screen.height - rawMouse.y) / ui);
+            _hoverCounter = 0;
+            _hoverCandidate = 0;
             Matrix4x4 previousMatrix = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
             float viewW = Screen.width / ui;
@@ -1175,7 +1194,44 @@ namespace ChaosDoom.Runtime
                     break;
             }
 
+            if (Event.current.type == EventType.Repaint && _hoverCandidate != _lastHoverId)
+            {
+                if (_hoverCandidate != 0) PlayUi(SfxKind.UiHover, 0.28f);
+                _lastHoverId = _hoverCandidate;
+            }
+
             GUI.matrix = previousMatrix;
+        }
+
+        private void PlayUi(SfxKind kind, float volume = 0.42f)
+        {
+            _sfx?.Play(kind, volume, 0.02f);
+        }
+
+        private void RegisterHover(Rect rect)
+        {
+            int id = ++_hoverCounter;
+            if (_hoverCandidate != 0) return;
+            if (rect.Contains(_logicalMouse))
+            {
+                _hoverCandidate = ((int)_page + 1) * 1000 + id;
+            }
+        }
+
+        private bool Button(Rect rect, GUIContent content, GUIStyle style, SfxKind sound = SfxKind.UiClick)
+        {
+            RegisterHover(rect);
+            if (!GUI.Button(rect, content, style)) return false;
+            PlayUi(sound);
+            return true;
+        }
+
+        private bool Button(Rect rect, string text, GUIStyle style, SfxKind sound = SfxKind.UiClick)
+        {
+            RegisterHover(rect);
+            if (!GUI.Button(rect, text, style)) return false;
+            PlayUi(sound);
+            return true;
         }
 
         private static void DrawCover(Rect rect, Texture2D texture, float alignX = 0.5f, float alignY = 0.5f)
@@ -1369,7 +1425,7 @@ namespace ChaosDoom.Runtime
             float right = viewW - 24f;
             const float gearSize = 44f;
             var gearRect = new Rect(right - gearSize, top + 18f, gearSize, gearSize);
-            if (GUI.Button(gearRect, GUIContent.none, _tileButton!))
+            if (Button(gearRect, GUIContent.none, _tileButton!, SfxKind.UiToggle))
             {
                 _page = MenuPage.Graphics;
             }
@@ -1453,9 +1509,9 @@ namespace ChaosDoom.Runtime
 
             var leftRect = new Rect(rect.x + 12f, rect.y + 46f, 42f, 56f);
             var rightRect = new Rect(rect.xMax - 54f, rect.y + 46f, 42f, 56f);
-            if (GUI.Button(leftRect, GUIContent.none, _tileButton!)) CycleHero(-1);
+            if (Button(leftRect, GUIContent.none, _tileButton!)) CycleHero(-1);
             DrawIcon(_iconLeft, new Rect(leftRect.x + 11f, leftRect.y + 16f, 20f, 24f), Cream);
-            if (GUI.Button(rightRect, GUIContent.none, _tileButton!)) CycleHero(1);
+            if (Button(rightRect, GUIContent.none, _tileButton!)) CycleHero(1);
             DrawIcon(_iconRight, new Rect(rightRect.x + 11f, rightRect.y + 16f, 20f, 24f), Cream);
 
             float cx = leftRect.xMax + 10f;
@@ -1480,19 +1536,19 @@ namespace ChaosDoom.Runtime
             const float bh = 38f;
 
             bool tdmSelected = _selectedModeIndex == 0;
-            if (GUI.Button(new Rect(rect.x + pad, by, bw, bh), "TDM  4v4", tdmSelected ? _modeSelectedButton! : _modeButton!))
+            if (Button(new Rect(rect.x + pad, by, bw, bh), "TDM  4v4", tdmSelected ? _modeSelectedButton! : _modeButton!))
             {
                 _selectedModeIndex = 0;
             }
 
             bool ffaSelected = _selectedModeIndex == 1;
-            if (GUI.Button(new Rect(rect.x + pad + bw + gap, by, bw, bh), "FFA  16P", ffaSelected ? _modeSelectedButton! : _modeButton!))
+            if (Button(new Rect(rect.x + pad + bw + gap, by, bw, bh), "FFA  16P", ffaSelected ? _modeSelectedButton! : _modeButton!))
             {
                 _selectedModeIndex = 1;
             }
 
             float timeX = rect.x + pad + (bw + gap) * 2f;
-            if (GUI.Button(new Rect(timeX, by, bw, bh), "TIME  " + MatchLaunchSettings.FormatDuration(_durationSeconds), _modeButton!))
+            if (Button(new Rect(timeX, by, bw, bh), "TIME  " + MatchLaunchSettings.FormatDuration(_durationSeconds), _modeButton!, SfxKind.UiToggle))
             {
                 _durationSeconds = NextDurationPreset(_durationSeconds);
             }
@@ -1523,7 +1579,7 @@ namespace ChaosDoom.Runtime
                 GUI.color = glowPrevious;
             }
 
-            bool pressed = GUI.Button(rect, GUIContent.none, _playButtonStyle!);
+            bool pressed = Button(rect, GUIContent.none, _playButtonStyle!, SfxKind.UiOpen);
             DrawIcon(_iconPlay, new Rect(rect.x + 24f, rect.y + rect.height * 0.5f - 21f, 42f, 42f),
                 new Color(0.09f, 0.035f, 0.010f, 0.94f));
             GUI.Label(new Rect(rect.x + 78f, rect.y + 13f, rect.width - 150f, 56f), "PLAY", _playTitle!);
@@ -1575,7 +1631,7 @@ namespace ChaosDoom.Runtime
 
         private bool DrawIconTile(Rect rect, Texture2D? icon, string label, string sub, Color iconTint)
         {
-            bool pressed = GUI.Button(rect, GUIContent.none, _tileButton!);
+            bool pressed = Button(rect, GUIContent.none, _tileButton!);
             DrawIcon(icon, new Rect(rect.x + rect.width * 0.5f - 19f, rect.y + 14f, 38f, 38f), iconTint);
             GUI.Label(new Rect(rect.x + 3f, rect.y + 60f, rect.width - 6f, 18f), label, _tileLabel!);
             GUI.Label(new Rect(rect.x + 3f, rect.y + 80f, rect.width - 6f, 16f), Fit(sub, _tileSub!, rect.width - 6f), _tileSub!);
@@ -1684,7 +1740,7 @@ namespace ChaosDoom.Runtime
             GUI.Label(new Rect(titleX, cardY + 52f, titleW, 22f),
                 Fit(subtitle, _small!, titleW), _small);
 
-            if (GUI.Button(new Rect(cardX + cardW - 164f, cardY + 25f, 132f, 42f), "<  BACK", _ghostButton!))
+            if (Button(new Rect(cardX + cardW - 164f, cardY + 25f, 132f, 42f), "<  BACK", _ghostButton!, SfxKind.UiBack))
             {
                 StopLanDiscovery();
                 _page = MenuPage.Main;
@@ -1848,7 +1904,7 @@ namespace ChaosDoom.Runtime
                     selected ? "Selected for this device" : "Tap to apply", _small);
 
                 // Invisible hit target drawn last so the whole card is clickable.
-                if (GUI.Button(rect, GUIContent.none, _invisibleButton!))
+                if (Button(rect, GUIContent.none, _invisibleButton!, SfxKind.UiToggle))
                 {
                     _pendingGraphics = preset;
                 }
@@ -1899,19 +1955,20 @@ namespace ChaosDoom.Runtime
 
             float bx = contentX;
             float bw = 236f;
-            if (GUI.Button(new Rect(bx, actionY, bw, 54f), "HOST HOTSPOT", _primaryButtonSmall!))
+            if (Button(new Rect(bx, actionY, bw, 54f), "HOST HOTSPOT", _primaryButtonSmall!, SfxKind.UiOpen))
             {
                 _pendingRole = "lanhost";
                 _pendingPlay = true;
             }
 
             bx += bw + 12f;
-            if (GUI.Button(new Rect(bx, actionY, bw, 54f), "JOIN HOTSPOT", _cyanButton!))
+            if (Button(new Rect(bx, actionY, bw, 54f), "JOIN HOTSPOT", _cyanButton!, SfxKind.UiOpen))
             {
                 string address = (_lanHostAddress ?? string.Empty).Trim();
                 if (!LanDiscoveryProtocol.TryParseHostPort(address, LanDiscoveryProtocol.DefaultTcpPort, out _, out _))
                 {
                     _lanMessage = "Enter the host IP (like 192.168.43.1) or pick a discovered host.";
+                    PlayUi(SfxKind.UiError, 0.4f);
                 }
                 else
                 {
@@ -1922,7 +1979,7 @@ namespace ChaosDoom.Runtime
             }
 
             bx += bw + 12f;
-            if (GUI.Button(new Rect(bx, actionY, 140f, 54f), "<  BACK", _ghostButton!))
+            if (Button(new Rect(bx, actionY, 140f, 54f), "<  BACK", _ghostButton!, SfxKind.UiBack))
             {
                 StopLanDiscovery();
                 _page = MenuPage.Main;
@@ -1962,7 +2019,7 @@ namespace ChaosDoom.Runtime
             {
                 bool selected = i == _selectedModeIndex;
                 var modeRect = new Rect(x + i * (modeW + modeGap), y + 24f, modeW, 54f);
-                if (GUI.Button(modeRect, GUIContent.none, selected ? _selectedButton! : _button!))
+                if (Button(modeRect, GUIContent.none, selected ? _selectedButton! : _button!))
                 {
                     _selectedModeIndex = i;
                 }
@@ -1987,8 +2044,8 @@ namespace ChaosDoom.Runtime
             var leftArrow = new Rect(x, heroY + 24f, 46f, 54f);
             var rightArrow = new Rect(x + w - 46f, heroY + 24f, 46f, 54f);
             var heroBox = new Rect(x + 54f, heroY + 24f, w - 108f, 54f);
-            if (GUI.Button(leftArrow, "<", _button!)) CycleHero(-1);
-            if (GUI.Button(rightArrow, ">", _button!)) CycleHero(1);
+            if (Button(leftArrow, "<", _button!)) CycleHero(-1);
+            if (Button(rightArrow, ">", _button!)) CycleHero(1);
             GUI.Box(heroBox, GUIContent.none, _cardBox!);
 
             HeroEntryData? hero = SelectedHero;
@@ -2013,13 +2070,13 @@ namespace ChaosDoom.Runtime
             var minusRect = new Rect(x, durY + 24f, 106f, 46f);
             var plusRect = new Rect(x + w - 106f, durY + 24f, 106f, 46f);
             var timeRect = new Rect(x + 114f, durY + 24f, w - 228f, 46f);
-            if (GUI.Button(minusRect, "- 60s", _buttonSmall!))
+            if (Button(minusRect, "- 60s", _buttonSmall!))
             {
                 _durationSeconds = Mathf.Clamp(_durationSeconds - 60f,
                     MatchLaunchSettings.MinDurationSeconds, MatchLaunchSettings.MaxDurationSeconds);
             }
 
-            if (GUI.Button(plusRect, "+ 60s", _buttonSmall!))
+            if (Button(plusRect, "+ 60s", _buttonSmall!))
             {
                 _durationSeconds = Mathf.Clamp(_durationSeconds + 60f,
                     MatchLaunchSettings.MinDurationSeconds, MatchLaunchSettings.MaxDurationSeconds);
@@ -2039,8 +2096,8 @@ namespace ChaosDoom.Runtime
             for (int i = 0; i < presets.Length; i++)
             {
                 bool selected = Mathf.Approximately(_durationSeconds, presets[i]);
-                if (GUI.Button(new Rect(x + i * (presetW + 6f), presetY, presetW, 32f), presetLabels[i],
-                        selected ? _selectedButtonSmall! : _buttonSmall!))
+                if (Button(new Rect(x + i * (presetW + 6f), presetY, presetW, 32f), presetLabels[i],
+                        selected ? _selectedButtonSmall! : _buttonSmall!, SfxKind.UiToggle))
                 {
                     _durationSeconds = presets[i];
                 }
@@ -2065,7 +2122,7 @@ namespace ChaosDoom.Runtime
             var scanRect = new Rect(x + w - 124f, joinY + 22f, 124f, 36f);
             _lanHostAddress = GUI.TextField(new Rect(x, joinY + 22f, w - 134f, 36f),
                 _lanHostAddress ?? string.Empty, 64, _textField!);
-            if (GUI.Button(scanRect, "SCAN LAN", _buttonSmall!))
+            if (Button(scanRect, "SCAN LAN", _buttonSmall!, SfxKind.UiToggle))
             {
                 StopLanDiscovery();
                 _lanMessage = "Scanning the local hotspot/LAN...";
@@ -2095,7 +2152,7 @@ namespace ChaosDoom.Runtime
                     bool selected = string.Equals(_lanHostAddress, endpoint, StringComparison.Ordinal) ||
                                     string.Equals(_lanHostAddress, host.Address, StringComparison.Ordinal);
                     string hostLabel = $"{endpoint}  /  {LanDiscoveryProtocol.ModeLabel(host.Advertisement.GameMode)}  /  {host.Advertisement.SessionName}";
-                    if (GUI.Button(new Rect(x, areaTop + i * 36f, w, 31f),
+                    if (Button(new Rect(x, areaTop + i * 36f, w, 31f),
                             Fit(hostLabel, selected ? _selectedButtonSmall! : _buttonSmall!, w - 16f),
                             selected ? _selectedButtonSmall! : _buttonSmall!))
                     {

@@ -1,0 +1,64 @@
+sfx_explosion.wav   2.88s  1ch  44100Hz  WAV/PCM_16  <- sfx_explosion.wav: explosion/big (2.88 s, peak at 0.02 s, -16 LUFS, clean) [grenade, big]
+  earshot make "a big grenade explosion" --mono -o sfx_explosion.wav
+sfx_flashbang.wav   0.63s  1ch  44100Hz  WAV/PCM_16  <- sfx_flashbang.wav: explosion/small (0.63 s, peak at 0.00 s, -15 LUFS, clean) [grenade, bang]
+  earshot make "a sharp stun grenade bang, 0.8 seconds" --mono -o sfx_flashbang.wav
+sfx_throw.wav   0.31s  1ch  44100Hz  WAV/PCM_16  <- sfx_throw.wav: whoosh/fast (0.30 s, peak at 0.04 s, -19 LUFS, clean) [named]
+  earshot make --sound whoosh/fast --mono -o sfx_throw.wav
+sfx_melee_swing.wav   0.39s  1ch  44100Hz  WAV/PCM_16  <- sfx_melee_swing.wav: whoosh/blade (0.39 s, peak at 0.07 s, -16 LUFS, clean) [named]
+  earshot make --sound whoosh/blade --mono -o sfx_melee_swing.wav
+sfx_melee_heavy.wav   0.59s  1ch  44100Hz  WAV/PCM_16  <- sfx_melee_heavy.wav: hit/crit (0.59 s, peak at 0.02 s, -14 LUFS, clean) [named]
+  earshot make --sound hit/crit --mono -o sfx_melee_heavy.wav
+sfx_air_slam.wav   0.51s  1ch  44100Hz  WAV/PCM_16  <- sfx_air_slam.wav: slam/title (0.51 s, peak at 0.20 s, -14 LUFS, clean) [named]
+  earshot make --sound slam/title --mono -o sfx_air_slam.wav
+sfx_pickup.wav   0.45s  1ch  44100Hz  WAV/PCM_16  <- sfx_pickup.wav: pickup/blip (0.45 s, peak at 0.07 s, C6, kalimba, -14 LUFS, clean) [pickup, chime]
+  earshot make "a bright pickup chime" --mono -o sfx_pickup.wav
+sfx_hit.wav   0.21s  1ch  44100Hz  WAV/PCM_16  <- sfx_hit.wav: tick/metal (0.21 s, peak at 0.00 s, E9, -14 LUFS, clean) [tick]
+  earshot make "a short metallic hitmarker tick, 0.15 seconds" --mono -o sfx_hit.wav
+sfx_weapon_rifle.wav   0.65s  1ch  44100Hz  WAV/PCM_16  <- sfx_weapon_rifle.wav: shot/pistol (0.65 s, peak at 0.01 s, -14 LUFS, clean) [rifle]
+  earshot make "a punchy assault rifle shot" --mono -o sfx_weapon_rifle.wav
+sfx_weapon_shotgun.wav   1.24s  1ch  44100Hz  WAV/PCM_16  <- sfx_weapon_shotgun.wav: shot/heavy (1.24 s, peak at 0.04 s, -16 LUFS, clean) [shotgun, blast]
+  earshot make "a heavy shotgun blast" --mono -o sfx_weapon_shotgun.wav
+sfx_weapon_sniper.wav   1.21s  1ch  44100Hz  WAV/PCM_16  <- sfx_weapon_sniper.wav: shot/heavy (1.21 s, peak at 0.03 s, -16 LUFS, clean) [sniper]
+  earshot make "a powerful sniper rifle shot" --mono -o sfx_weapon_sniper.wav
+sfx_weapon_energy.wav   0.88s  1ch  44100Hz  WAV/PCM_16  <- sfx_weapon_energy.wav: recipe/plasma_shot (0.88 s, peak at 0.01 s, -14 LUFS, clean) [recipe]
+  earshot make "a sci-fi plasma rifle shot" --mono -o sfx_weapon_energy.wav
+sfx_weapon_launcher.wav   1.21s  1ch  44100Hz  WAV/PCM_16  <- sfx_weapon_launcher.wav: shot/heavy (1.26 s, peak at 0.02 s, -14 LUFS, clean) [grenade, shot, thumping]
+  earshot make "a thumping grenade launcher shot" --mono -o sfx_weapon_launcher.wav
+sfx_reload.wav   0.79s  1ch  44100Hz  WAV/PCM_16  <- sfx_reload.wav: gun/reload (0.79 s, peak at 0.46 s, -16 LUFS, clean) [named]
+  earshot make --sound gun/reload --mono -o sfx_reload.wav
+sfx_swap.wav   0.35s  1ch  44100Hz  WAV/PCM_16  <- sfx_swap.wav: switch/small (0.34 s, peak at 0.12 s, -17 LUFS, clean) [click]
+  earshot make "a quick weapon holster click" --mono -o sfx_swap.wav
+sfx_jump.wav   0.42s  1ch  44100Hz  WAV/PCM_16  <- sfx_jump.wav: jump/soft (0.43 s, peak at 0.07 s, -14 LUFS, clean) [named]
+  earshot make --sound jump/soft --mono -o sfx_jump.wav
+sfx_land.wav   0.49s  1ch  44100Hz  WAV/PCM_16  <- sfx_land.wav: land/concrete (0.49 s, peak at 0.03 s, -18 LUFS, clean) [named]
+  earshot make --sound land/concrete --mono -o sfx_land.wav
+sfx_step_1.wav   0.44s  1ch  44100Hz  WAV/PCM_16  <- sfx_step_1.wav: step/metal (0.44 s, peak at 0.01 s, -14 LUFS, clean) [boot, footstep]
+  earshot make "a single boot footstep on metal deck" --mono -o sfx_step_1.wav
+sfx_step_2.wav   0.43s  1ch  44100Hz  WAV/PCM_16  <- sfx_step_2.wav: step/metal (0.43 s, peak at 0.01 s, -16 LUFS, clean) [boot, footstep]
+  earshot make "a single boot footstep on metal deck" --seed 2 --mono -o sfx_step_2.wav
+sfx_ability.wav   0.70s  1ch  44100Hz  WAV/PCM_16  <- sfx_ability.wav: recipe/shield_up (0.70 s, peak at 0.48 s, -14 LUFS, clean) [recipe]
+  earshot make "a short energy shield burst, 0.7 seconds" --mono -o sfx_ability.wav
+sfx_victory.wav   2.00s  1ch  44100Hz  WAV/PCM_16  <- sfx_victory.wav: win/fanfare (2.00 s, peak at 0.67 s, C5, marimba, -14 LUFS, clean) [victory]
+  earshot make "a victory fanfare, 2 seconds" --mono -o sfx_victory.wav
+sfx_defeat.wav   1.20s  1ch  44100Hz  WAV/PCM_16  <- sfx_defeat.wav: lose/descend (1.20 s, peak at 0.65 s, C5, marimba, -14 LUFS, clean) [named]
+  earshot make --sound lose/descend --dur 1.2 --mono -o sfx_defeat.wav
+ui_hover.wav   0.19s  1ch  44100Hz  WAV/PCM_16  <- ui_hover.wav: hover/tone (0.19 s, peak at 0.02 s, G6, marimba, -14 LUFS, clean) [named]
+  earshot make --sound hover/tone --mono -o ui_hover.wav
+ui_click.wav   0.42s  1ch  44100Hz  WAV/PCM_16  <- ui_click.wav: menu/select (0.42 s, peak at 0.07 s, A5, marimba, -14 LUFS, clean) [named]
+  earshot make --sound menu/select --dur 0.42 --mono -o ui_click.wav
+ui_back.wav   0.30s  1ch  44100Hz  WAV/PCM_16  <- ui_back.wav: menu/back (0.30 s, peak at 0.02 s, A5, marimba, -14 LUFS, clean) [named]
+  earshot make --sound menu/back --dur 0.30 --mono -o ui_back.wav
+ui_toggle.wav   0.25s  1ch  44100Hz  WAV/PCM_16  <- ui_toggle.wav: toggle/up (0.25 s, peak at 0.06 s, C6, marimba, -16 LUFS, clean) [named]
+  earshot make --sound toggle/up --dur 0.25 --mono -o ui_toggle.wav
+ui_open.wav   0.55s  1ch  44100Hz  WAV/PCM_16  <- ui_open.wav: open/lift (0.55 s, peak at 0.13 s, G4, marimba, -14 LUFS, clean) [named]
+  earshot make --sound open/lift --dur 0.55 --mono -o ui_open.wav
+ui_success.wav   0.70s  1ch  44100Hz  WAV/PCM_16  <- ui_success.wav: success/rise (0.70 s, peak at 0.20 s, G4, marimba, -14 LUFS, clean) [named]
+  earshot make --sound success/rise --dur 0.70 --mono -o ui_success.wav
+ui_error.wav   0.37s  1ch  44100Hz  WAV/PCM_16  <- ui_error.wav: buzzer/deny (0.37 s, peak at 0.06 s, -14 LUFS, clean) [named]
+  earshot make --sound buzzer/deny --mono -o ui_error.wav
+sfx_jetpack_loop.ogg  12.00s  1ch  44100Hz  OGG/VORBIS  <- sfx_jetpack_loop.wav: fire/large (12.00 s, peak at 6.64 s, -22 LUFS, seamless loop, clean) [named]
+  earshot make --sound fire/large --mono -o sfx_jetpack_loop.wav
+amb_arena.ogg  20.00s  2ch  44100Hz  OGG/VORBIS  <- amb_arena.wav: factory/workshop (20.00 s, peak at 15.40 s, -22 LUFS, seamless loop, clean) [named]
+  earshot make --sound factory/workshop -o amb_arena.wav
+music_menu.ogg  22.86s  2ch  44100Hz  OGG/VORBIS  <- music_menu.wav: bed/warm (22.86 s, peak at 0.03 s, F3, electric_piano, -16 LUFS, seamless loop, clean) [named]
+  earshot make --sound bed/warm -o music_menu.wav

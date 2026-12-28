@@ -147,6 +147,11 @@ namespace ChaosDoom.Runtime
 
         private ProceduralSfx? _sfx;
         private bool _wasBlinded;
+        private bool _wasGrounded = true;
+        private bool _wasReloading;
+        private bool _wasThrusting;
+        private float _stepDistance;
+        private bool _resultSoundPlayed;
         private LineRenderer? _arcPreview;
         private bool _arcPreviewFailed;
         private readonly Vector3[] _arcPoints = new Vector3[64];
@@ -240,7 +245,7 @@ namespace ChaosDoom.Runtime
             Application.targetFrameRate = 60;
             _loadingStartedAt = Time.unscaledTime;
             _touch = new TouchControls();
-            _sfx = gameObject.AddComponent<ProceduralSfx>();
+            _sfx = ProceduralSfx.Instance;
             BuildWorld();
             StartCoroutine(Boot());
         }
@@ -428,10 +433,28 @@ namespace ChaosDoom.Runtime
             _paused = paused;
             _touch.ResetInput();
             ClearPendingPresses();
+            if (paused)
+            {
+                _wasThrusting = false;
+                _sfx?.StopLoop(SfxKind.Jetpack, 0.08f);
+                _sfx?.StopLoop(SfxKind.Ambience, 0.18f);
+            }
+            else if (_ready && _simulation is not null && !_simulation.IsOver)
+            {
+                _sfx?.PlayLoop(SfxKind.Ambience, 0.30f);
+            }
+
             if (!TouchMode)
             {
                 SetCursorLocked(!paused);
             }
+        }
+
+        private void StopMatchAudio()
+        {
+            _wasThrusting = false;
+            _sfx?.StopLoop(SfxKind.Jetpack, 0.08f);
+            _sfx?.StopLoop(SfxKind.Ambience, 0.12f);
         }
 
         /// <summary>
@@ -442,6 +465,7 @@ namespace ChaosDoom.Runtime
         {
             SetCursorLocked(false);
             if (_touch is not null) _touch.ResetInput();
+            StopMatchAudio();
             Destroy(gameObject);
         }
 
@@ -603,6 +627,14 @@ namespace ChaosDoom.Runtime
             _cameraSnapped = false;
             _touch.ShowRematch = false;
 
+            _wasGrounded = true;
+            _wasReloading = false;
+            _wasThrusting = false;
+            _stepDistance = 0f;
+            _resultSoundPlayed = false;
+            _sfx?.StopLoop(SfxKind.Jetpack, 0.05f);
+            _sfx?.PlayLoop(SfxKind.Ambience, 0.30f);
+
             _bannerText = string.Empty;
             _bannerRemaining = 0f;
             _hitMarkerRemaining = 0f;
@@ -672,6 +704,24 @@ namespace ChaosDoom.Runtime
 
             if (_ready && _simulation is not null)
             {
+                if (_simulation.IsOver)
+                {
+                    if (!_resultSoundPlayed)
+                    {
+                        _resultSoundPlayed = true;
+                        CombatantState? local = _simulation.Find(_playerId);
+                        int? winningTeam = _simulation.Match.WinningTeam;
+                        bool victory = local is not null &&
+                                       winningTeam.HasValue &&
+                                       winningTeam.Value == local.Team;
+                        _wasThrusting = false;
+                        _sfx?.StopLoop(SfxKind.Jetpack, 0.08f);
+                        _sfx?.StopLoop(SfxKind.Ambience, 0.6f);
+                        _sfx?.Play(victory ? SfxKind.Victory : SfxKind.Defeat,
+                            victory ? 0.55f : 0.5f, 0.2f);
+                    }
+                }
+
                 CombatantState? player = _simulation.Find(_playerId);
                 bool blinded = player is not null && player.IsAlive && player.Statuses.IsBlinded;
                 if (blinded && !_wasBlinded)
@@ -680,15 +730,82 @@ namespace ChaosDoom.Runtime
                     ShowBanner("BLINDED", new Color(1f, 1f, 1f), 1.2f);
                 }
                 _wasBlinded = blinded;
+
+                if (player is not null && player.IsAlive && !_simulation.IsOver)
+                {
+                    bool reloading = player.Weapon.IsReloading;
+                    if (reloading && !_wasReloading)
+                    {
+                        _sfx?.Play(SfxKind.Reload, 0.42f, 0.15f);
+                    }
+                    _wasReloading = reloading;
+
+                    bool grounded = player.IsGrounded;
+                    if (grounded && !_wasGrounded)
+                    {
+                        _sfx?.Play(SfxKind.Land, 0.42f, 0.08f);
+                    }
+                    else if (!grounded && _wasGrounded && player.Velocity.Y > 1.5f)
+                    {
+                        _sfx?.Play(SfxKind.Jump, 0.36f, 0.08f);
+                    }
+                    _wasGrounded = grounded;
+
+                    bool thrusting = player.Jetpack.IsThrusting;
+                    if (thrusting != _wasThrusting)
+                    {
+                        if (thrusting) _sfx?.PlayLoop(SfxKind.Jetpack, 0.30f, 0.08f);
+                        else _sfx?.StopLoop(SfxKind.Jetpack, 0.12f);
+                        _wasThrusting = thrusting;
+                    }
+
+                    if (grounded && !thrusting)
+                    {
+                        float speed = Mathf.Sqrt(
+                            player.Velocity.X * player.Velocity.X +
+                            player.Velocity.Z * player.Velocity.Z);
+                        if (speed > 1.2f)
+                        {
+                            _stepDistance += speed * deltaTime;
+                            if (_stepDistance >= 2.45f)
+                            {
+                                _stepDistance = 0f;
+                                _sfx?.Play(SfxKind.Step, 0.28f, 0.12f);
+                            }
+                        }
+                        else
+                        {
+                            _stepDistance = 0f;
+                        }
+                    }
+                    else
+                    {
+                        _stepDistance = 0f;
+                    }
+                }
+                else
+                {
+                    _wasReloading = false;
+                    _stepDistance = 0f;
+                    if (_wasThrusting)
+                    {
+                        _wasThrusting = false;
+                        _sfx?.StopLoop(SfxKind.Jetpack, 0.1f);
+                    }
+                    _wasGrounded = player is null || player.IsGrounded || !player.IsAlive;
+                }
             }
         }
 
         private void OnAbilityCast(AbilityCastEvent cast)
         {
-            if (cast.CasterId != _playerId) return;
-
             CombatantState? caster = _simulation.Find(cast.CasterId);
             if (caster is null) return;
+
+            var castPoint = new Vector3(caster.Position.X, caster.Position.Y + 1.2f, caster.Position.Z);
+            _sfx?.PlayAt(SfxKind.Ability, castPoint, cast.IsUltimate ? 0.62f : 0.48f, 0.08f);
+
+            if (cast.CasterId != _playerId) return;
 
             AbilitySpec? spec = caster.Abilities.Get((AbilitySlot)cast.Slot)?.Spec;
             string name = spec?.DisplayName ?? cast.AbilityId;
@@ -746,7 +863,10 @@ namespace ChaosDoom.Runtime
 
         private void OnWeaponSwapped(WeaponSwappedEvent swap)
         {
-            if (swap.CombatantId == _playerId) _swapFlashRemaining = 0.45f;
+            if (swap.CombatantId != _playerId) return;
+            _swapFlashRemaining = 0.45f;
+            _wasReloading = false;
+            _sfx?.Play(SfxKind.Swap, 0.42f, 0.1f);
         }
 
         private void OnMeleeAttack(MeleeAttackEvent melee)
@@ -915,6 +1035,8 @@ namespace ChaosDoom.Runtime
                 start = muzzle;
             }
 
+            _sfx?.PlayAt(WeaponSfxFor(shot.WeaponId), start, 0.62f, 0.025f);
+
             Color color = TraceColor(attacker);
             CombatantState? target = shot.TargetId >= 0 ? _simulation.Find(shot.TargetId) : null;
             Vector3 end;
@@ -941,6 +1063,20 @@ namespace ChaosDoom.Runtime
             {
                 SpawnFlash(end, new Color(1f, 0.9f, 0.62f, 1f), 0.17f, 0.11f);
             }
+        }
+
+        private static SfxKind WeaponSfxFor(string weaponId)
+        {
+            string id = weaponId ?? string.Empty;
+            if (id.StartsWith("weapon.", StringComparison.Ordinal)) id = id.Substring(7);
+            return id switch
+            {
+                "double_trouble" => SfxKind.WeaponShotgun,
+                "longlook" or "whisper" => SfxKind.WeaponSniper,
+                "pulsebow" or "ricochet" or "needler" or "arc_coil" => SfxKind.WeaponEnergy,
+                "boomtube" or "lobber" => SfxKind.WeaponLauncher,
+                _ => SfxKind.WeaponRifle
+            };
         }
 
         private Vector3 FallbackMuzzle(CombatantState attacker)
@@ -2373,6 +2509,7 @@ namespace ChaosDoom.Runtime
             if (!_simulation.IsOver &&
                 GUI.Button(new Rect(x + width - 90f, y + 8f, 78f, 28f), "MENU", _menuHudButton))
             {
+                _sfx?.Play(SfxKind.UiClick, 0.35f, 0.03f);
                 _pendingPause = true;
             }
 
@@ -2648,14 +2785,17 @@ namespace ChaosDoom.Runtime
 
             if (GUI.Button(new Rect(cx - 150f, cy - 66f, 300f, 50f), "RESUME", _pauseButton))
             {
+                _sfx?.Play(SfxKind.UiClick, 0.38f, 0.03f);
                 _pendingResume = true;
             }
             if (GUI.Button(new Rect(cx - 150f, cy - 4f, 300f, 50f), "RESTART MATCH", _pauseButton))
             {
+                _sfx?.Play(SfxKind.UiToggle, 0.38f, 0.03f);
                 _pendingRestart = true;
             }
             if (GUI.Button(new Rect(cx - 150f, cy + 58f, 300f, 50f), "MAIN MENU", _pauseButton))
             {
+                _sfx?.Play(SfxKind.UiBack, 0.38f, 0.03f);
                 _pendingExitToMenu = true;
             }
             GUI.Label(new Rect(cx - 210f, cy + 128f, 420f, 22f),
@@ -2694,10 +2834,12 @@ namespace ChaosDoom.Runtime
 
             if (GUI.Button(new Rect(cx - 196f, cy + 4f, 184f, 48f), "REMATCH", _pauseButton))
             {
+                _sfx?.Play(SfxKind.UiOpen, 0.4f, 0.03f);
                 _pendingRestart = true;
             }
             if (GUI.Button(new Rect(cx + 12f, cy + 4f, 184f, 48f), "MAIN MENU", _pauseButton))
             {
+                _sfx?.Play(SfxKind.UiBack, 0.38f, 0.03f);
                 _pendingExitToMenu = true;
             }
             GUI.Label(new Rect(cx - 220f, cy + 62f, 440f, 20f),
@@ -3199,6 +3341,7 @@ namespace ChaosDoom.Runtime
 
         private void OnDestroy()
         {
+            StopMatchAudio();
             if (_loadingLogoOwned) DestroyLoadingTexture(ref _loadingLogo);
             DestroyLoadingTexture(ref _loadingGlowAmber);
             DestroyLoadingTexture(ref _loadingGlowCyan);
