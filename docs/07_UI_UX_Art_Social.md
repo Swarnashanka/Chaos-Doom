@@ -1016,6 +1016,23 @@ During a match, **Esc** or the HUD **MENU** button opens a pause overlay (Resume
 Restart Match, Main Menu), and the result screen offers Rematch / Main Menu. Returning
 to the menu destroys the match root so all match-spawned objects are cleaned up.
 
+**Implemented demo in-match HUD (v0.3).** The match screen drops the old top-left
+scoring/status panel and always-on scoreboard. It keeps a glossy top-left **MENU**
+pill and a top-right **SCORE** pill (amber normally, cyan **CLOSE** while open;
+**H** on desktop toggles too) that reveals the score sheet with rank/team, hero,
+kills, deaths and damage, highlighting the local player. Centre bottom holds the
+player readout: a transparent, floating live 3D preview of the held weapon rendered
+to a RenderTexture by an isolated preview camera/layer (no panel behind it),
+captioned with slot, weapon name, ammo and reload/swap state, above a rounded
+HEALTH bar and FUEL bar with numeric values drawn inside each bar. Health
+colour shifts from green through
+amber to red with a low-health pulse; fuel is cyan. The sheet closes on pause or
+match end. On touch layouts the centre-bottom column stays clear of the main
+clusters (MELEE sits left of centre on 18:9+ phones, SWAP moves to the
+bottom-right corner on 16:9), and the desktop control-hint line is removed so
+nothing overlaps the bars. Banners, respawn timer, crosshair/hitmarker and
+Flash blind overlay remain.
+
 The whole game is landscape only. The front-end, pause overlay, touch controls and
 result screen all adapt to the logical viewport; portrait viewports show a rotate
 prompt (WebGL template overlay and in-game touch HUD).

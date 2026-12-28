@@ -688,12 +688,13 @@ slice of this document:
   the upper-body layer (heavy and air slam reuse the finisher swing),
   renders projectile and pickup views, and spawns pooled tracer, muzzle-flash,
   explosion, flash-bang, heavy/air-slam ring and pickup effects plus a
-  local-only grenade landing arc and blind vignette. Short procedural `AudioClip`
-  SFX (explosion, flash bang, throw, swings, slam, pickup, blind ring, hit) are
-  synthesized at boot by `ProceduralSfx` - no audio assets are shipped. The HUD
-  shows weapon, ammo, swap/melee/heavy/slam cooldowns, grenade kind/count/cook
-  state and a Flash blind overlay; the Fusion panel lists the same combat state
-  and syncs projectile/pickup views.
+  local-only grenade landing arc and blind vignette. Audio comes from the
+  curated `Resources/Audio` Earshot bank with `ProceduralSfx` synthesis as a
+  deterministic fallback. The in-match HUD shows a live 3D preview of the held
+  weapon (slot, name, ammo, reload/swap state) above numeric health and fuel
+  bars at centre bottom, a top-left **MENU** button, a top-right **SCORE**
+  toggle for the score sheet, and a Flash blind overlay; the Fusion panel
+  lists the full combat state and syncs projectile/pickup views.
 - **Fusion path:** input packets forward melee (tap or hold), grenade cook
   and air slam; host and client views sync projectiles and pickups alongside
   combatants and zones.

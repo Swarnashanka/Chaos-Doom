@@ -226,7 +226,9 @@ namespace ChaosDoom.Runtime
                 Place(_jet, 0.960f * w, 0.530f * h, 56f, w);
                 Place(_reload, 0.615f * w, 0.125f * h, 46f, w);
                 Place(_swap, 0.83f * w, 0.125f * h, 50f, w);
-                Place(_melee, 0.50f * w, 0.16f * h, 54f, w);
+                // MELEE sits left of centre so the centre-bottom HUD
+                // (weapon preview + health/fuel bars) stays clear.
+                Place(_melee, 0.30f * w, 0.16f * h, 54f, w);
                 Place(_grenade, 0.50f * w, 0.40f * h, 52f, w);
                 Place(_slam, 0.47f * w, 0.62f * h, 46f, w);
                 Place(_ability1, 0.705f * w, 0.205f * h, 54f, w);
@@ -237,7 +239,8 @@ namespace ChaosDoom.Runtime
             {
                 // Narrower (16:9 phones, 4:3 tablets) keep the compact
                 // bottom-right cluster so the circles never overlap. SWAP sits
-                // low in the bottom-centre gap and MELEE just right of the stick.
+                // in the bottom-right corner and MELEE just right of the stick,
+                // leaving the centre-bottom HUD clear.
                 _stickHome = new Vector2(0.1375f * w, 0.272f * h);
                 Place(_fire, w - 118f, 198f, 88f, w);
                 Place(_fire2, _stickHome.x, 0.56f * h, 60f, w);
@@ -247,7 +250,7 @@ namespace ChaosDoom.Runtime
                 Place(_melee, _stickHome.x + 250f, 96f, 54f, w);
                 Place(_grenade, 0.33f * w, 240f, 50f, w);
                 Place(_slam, 0.40f * w, 350f, 46f, w);
-                Place(_swap, w * 0.5f + 12f, 58f, 46f, w);
+                Place(_swap, w - 76f, 52f, 42f, w);
                 Place(_ability1, w - 438f, 110f, 56f, w);
                 Place(_ability2, w - 454f, 256f, 56f, w);
                 Place(_ultimate, w - 366f, 390f, 64f, w);

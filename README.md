@@ -343,15 +343,20 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
   **FIRE** button sits
   just above the movement stick so the left thumb can shoot while the right
   thumb aims; holding the right-hand **FIRE** button and dragging that same
-  thumb also aims. The HUD **MENU** button (or Esc on desktop) opens the pause
-  overlay with Resume, Restart Match and Main Menu. No install, no permissions.
+  thumb also aims. The top-left **MENU** button (or Esc on desktop) opens the
+  pause overlay with Resume, Restart Match and Main Menu; the top-right
+  **SCORE** button toggles the score sheet (rank or team, hero, kills, deaths,
+  damage). At centre bottom, the HUD shows the numeric health and fuel bars
+  with a live 3D preview of the held weapon above the health bar. No install,
+  no permissions.
 - **Desktop browser:** open the same link and choose **PLAY** (Enter also
   starts), or open CONTROLS / GRAPHICS from the menu; in the match use WASD +
   mouse + Q/E/F/R, V for Rift Fist melee (tap for the light combo, hold for
   the heavy strike), G held to cook and released to throw a grenade, C for the
-  air slam, and 1 / 2 / Tab to swap primary and M1 Tap sidearm; a Fullscreen
-  button sits in the bottom-right corner. The game is landscape-only: portrait
-  phone viewports get a rotate prompt.
+  air slam, H (or the top-right **SCORE** button) for the score sheet, and
+  1 / 2 / Tab to swap primary and M1 Tap sidearm; a Fullscreen button sits in
+  the bottom-right corner. The game is landscape-only: portrait phone
+  viewports get a rotate prompt.
 - The WebGL player runs the offline match: PLAY uses the saved menu selection
   (4v4 TDM or 16-player FFA, selected hero and duration). The HOTSPOT LAN
   host/join buttons in the menu fall back to a local bot match with the same
@@ -395,10 +400,20 @@ player's selected hero is player-controlled; every other slot is a bot.
 - G hold to cook and release to throw the equipped grenade (Frag / Flash / Sticky)
 - C air slam while more than 4 m above the ground
 - 1 / 2 / Tab swap primary and M1 Tap sidearm
+- H toggles the score sheet (or click/tap the top-right **SCORE** button)
 - Esc opens the pause overlay (Resume, Restart Match, Main Menu); the HUD
   top-left **MENU** button does the same with mouse or touch
 - Enter or the REMATCH button starts another match on the result screen;
   MAIN MENU returns to the front-end
+
+**In-match HUD.** The match screen keeps only the corner buttons, crosshair,
+banners/respawn timer and a centre-bottom cluster: a transparent live 3D
+preview of the held weapon floating over the scene (with slot, name, ammo and
+reload/swap state) above a numeric HEALTH bar and a numeric FUEL bar for the
+local hero. The old top-left scoring/status panel and always-on scoreboard are
+gone; the score sheet is shown only while the top-right **SCORE** button (or H)
+is active and closes on pause, match end or another toggle. Desktop has no
+controls in that column, and touch layouts reflow SWAP/MELEE around it.
 
 **Front-end menu, loading screens and brand identity.**
 The prototype shares one visual identity built from the approved prototype art
@@ -787,9 +802,11 @@ from the simulation's monotonic `MeleeAttackCount` with the combo step mapped
 back from `MeleeComboStep`; heavy strikes and air slams reuse the finisher
 swing. Pooled `LineRenderer` tracers, sphere muzzle flashes, explosion and
 flash-bang rings, pickup chimes and a local-only grenade landing arc are
-spawned from the simulation events, the HUD shows weapon/ammo/swap state plus
-Rift Fist light, heavy, slam and grenade cooldowns (and a white-out vignette
-while Flash-blinded), and `ProceduralSfx` plays the curated Earshot sound bank
+spawned from the simulation events, the centre-bottom HUD shows health and
+fuel bars with numeric values under a live 3D preview of the held weapon
+(with slot, ammo and reload/swap state), the top-right SCORE button toggles
+the score sheet, and a white-out vignette plays while Flash-blinded;
+`ProceduralSfx` plays the curated Earshot sound bank
 from `Resources/Audio` (see **Audio** above), falling back to synthesized tones
 only when a clip is missing.
 

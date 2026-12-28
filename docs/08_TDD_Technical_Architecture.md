@@ -831,6 +831,24 @@ match timer. It never mutates combatant state. Replacing the capsules with
 hero prefabs and the follow camera with Cinemachine is an art/level task, not a
 gameplay rewrite.
 
+The in-match IMGUI HUD lives in `MatchBootstrap.OnGUI` and scales to the
+720-unit logical height shared with `TouchControls`. It draws only corner
+buttons (**MENU** top-left, **SCORE**/**CLOSE** top-right), the score sheet
+while toggled open, banners/respawn/result/pause overlays, and the
+centre-bottom player column. That column has a transparent floating weapon
+preview (caption: slot, name, ammo, reload/swap state) over numeric HEALTH and
+FUEL bars; its width shrinks on touch to fit between the MELEE and A1 buttons.
+The weapon preview is a dedicated `RenderTexture` (480x200, ARGB32, MSAA 2)
+rendered by a preview camera at y = -2000 on layer 30 with three layer-culled
+lights, placed beyond the main camera's 400 m far clip. The model is loaded from
+`WeaponGripProfiles.Resolve(weaponId).ResourcePath` (or
+`CombatantHuman.BuildProceduralSidearm()` for M1 Tap), auto-fitted by mesh
+bounds, recreated on weapon change, given no colliders/shadows, and all RT,
+camera and rig objects are released in `OnDestroy`. Mouse/pad clicks over HUD
+rects are ignored by the fire latch. The old `DrawHud` info panel,
+`DrawScoreboard` always-on panel, `Cooldown` helper and desktop hint line are
+removed.
+
 Verified in batch mode:
 
 - Prototype front-end identity: `ChaosDoomBrand.cs` loads the approved

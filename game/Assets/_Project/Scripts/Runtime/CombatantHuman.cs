@@ -350,9 +350,10 @@ namespace ChaosDoom.Runtime
 
         /// <summary>
         /// Builds the placeholder M1 Tap pistol out of primitives (muzzle -X,
-        /// grip near the origin, matching the VK-7 socket convention).
+        /// grip near the origin, matching the VK-7 socket convention). Also
+        /// used by the HUD weapon preview for the sidearm.
         /// </summary>
-        private static GameObject BuildProceduralSidearm()
+        public static GameObject BuildProceduralSidearm()
         {
             if (_sidearmSteel is null) _sidearmSteel = CreateSidearmMaterial(new Color(0.22f, 0.24f, 0.29f), false);
             if (_sidearmDark is null) _sidearmDark = CreateSidearmMaterial(new Color(0.11f, 0.12f, 0.16f), false);

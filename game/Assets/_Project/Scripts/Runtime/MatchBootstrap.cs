@@ -85,9 +85,58 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _centerLabel;
         private GUIStyle? _centerSmall;
         private GUIStyle? _bannerStyle;
-        private GUIStyle? _weaponLabel;
-        private GUIStyle? _menuHudButton;
         private GUIStyle? _pauseButton;
+        private GUIStyle? _hudPillButton;
+        private GUIStyle? _hudPillButtonOpen;
+        private GUIStyle? _hudBarText;
+        private GUIStyle? _hudBarTextShadow;
+        private GUIStyle? _hudBarTextSmall;
+        private GUIStyle? _hudBarTextSmallShadow;
+        private GUIStyle? _hudWeaponCaption;
+        private GUIStyle? _hudWeaponCaptionShadow;
+        private GUIStyle? _scoreTitle;
+        private GUIStyle? _scoreHeader;
+        private GUIStyle? _scoreHeaderRight;
+        private GUIStyle? _scoreRow;
+        private GUIStyle? _scoreRowRight;
+        private GUIStyle? _scoreRowLocal;
+        private GUIStyle? _scoreRowLocalRight;
+
+        private Texture2D? _hudBarBgTex;
+        private Texture2D? _hudBarFillTex;
+        private Texture2D? _hudButtonNormal;
+        private Texture2D? _hudButtonHover;
+        private Texture2D? _hudButtonActive;
+        private Texture2D? _hudButtonOpenNormal;
+        private Texture2D? _hudButtonOpenHover;
+        private Texture2D? _hudButtonOpenActive;
+        private Texture2D? _hudSheetTex;
+        private bool _hudTexturesReady;
+
+        private const int WeaponPreviewLayer = 30;
+        private const int WeaponPreviewWidth = 480;
+        private const int WeaponPreviewHeight = 200;
+        private const float HudCornerButtonWidth = 112f;
+        private const float HudCornerButtonHeight = 44f;
+        private const float HudScreenMargin = 12f;
+        private const float ScoreSheetWidth = 392f;
+        private const float ScoreSheetTop = 64f;
+        private const float HudBottomMargin = 14f;
+        private const float HudHealthHeight = 32f;
+        private const float HudFuelHeight = 24f;
+        private const float HudBarGap = 6f;
+        private const float HudPreviewGap = 8f;
+        private const float HudInset = 8f;
+        private const float HudCaptionHeight = 24f;
+        private RenderTexture? _weaponPreviewTexture;
+        private Camera? _weaponPreviewCamera;
+        private GameObject? _weaponPreviewRig;
+        private Transform? _weaponPreviewPivot;
+        private Transform? _weaponPreviewModelRoot;
+        private GameObject? _weaponPreviewInstance;
+        private string _weaponPreviewWeaponId = string.Empty;
+        private bool _weaponPreviewRigBuilt;
+        private bool _showScoreSheet;
 
         private Texture2D? _loadingLogo;
         private bool _loadingLogoOwned;
@@ -431,6 +480,7 @@ namespace ChaosDoom.Runtime
         {
             if (_paused == paused) return;
             _paused = paused;
+            if (paused) _showScoreSheet = false;
             _touch.ResetInput();
             ClearPendingPresses();
             if (paused)
@@ -513,6 +563,10 @@ namespace ChaosDoom.Runtime
             TickFeedback(Time.deltaTime);
 
             bool inMatch = _ready && _simulation is not null && !_simulation.IsOver;
+            if (inMatch && Input.GetKeyDown(KeyCode.H))
+            {
+                ToggleScoreSheet();
+            }
             if (!TouchMode)
             {
                 if (Input.GetKeyDown(KeyCode.Escape) && inMatch)
@@ -537,6 +591,7 @@ namespace ChaosDoom.Runtime
 
             if (over)
             {
+                _showScoreSheet = false;
                 if (Input.GetKeyDown(KeyCode.Return) || _touch.ConsumeRematch())
                 {
                     StartMatch(seed + 1);
@@ -570,7 +625,291 @@ namespace ChaosDoom.Runtime
             }
 
             SyncViews();
+            UpdateWeaponPreviewModel(_simulation.Find(_playerId));
             UpdateCamera();
+        }
+
+        private void ToggleScoreSheet()
+        {
+            _showScoreSheet = !_showScoreSheet;
+            _sfx?.Play(SfxKind.UiToggle, 0.34f, 0.03f);
+        }
+
+        private bool IsPointerOverHud()
+        {
+            float ui = TouchControls.UiScale;
+            if (_simulation is null || ui <= 0f) return false;
+            float viewW = Screen.width / ui;
+            float viewH = Screen.height / ui;
+            var pointer = new Vector2(
+                Input.mousePosition.x / ui,
+                (Screen.height - Input.mousePosition.y) / ui);
+            if (new Rect(HudScreenMargin, HudScreenMargin,
+                    HudCornerButtonWidth, HudCornerButtonHeight).Contains(pointer))
+            {
+                return true;
+            }
+            if (new Rect(viewW - HudScreenMargin - HudCornerButtonWidth, HudScreenMargin,
+                    HudCornerButtonWidth, HudCornerButtonHeight).Contains(pointer))
+            {
+                return true;
+            }
+            if (GetCenterHudBounds(viewW, viewH).Contains(pointer))
+            {
+                return true;
+            }
+            if (_showScoreSheet)
+            {
+                float panelWidth = Mathf.Min(ScoreSheetWidth, viewW - 24f);
+                float panelHeight = 78f + _simulation.Combatants.Count * 24f + 10f;
+                if (new Rect(viewW - panelWidth - 12f, ScoreSheetTop, panelWidth, panelHeight).Contains(pointer))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void UpdateWeaponPreviewModel(CombatantState? player)
+        {
+            if (player is null) return;
+            string weaponId = player.Weapon.WeaponId;
+            if (string.IsNullOrEmpty(weaponId)) return;
+
+            if (!_weaponPreviewRigBuilt) EnsureWeaponPreviewRig();
+            if (!_weaponPreviewRigBuilt || _weaponPreviewModelRoot is null || _weaponPreviewPivot is null) return;
+
+            AnimateWeaponPreview();
+            if (string.Equals(weaponId, _weaponPreviewWeaponId, StringComparison.Ordinal) &&
+                _weaponPreviewInstance is not null)
+            {
+                return;
+            }
+
+            if (_weaponPreviewInstance is not null)
+            {
+                Destroy(_weaponPreviewInstance);
+                _weaponPreviewInstance = null;
+            }
+
+            GameObject? model = CreateWeaponPreviewModel(weaponId);
+            if (model is null)
+            {
+                _weaponPreviewWeaponId = string.Empty;
+                return;
+            }
+
+            _weaponPreviewWeaponId = weaponId;
+            _weaponPreviewInstance = model;
+            model.name = "Preview Weapon";
+            model.transform.SetParent(_weaponPreviewModelRoot, false);
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+            model.transform.localScale = Vector3.one;
+            SetLayerRecursive(model, WeaponPreviewLayer);
+            foreach (Collider collider in model.GetComponentsInChildren<Collider>(true))
+            {
+                Destroy(collider);
+            }
+            foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+
+            _weaponPreviewModelRoot.localPosition = Vector3.zero;
+            _weaponPreviewModelRoot.localRotation = Quaternion.identity;
+            _weaponPreviewModelRoot.localScale = Vector3.one;
+            if (TryGetModelLocalBounds(_weaponPreviewModelRoot, model, out Bounds bounds))
+            {
+                float maxExtent = Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z));
+                if (maxExtent < 0.0001f) maxExtent = 1f;
+                float scale = 1.90f / maxExtent;
+                _weaponPreviewModelRoot.localScale = new Vector3(scale, scale, scale);
+                _weaponPreviewModelRoot.localPosition = -bounds.center * scale;
+            }
+
+            AnimateWeaponPreview();
+        }
+
+        private void EnsureWeaponPreviewRig()
+        {
+            if (_weaponPreviewRigBuilt) return;
+            _weaponPreviewRigBuilt = true;
+
+            var texture = new RenderTexture(WeaponPreviewWidth, WeaponPreviewHeight, 16, RenderTextureFormat.ARGB32)
+            {
+                name = "WeaponPreview",
+                antiAliasing = 2,
+                useMipMap = false,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            texture.Create();
+            _weaponPreviewTexture = texture;
+
+            var rig = new GameObject("Weapon Preview Rig");
+            rig.layer = WeaponPreviewLayer;
+            rig.transform.SetParent(transform, false);
+            rig.transform.localPosition = new Vector3(0f, -2000f, 0f);
+            _weaponPreviewRig = rig;
+
+            var pivot = new GameObject("Preview Pivot");
+            pivot.layer = WeaponPreviewLayer;
+            pivot.transform.SetParent(rig.transform, false);
+            _weaponPreviewPivot = pivot.transform;
+
+            var modelRoot = new GameObject("Preview Model");
+            modelRoot.layer = WeaponPreviewLayer;
+            modelRoot.transform.SetParent(pivot.transform, false);
+            _weaponPreviewModelRoot = modelRoot.transform;
+
+            var cameraObject = new GameObject("Weapon Preview Camera");
+            cameraObject.layer = WeaponPreviewLayer;
+            cameraObject.transform.SetParent(rig.transform, false);
+            cameraObject.transform.localPosition = new Vector3(0f, 0.14f, -2.45f);
+            cameraObject.transform.localRotation = Quaternion.LookRotation(
+                new Vector3(0f, -0.02f, 0f) - cameraObject.transform.localPosition, Vector3.up);
+            Camera previewCamera = cameraObject.AddComponent<Camera>();
+            previewCamera.clearFlags = CameraClearFlags.SolidColor;
+            previewCamera.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            previewCamera.cullingMask = 1 << WeaponPreviewLayer;
+            previewCamera.depth = -50;
+            previewCamera.fieldOfView = 26f;
+            previewCamera.nearClipPlane = 0.05f;
+            previewCamera.farClipPlane = 12f;
+            previewCamera.allowHDR = false;
+            previewCamera.allowMSAA = true;
+            previewCamera.targetTexture = texture;
+            _weaponPreviewCamera = previewCamera;
+
+            AddWeaponPreviewLight(rig.transform, "Preview Key", Quaternion.Euler(34f, 152f, 0f),
+                new Color(1f, 0.92f, 0.80f), 1.45f);
+            AddWeaponPreviewLight(rig.transform, "Preview Fill", Quaternion.Euler(22f, -42f, 0f),
+                new Color(0.42f, 0.64f, 1f), 0.60f);
+            AddWeaponPreviewLight(rig.transform, "Preview Rim", Quaternion.Euler(-16f, 28f, 0f),
+                new Color(1f, 0.58f, 0.28f), 0.40f);
+        }
+
+        private static void AddWeaponPreviewLight(
+            Transform parent, string lightName, Quaternion localRotation, Color color, float intensity)
+        {
+            var lightObject = new GameObject(lightName);
+            lightObject.layer = WeaponPreviewLayer;
+            lightObject.transform.SetParent(parent, false);
+            lightObject.transform.localRotation = localRotation;
+            Light light = lightObject.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = color;
+            light.intensity = intensity;
+            light.shadows = LightShadows.None;
+            light.cullingMask = 1 << WeaponPreviewLayer;
+            light.renderMode = LightRenderMode.ForcePixel;
+        }
+
+        private static GameObject? CreateWeaponPreviewModel(string weaponId)
+        {
+            WeaponGripProfile profile = WeaponGripProfiles.Resolve(weaponId);
+            if (profile.ProceduralSidearm)
+            {
+                return CombatantHuman.BuildProceduralSidearm();
+            }
+
+            string resourcePath = string.IsNullOrEmpty(profile.ResourcePath)
+                ? WeaponGripProfiles.Vk7Resource
+                : profile.ResourcePath;
+            GameObject? prefab = Resources.Load<GameObject>(resourcePath);
+            if (prefab is null &&
+                !string.Equals(resourcePath, WeaponGripProfiles.Vk7Resource, StringComparison.Ordinal))
+            {
+                prefab = Resources.Load<GameObject>(WeaponGripProfiles.Vk7Resource);
+            }
+            return prefab is null ? null : Instantiate(prefab);
+        }
+
+        private void AnimateWeaponPreview()
+        {
+            if (_weaponPreviewPivot is null) return;
+            float time = Time.unscaledTime;
+            Quaternion display = Quaternion.Euler(-4f, -18f, 7f) * Quaternion.LookRotation(Vector3.up, Vector3.forward);
+            float sway = Mathf.Sin(time * 0.85f) * 6f;
+            _weaponPreviewPivot.localRotation = Quaternion.AngleAxis(sway, Vector3.up) * display;
+            _weaponPreviewPivot.localPosition = new Vector3(0f, Mathf.Sin(time * 1.3f) * 0.018f, 0f);
+        }
+
+        private static bool TryGetModelLocalBounds(Transform space, GameObject model, out Bounds bounds)
+        {
+            bounds = default;
+            bool hasBounds = false;
+            Matrix4x4 spaceInverse = space.worldToLocalMatrix;
+            MeshFilter[] filters = model.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                MeshFilter filter = filters[i];
+                if (filter is null || filter.sharedMesh is null) continue;
+                Matrix4x4 toSpace = spaceInverse * filter.transform.localToWorldMatrix;
+                Bounds meshBounds = filter.sharedMesh.bounds;
+                Vector3 min = meshBounds.min;
+                Vector3 max = meshBounds.max;
+                for (int cornerIndex = 0; cornerIndex < 8; cornerIndex++)
+                {
+                    var corner = new Vector3(
+                        (cornerIndex & 1) == 0 ? min.x : max.x,
+                        (cornerIndex & 2) == 0 ? min.y : max.y,
+                        (cornerIndex & 4) == 0 ? min.z : max.z);
+                    Vector3 local = toSpace.MultiplyPoint3x4(corner);
+                    if (!hasBounds)
+                    {
+                        bounds = new Bounds(local, Vector3.zero);
+                        hasBounds = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(local);
+                    }
+                }
+            }
+
+            if (hasBounds) return true;
+
+            Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer is null) continue;
+                Bounds world = renderer.bounds;
+                Vector3 min = world.min;
+                Vector3 max = world.max;
+                for (int cornerIndex = 0; cornerIndex < 8; cornerIndex++)
+                {
+                    var corner = new Vector3(
+                        (cornerIndex & 1) == 0 ? min.x : max.x,
+                        (cornerIndex & 2) == 0 ? min.y : max.y,
+                        (cornerIndex & 4) == 0 ? min.z : max.z);
+                    Vector3 local = space.InverseTransformPoint(corner);
+                    if (!hasBounds)
+                    {
+                        bounds = new Bounds(local, Vector3.zero);
+                        hasBounds = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(local);
+                    }
+                }
+            }
+            return hasBounds;
+        }
+
+        private static void SetLayerRecursive(GameObject root, int layer)
+        {
+            root.layer = layer;
+            Transform rootTransform = root.transform;
+            for (int i = 0; i < rootTransform.childCount; i++)
+            {
+                SetLayerRecursive(rootTransform.GetChild(i).gameObject, layer);
+            }
         }
 
         private void UpdateAim()
@@ -643,8 +982,11 @@ namespace ChaosDoom.Runtime
             ClearTransientFx();
             ClearPendingPresses();
             _touch.DiscardPresses();
+            _showScoreSheet = false;
+            _weaponPreviewWeaponId = string.Empty;
 
             RebuildViews();
+            UpdateWeaponPreviewModel(_simulation.Find(_playerId));
         }
 
         private void LatchPresses(CombatantState player)
@@ -1358,7 +1700,7 @@ namespace ChaosDoom.Runtime
             // same tick even when the keyboard equivalent is also held.
             bool jump = Input.GetKey(KeyCode.Space) | _touch.JumpHeld;
             bool jetpack = Input.GetKey(KeyCode.LeftShift) | _touch.JetHeld;
-            bool fire = (!TouchMode && Input.GetMouseButton(0)) | _touch.FireHeld;
+            bool fire = (!TouchMode && Input.GetMouseButton(0) && !IsPointerOverHud()) | _touch.FireHeld;
             bool reload = TakePending(ref _pendingReload);
             bool ability1 = TakePending(ref _pendingAbility1);
             bool ability2 = TakePending(ref _pendingAbility2);
@@ -2458,7 +2800,6 @@ namespace ChaosDoom.Runtime
             DrawCastFlashes(viewW, viewH);
             DrawBlindOverlay(viewW, viewH, _simulation.Find(_playerId));
             DrawHud(viewW, viewH);
-            DrawScoreboard(viewW);
             DrawCrosshair(viewW, viewH);
 
             if (_simulation.IsOver)
@@ -2471,6 +2812,11 @@ namespace ChaosDoom.Runtime
                 _touch.Draw();
             }
 
+            if (_showScoreSheet && !_paused && !_simulation.IsOver)
+            {
+                DrawScoreSheet(viewW);
+            }
+
             if (_paused)
             {
                 DrawPause(viewW, viewH);
@@ -2481,129 +2827,65 @@ namespace ChaosDoom.Runtime
 
         private void DrawHud(float viewW, float viewH)
         {
-            bool touch = _touch.UiVisible;
-            float width = Mathf.Min(460f, viewW - 24f);
-            float x = 12f;
-            float y = 12f;
-            float textX = x + 14f;
-            float textW = width - 28f;
-            float weaponTextW = width - 18f;
+            EnsureHudTextures();
+            bool interactive = !_paused && !_simulation.IsOver;
 
-            GUI.Box(new Rect(x, y, width, 260f), GUIContent.none);
-
-            CombatantState? localPlayer = _simulation.Find(_playerId);
-            string header;
-            if (_simulation.Match.IsFreeForAll)
+            if (interactive)
             {
-                FindFfaLeader(out string leaderName, out int leaderKills);
-                header = $"CHAOS DOOM   FFA {_simulation.Combatants.Count}   YOU {localPlayer?.Kills ?? 0}   " +
-                         $"LEADER {leaderName} {leaderKills}";
-            }
-            else
-            {
-                header = $"CHAOS DOOM   A {_simulation.Match.TeamAScore} - {_simulation.Match.TeamBScore} B";
-            }
+                if (GUI.Button(new Rect(HudScreenMargin, HudScreenMargin, HudCornerButtonWidth, HudCornerButtonHeight),
+                        "MENU", _hudPillButton!))
+                {
+                    _sfx?.Play(SfxKind.UiClick, 0.35f, 0.03f);
+                    _pendingPause = true;
+                }
 
-            GUI.Label(new Rect(textX, y + 6f, textW - 96f, 32f), Fit(header, _label!, textW - 96f), _label);
-
-            if (!_simulation.IsOver &&
-                GUI.Button(new Rect(x + width - 90f, y + 8f, 78f, 28f), "MENU", _menuHudButton))
-            {
-                _sfx?.Play(SfxKind.UiClick, 0.35f, 0.03f);
-                _pendingPause = true;
+                Rect scoreRect = new Rect(viewW - HudScreenMargin - HudCornerButtonWidth, HudScreenMargin,
+                    HudCornerButtonWidth, HudCornerButtonHeight);
+                if (GUI.Button(scoreRect, _showScoreSheet ? "CLOSE" : "SCORE",
+                        _showScoreSheet ? _hudPillButtonOpen! : _hudPillButton!))
+                {
+                    ToggleScoreSheet();
+                }
             }
-
-            GUI.Label(new Rect(textX, y + 40f, textW, 22f),
-                $"Time {FormatClock(_simulation.Match.RemainingSeconds)}   Tick {_simulation.TickCount:N0}   Seed {seed}",
-                _small);
 
             CombatantState? player = _simulation.Find(_playerId);
             if (player is not null)
             {
-                GUI.Label(new Rect(textX, y + 64f, textW, 22f),
-                    $"{player.Name}   HP {player.Health.CurrentHealth:0}/{player.Health.MaxHealth:0}   SH {player.TotalShield:0}",
-                    _small);
+                float hudW = ResolveHudWidth(viewW);
+                float x = viewW * 0.5f - hudW * 0.5f;
+                float previewHeight = hudW * (WeaponPreviewHeight / (float)WeaponPreviewWidth);
+                float fuelY = viewH - HudBottomMargin - HudFuelHeight;
+                float healthY = fuelY - HudBarGap - HudHealthHeight;
+                float previewY = healthY - HudPreviewGap - previewHeight;
 
-                GUI.Label(new Rect(textX, y + 88f, textW, 22f),
-                    $"Fuel {player.Jetpack.Fuel:0}   A1 {Cooldown(player, AbilitySlot.Ability1)}   " +
-                    $"A2 {Cooldown(player, AbilitySlot.Ability2)}   ULT {Cooldown(player, AbilitySlot.Ultimate)}",
-                    _small);
+                DrawWeaponPreview(new Rect(x, previewY, hudW, previewHeight), player);
 
-                // Weapon panel: raised slot, name, magazine and swap/reload state.
-                // The ammo panel flashes for the 0.45 s swap raise lock.
-                WeaponState activeWeapon = player.Weapon;
-                string slotTag = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "SIDEARM" : "PRIMARY";
-                string weaponState = player.IsSwapping
-                    ? "RAISING"
-                    : activeWeapon.IsReloading
-                        ? $"RELOAD {activeWeapon.ReloadRemaining:0.0}s"
-                        : activeWeapon.Ammo == 0 ? "EMPTY" : "READY";
-                Color previousColor = GUI.color;
-                if (_swapFlashRemaining > 0f)
+                float healthNorm = player.Health.MaxHealth > 0f
+                    ? Mathf.Clamp01(player.Health.CurrentHealth / player.Health.MaxHealth)
+                    : 0f;
+                float fuelNorm = player.Jetpack.Capacity > 0f
+                    ? Mathf.Clamp01(player.Jetpack.Fuel / player.Jetpack.Capacity)
+                    : 0f;
+
+                Color healthFill = HudHealthColor(healthNorm);
+                if (healthNorm < 0.28f && player.IsAlive)
                 {
-                    float flash = Mathf.Clamp01(_swapFlashRemaining / 0.45f);
-                    GUI.color = Color.Lerp(Color.white, new Color(1f, 0.82f, 0.42f, 1f), flash);
+                    healthFill = Color.Lerp(healthFill, Color.white, 0.18f + 0.18f * Mathf.Sin(Time.unscaledTime * 9f));
                 }
 
-                string weaponLine = $"[{slotTag}] {activeWeapon.DisplayName} {activeWeapon.Ammo}/{activeWeapon.MagazineSize}  {weaponState}";
-                GUI.Label(new Rect(textX, y + 114f, weaponTextW, 34f),
-                    Fit(weaponLine, _weaponLabel!, weaponTextW),
-                    _weaponLabel);
-                GUI.color = previousColor;
-
-                WeaponState holstered = player.ActiveWeaponSlot == WeaponSlot.Sidearm
-                    ? player.PrimaryWeapon
-                    : player.Sidearm;
-                string holsterSlot = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "1 PRIMARY" : "2 SIDEARM";
-                GUI.Label(new Rect(textX, y + 152f, textW, 22f),
-                    $"{holsterSlot}  {holstered.DisplayName}   {holstered.Ammo}/{holstered.MagazineSize}",
-                    _small);
-                string meleeState = player.MeleeCooldownRemaining > 0f
-                    ? $"{player.MeleeCooldownRemaining:0.0}s"
-                    : player.MeleeComboStep == 2 ? "COMBO 2" : "READY";
-                string heavyState = player.HeavyCooldownRemaining > 0f
-                    ? $"{player.HeavyCooldownRemaining:0.0}s"
-                    : "READY";
-                string slamState = player.IsAirSlamming
-                    ? "SLAMMING"
-                    : player.AirSlamCooldownRemaining > 0f
-                        ? $"{player.AirSlamCooldownRemaining:0.0}s"
-                        : "READY";
-                GUI.Label(new Rect(textX, y + 178f, textW, 22f),
-                    $"RIFT FIST {meleeState}   HEAVY {heavyState}   SLAM {slamState}",
-                    _small);
-
-                string grenadeName = GrenadeRules.DisplayName(player.GrenadeKind);
-                string grenadeState;
-                if (player.IsCookingGrenade)
-                {
-                    float charge = Mathf.Clamp01(player.GrenadeChargeSeconds / GrenadeRules.FullChargeSeconds);
-                    grenadeState = $"COOKING {charge * 100f:0}%  {Mathf.Max(0f, player.GrenadeFuseRemaining):0.0}s";
-                }
-                else if (player.Grenades <= 0)
-                {
-                    grenadeState = player.GrenadeCooldownRemaining > 0f
-                        ? $"EMPTY  {player.GrenadeCooldownRemaining:0.0}s"
-                        : "EMPTY";
-                }
-                else
-                {
-                    grenadeState = player.GrenadeCooldownRemaining > 0f
-                        ? $"{player.GrenadeCooldownRemaining:0.0}s"
-                        : "READY";
-                }
-                GUI.Label(new Rect(textX, y + 200f, textW, 22f),
-                    $"GRENADE {grenadeName} x{player.Grenades}  {grenadeState}",
-                    _small);
+                DrawHudBar(new Rect(x, healthY, hudW, HudHealthHeight), healthNorm, healthFill,
+                    $"HEALTH  {Mathf.CeilToInt(player.Health.CurrentHealth)} / {Mathf.CeilToInt(player.Health.MaxHealth)}",
+                    _hudBarTextShadow!, _hudBarText!);
+                DrawHudBar(new Rect(x, fuelY, hudW, HudFuelHeight), fuelNorm, ChaosDoomBrand.Cyan,
+                    $"FUEL  {Mathf.CeilToInt(player.Jetpack.Fuel)} / {Mathf.CeilToInt(player.Jetpack.Capacity)}",
+                    _hudBarTextSmallShadow!, _hudBarTextSmall!);
             }
-
-            GUI.Label(new Rect(textX, y + 224f, textW, 22f), Fit(PlayFabSession.Status, _small, textW), _small);
 
             if (_bannerRemaining > 0f && !string.IsNullOrEmpty(_bannerText))
             {
-                float bannerW = Mathf.Min(540f, viewW - 24f);
+                float bannerW = Mathf.Min(520f, viewW - 24f);
                 float bannerX = (viewW - bannerW) * 0.5f;
-                float bannerY = y + 272f;
+                const float bannerY = 68f;
                 float fade = Mathf.Clamp01(_bannerRemaining / 0.3f);
                 Color previous = GUI.color;
                 GUI.color = new Color(1f, 1f, 1f, 0.92f * fade);
@@ -2621,16 +2903,136 @@ namespace ChaosDoom.Runtime
                     : "RESPAWNING";
                 Color previous = GUI.color;
                 GUI.color = new Color(1f, 0.85f, 0.7f, 1f);
-                GUI.Label(new Rect(viewW * 0.5f - 220f, viewH * 0.40f, 440f, 36f), respawn, _centerLabel);
+                GUI.Label(new Rect(viewW * 0.5f - 220f, viewH * 0.36f, 440f, 36f), respawn, _centerLabel);
+                GUI.color = previous;
+            }
+        }
+
+        private float ResolveHudWidth(float viewW)
+        {
+            if (!TouchMode)
+            {
+                return Mathf.Clamp(viewW * 0.34f, 250f, 420f);
+            }
+
+            float target = Mathf.Clamp(viewW * 0.22f, 200f, 320f);
+            // Mirror TouchControls.Layout so the centre-bottom column stays
+            // between MELEE (left) and A1 (right) with breathing room.
+            float meleeX = viewW >= 1400f ? 0.30f * viewW : 0.1375f * viewW + 250f;
+            float ability1X = viewW >= 1400f ? 0.705f * viewW : viewW - 438f;
+            float gap = (ability1X - 56f) - (meleeX + 54f);
+            return Mathf.Max(160f, Mathf.Min(target, gap - 20f));
+        }
+
+        private Rect GetCenterHudBounds(float viewW, float viewH)
+        {
+            float hudW = ResolveHudWidth(viewW);
+            float previewHeight = hudW * (WeaponPreviewHeight / (float)WeaponPreviewWidth);
+            float totalHeight = previewHeight + HudPreviewGap + HudHealthHeight +
+                                HudBarGap + HudFuelHeight + HudBottomMargin;
+            return new Rect(viewW * 0.5f - hudW * 0.5f, viewH - totalHeight, hudW, totalHeight);
+        }
+
+        private void DrawWeaponPreview(Rect card, CombatantState player)
+        {
+            // The preview RenderTexture is transparent, so the held weapon
+            // floats directly over the scene instead of sitting in a panel.
+            Rect previewRect = new Rect(card.x, card.y + 2f,
+                card.width, card.height - HudCaptionHeight - 2f);
+            if (_weaponPreviewTexture is not null)
+            {
+                Color previousColor = GUI.color;
+                GUI.color = Color.white;
+                GUI.DrawTexture(previewRect, _weaponPreviewTexture, ScaleMode.ScaleToFit, true);
+                GUI.color = previousColor;
+            }
+
+            WeaponState weapon = player.Weapon;
+            string slotTag = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "SIDEARM" : "PRIMARY";
+            string state = player.IsSwapping
+                ? "RAISING"
+                : weapon.IsReloading
+                    ? $"RELOAD {weapon.ReloadRemaining:0.0}s"
+                    : weapon.Ammo == 0 ? "EMPTY" : string.Empty;
+            float captionW = card.width - 20f;
+            string caption = $"{slotTag}  ·  {weapon.DisplayName}  ·  {weapon.Ammo}/{weapon.MagazineSize}";
+            if (!string.IsNullOrEmpty(state))
+            {
+                string withState = $"{caption}  ·  {state}";
+                string compact = $"{weapon.DisplayName}  ·  {weapon.Ammo}/{weapon.MagazineSize}  ·  {state}";
+                string minimal = $"{weapon.Ammo}/{weapon.MagazineSize}  ·  {state}";
+                if (_hudWeaponCaption!.CalcSize(new GUIContent(withState)).x <= captionW)
+                {
+                    caption = withState;
+                }
+                else if (_hudWeaponCaption.CalcSize(new GUIContent(compact)).x <= captionW)
+                {
+                    caption = compact;
+                }
+                else if (_hudWeaponCaption.CalcSize(new GUIContent(minimal)).x <= captionW)
+                {
+                    caption = minimal;
+                }
+                else
+                {
+                    caption = state;
+                }
+            }
+
+            Color stateTint = Color.white;
+            if (_swapFlashRemaining > 0f)
+            {
+                float flash = Mathf.Clamp01(_swapFlashRemaining / 0.45f);
+                stateTint = Color.Lerp(Color.white, new Color(1f, 0.82f, 0.42f, 1f), flash);
+            }
+            else if (weapon.IsReloading || weapon.Ammo == 0)
+            {
+                stateTint = new Color(1f, 0.78f, 0.52f, 1f);
+            }
+
+            string fitted = Fit(caption, _hudWeaponCaption!, captionW);
+            float captionY = card.yMax - HudCaptionHeight - 1f;
+            Color previous = GUI.color;
+            GUI.color = Color.white;
+            GUI.Label(new Rect(card.x + 11f, captionY + 1f, captionW, HudCaptionHeight),
+                fitted, _hudWeaponCaptionShadow!);
+            GUI.color = stateTint;
+            GUI.Label(new Rect(card.x + 10f, captionY, captionW, HudCaptionHeight),
+                fitted, _hudWeaponCaption);
+            GUI.color = previous;
+        }
+
+        private void DrawHudBar(Rect rect, float value, Color fill, string label, GUIStyle shadow, GUIStyle text)
+        {
+            GUI.DrawTexture(rect, _hudBarBgTex!, ScaleMode.StretchToFill, true);
+            const float pad = 3f;
+            Rect inner = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height - pad * 2f);
+            if (value > 0f && _hudBarFillTex is not null)
+            {
+                float width = Mathf.Min(inner.width, Mathf.Max(4f, inner.width * Mathf.Clamp01(value)));
+                Color previous = GUI.color;
+                GUI.color = fill;
+                GUI.DrawTexture(new Rect(inner.x, inner.y, width, inner.height),
+                    _hudBarFillTex, ScaleMode.StretchToFill, true);
                 GUI.color = previous;
             }
 
-            if (!touch)
+            Color previousText = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.55f);
+            GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), label, shadow);
+            GUI.color = previousText;
+            GUI.Label(rect, label, text);
+        }
+
+        private static Color HudHealthColor(float normalized)
+        {
+            if (normalized >= 0.5f)
             {
-                GUI.Label(new Rect(viewW * 0.5f - 560f, viewH - 30f, 1120f, 24f),
-                    "WASD move  ·  Space jump  ·  Shift jet  ·  Click fire  ·  Q / E / F abilities  ·  R reload  ·  V melee (hold = heavy)  ·  G grenade  ·  C air slam  ·  1 / 2 / Tab swap",
-                    _centerSmall);
+                return Color.Lerp(ChaosDoomBrand.Amber, ChaosDoomBrand.Positive,
+                    Mathf.InverseLerp(0.5f, 0.85f, normalized));
             }
+            return Color.Lerp(ChaosDoomBrand.Danger, ChaosDoomBrand.Amber,
+                Mathf.InverseLerp(0f, 0.5f, normalized));
         }
 
         /// <summary>
@@ -2847,22 +3249,51 @@ namespace ChaosDoom.Runtime
                 _centerSmall);
         }
 
-        private void DrawScoreboard(float viewW)
+        private void DrawScoreSheet(float viewW)
         {
-            if (viewW < 820f) return;
-
-            const float width = 340f;
-            float x = viewW - width - 12f;
-            float y = 12f;
-            const float lineHeight = 22f;
+            float panelWidth = Mathf.Min(ScoreSheetWidth, viewW - 24f);
+            float x = viewW - panelWidth - 12f;
+            float y = ScoreSheetTop;
+            bool ffa = _simulation.Match.IsFreeForAll;
             int count = _simulation.Combatants.Count;
+            const float headerY = 54f;
+            const float rowsStartY = 78f;
+            const float rowHeight = 24f;
+            float panelHeight = rowsStartY + count * rowHeight + 10f;
+            GUI.DrawTexture(new Rect(x, y, panelWidth, panelHeight), _hudSheetTex!, ScaleMode.StretchToFill, true);
 
-            GUI.Box(new Rect(x, y, width, 34f + lineHeight * count), GUIContent.none);
+            string summary = ffa
+                ? $"FREE FOR ALL  ·  {count} PLAYERS  ·  {FormatClock(_simulation.Match.RemainingSeconds)}"
+                : $"TEAM A  {_simulation.Match.TeamAScore}  -  {_simulation.Match.TeamBScore}  TEAM B  ·  {FormatClock(_simulation.Match.RemainingSeconds)}";
+            GUI.Label(new Rect(x + 14f, y + 6f, panelWidth - 28f, 24f), "SCORE SHEET", _scoreTitle!);
+            GUI.Label(new Rect(x + 14f, y + 29f, panelWidth - 28f, 20f), summary, _small);
 
-            if (_simulation.Match.IsFreeForAll)
+            Color previous = GUI.color;
+            GUI.color = new Color(ChaosDoomBrand.Amber.r, ChaosDoomBrand.Amber.g, ChaosDoomBrand.Amber.b, 0.85f);
+            GUI.DrawTexture(new Rect(x + 14f, y + headerY + 20f, panelWidth - 28f, 1.5f), Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            float pad = 14f;
+            float col1X = x + pad;
+            float col1W = ffa ? 44f : 42f;
+            float nameX = col1X + col1W;
+            float nameW = 140f;
+            float kX = nameX + nameW;
+            float kdW = 34f;
+            float dX = kX + kdW;
+            float dmgX = dX + kdW;
+            float dmgW = Mathf.Max(48f, panelWidth - (dmgX - x) - pad);
+
+            float headerLabelY = y + headerY;
+            string col1Header = ffa ? "RANK" : "TEAM";
+            GUI.Label(new Rect(col1X, headerLabelY, col1W, 20f), col1Header, _scoreHeader!);
+            GUI.Label(new Rect(nameX, headerLabelY, nameW, 20f), "HERO", _scoreHeader!);
+            GUI.Label(new Rect(kX, headerLabelY, kdW, 20f), "K", _scoreHeaderRight!);
+            GUI.Label(new Rect(dX, headerLabelY, kdW, 20f), "D", _scoreHeaderRight!);
+            GUI.Label(new Rect(dmgX, headerLabelY, dmgW, 20f), "DMG", _scoreHeaderRight!);
+
+            if (ffa)
             {
-                GUI.Label(new Rect(x + 10f, y + 7f, width - 20f, 24f), "RANK  HERO          K / D / DMG", _small);
-
                 var ranked = new List<CombatantState>(_simulation.Combatants);
                 ranked.Sort((a, b) =>
                 {
@@ -2872,46 +3303,57 @@ namespace ChaosDoom.Runtime
                     return deaths != 0 ? deaths : b.DamageDealt.CompareTo(a.DamageDealt);
                 });
 
-                float rankY = y + 32f;
                 for (int i = 0; i < ranked.Count; i++)
                 {
-                    CombatantState c = ranked[i];
-                    GUI.Label(new Rect(x + 10f, rankY, width - 20f, lineHeight),
-                        $"{i + 1,2}    {c.Name,-10}  {c.Kills,2} / {c.Deaths,2} / {c.DamageDealt,5:0}",
-                        _small);
-                    rankY += lineHeight;
+                    DrawScoreRow(ranked[i], (i + 1).ToString(), x, y + rowsStartY + i * rowHeight, rowHeight,
+                        panelWidth, pad, col1X, col1W, nameX, nameW, kX, dX, kdW, dmgX, dmgW);
                 }
-
                 return;
             }
 
-            GUI.Label(new Rect(x + 10f, y + 7f, width - 20f, 24f), "TEAM   HERO          K / D / DMG", _small);
-
-            float rowY = y + 32f;
             for (int i = 0; i < count; i++)
             {
                 CombatantState c = _simulation.Combatants[i];
                 string team = c.Team == TdmMatch.TeamA ? "A" : "B";
-                GUI.Label(new Rect(x + 10f, rowY, width - 20f, lineHeight),
-                    $"{team}   {c.Name,-8}  {c.Kills,2} / {c.Deaths,2} / {c.DamageDealt,5:0}",
-                    _small);
-                rowY += lineHeight;
+                DrawScoreRow(c, team, x, y + rowsStartY + i * rowHeight, rowHeight,
+                    panelWidth, pad, col1X, col1W, nameX, nameW, kX, dX, kdW, dmgX, dmgW);
             }
         }
 
-        private void FindFfaLeader(out string name, out int kills)
+        private void DrawScoreRow(
+            CombatantState combatant,
+            string firstColumn,
+            float panelX,
+            float rowY,
+            float rowHeight,
+            float panelWidth,
+            float pad,
+            float col1X,
+            float col1W,
+            float nameX,
+            float nameW,
+            float kX,
+            float dX,
+            float kdW,
+            float dmgX,
+            float dmgW)
         {
-            name = "-";
-            kills = 0;
-            for (int i = 0; i < _simulation.Combatants.Count; i++)
+            bool local = combatant.Id == _playerId;
+            Color previous = GUI.color;
+            if (local)
             {
-                CombatantState c = _simulation.Combatants[i];
-                if (c.Kills > kills)
-                {
-                    kills = c.Kills;
-                    name = c.Name;
-                }
+                GUI.color = new Color(ChaosDoomBrand.Amber.r, ChaosDoomBrand.Amber.g, ChaosDoomBrand.Amber.b, 0.14f);
+                GUI.DrawTexture(new Rect(panelX + 8f, rowY + 1f, panelWidth - 16f, rowHeight - 2f), Texture2D.whiteTexture);
             }
+            GUI.color = previous;
+
+            GUIStyle rowStyle = local ? _scoreRowLocal! : _scoreRow!;
+            GUIStyle numberStyle = local ? _scoreRowLocalRight! : _scoreRowRight!;
+            GUI.Label(new Rect(col1X, rowY, col1W, rowHeight), firstColumn, rowStyle);
+            GUI.Label(new Rect(nameX, rowY, nameW, rowHeight), Fit(combatant.Name, rowStyle, nameW - 4f), rowStyle);
+            GUI.Label(new Rect(kX, rowY, kdW, rowHeight), combatant.Kills.ToString(), numberStyle);
+            GUI.Label(new Rect(dX, rowY, kdW, rowHeight), combatant.Deaths.ToString(), numberStyle);
+            GUI.Label(new Rect(dmgX, rowY, dmgW, rowHeight), $"{combatant.DamageDealt:0}", numberStyle);
         }
 
         private static string Fit(string text, GUIStyle style, float maxWidth)
@@ -2927,22 +3369,6 @@ namespace ChaosDoom.Runtime
                 length--;
             }
             return ellipsis;
-        }
-
-        private static string Cooldown(CombatantState combatant, AbilitySlot slot)
-        {
-            AbilityState? state = combatant.Abilities.Get(slot);
-            if (state is null) return "--";
-
-            // Ultimates are gated by charge, not just the 1 s cooldown: show
-            // the charge percentage until the bar is full.
-            if (state.Spec.IsUltimate && !combatant.UltimateReady)
-            {
-                return $"{combatant.NormalizedUltimate * 100f:0}%";
-            }
-
-            if (state.IsReady) return "READY";
-            return $"{state.Cooldown.RechargeRemaining:0.0}s";
         }
 
         // ------------------------------------------------------------------
@@ -3342,6 +3768,34 @@ namespace ChaosDoom.Runtime
         private void OnDestroy()
         {
             StopMatchAudio();
+            if (_weaponPreviewCamera is not null)
+            {
+                _weaponPreviewCamera.targetTexture = null;
+                _weaponPreviewCamera = null;
+            }
+            if (_weaponPreviewTexture is not null)
+            {
+                _weaponPreviewTexture.Release();
+                Destroy(_weaponPreviewTexture);
+                _weaponPreviewTexture = null;
+            }
+            if (_weaponPreviewRig is not null)
+            {
+                Destroy(_weaponPreviewRig);
+                _weaponPreviewRig = null;
+            }
+            _weaponPreviewPivot = null;
+            _weaponPreviewModelRoot = null;
+            _weaponPreviewInstance = null;
+            DestroyLoadingTexture(ref _hudBarBgTex);
+            DestroyLoadingTexture(ref _hudBarFillTex);
+            DestroyLoadingTexture(ref _hudButtonNormal);
+            DestroyLoadingTexture(ref _hudButtonHover);
+            DestroyLoadingTexture(ref _hudButtonActive);
+            DestroyLoadingTexture(ref _hudButtonOpenNormal);
+            DestroyLoadingTexture(ref _hudButtonOpenHover);
+            DestroyLoadingTexture(ref _hudButtonOpenActive);
+            DestroyLoadingTexture(ref _hudSheetTex);
             if (_loadingLogoOwned) DestroyLoadingTexture(ref _loadingLogo);
             DestroyLoadingTexture(ref _loadingGlowAmber);
             DestroyLoadingTexture(ref _loadingGlowCyan);
@@ -3365,6 +3819,7 @@ namespace ChaosDoom.Runtime
         private void EnsureStyles()
         {
             if (_label is not null) return;
+            EnsureHudTextures();
 
             _label = new GUIStyle(GUI.skin.label)
             {
@@ -3398,25 +3853,164 @@ namespace ChaosDoom.Runtime
                 wordWrap = false
             };
 
-            _weaponLabel = new GUIStyle(_small)
-            {
-                fontSize = 17,
-                fontStyle = FontStyle.Bold,
-                wordWrap = false,
-                normal = { textColor = new Color(1f, 0.90f, 0.66f) }
-            };
-
-            _menuHudButton = new GUIStyle(GUI.skin.button)
-            {
-                fontSize = 13,
-                fontStyle = FontStyle.Bold
-            };
-
             _pauseButton = new GUIStyle(GUI.skin.button)
             {
                 fontSize = 18,
                 fontStyle = FontStyle.Bold
             };
+
+            _hudPillButton = new GUIStyle(GUI.skin.button)
+            {
+                fontSize = 16,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                border = new RectOffset(18, 18, 12, 12),
+                padding = new RectOffset(8, 8, 4, 4),
+                normal = { background = _hudButtonNormal!, textColor = ChaosDoomBrand.Cream },
+                hover = { background = _hudButtonHover!, textColor = Color.white },
+                active = { background = _hudButtonActive!, textColor = Color.white }
+            };
+
+            _hudPillButtonOpen = new GUIStyle(_hudPillButton)
+            {
+                normal = { background = _hudButtonOpenNormal!, textColor = ChaosDoomBrand.Ink },
+                hover = { background = _hudButtonOpenHover!, textColor = ChaosDoomBrand.Ink },
+                active = { background = _hudButtonOpenActive!, textColor = ChaosDoomBrand.Ink }
+            };
+
+            _hudBarText = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 19,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = ChaosDoomBrand.Cream }
+            };
+
+            _hudBarTextShadow = new GUIStyle(_hudBarText)
+            {
+                fontStyle = FontStyle.Normal,
+                normal = { textColor = new Color(0f, 0f, 0f, 0.55f) }
+            };
+
+            _hudBarTextSmall = new GUIStyle(_hudBarText)
+            {
+                fontSize = 14
+            };
+
+            _hudBarTextSmallShadow = new GUIStyle(_hudBarTextSmall)
+            {
+                fontStyle = FontStyle.Normal,
+                normal = { textColor = new Color(0f, 0f, 0f, 0.55f) }
+            };
+
+            _hudWeaponCaption = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = new Color(1f, 0.90f, 0.70f) }
+            };
+
+            _hudWeaponCaptionShadow = new GUIStyle(_hudWeaponCaption)
+            {
+                fontStyle = FontStyle.Normal,
+                normal = { textColor = new Color(0f, 0f, 0f, 0.78f) }
+            };
+
+            _scoreTitle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 17,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                normal = { textColor = ChaosDoomBrand.AmberHot }
+            };
+
+            _scoreHeader = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                normal = { textColor = ChaosDoomBrand.Muted }
+            };
+
+            _scoreHeaderRight = new GUIStyle(_scoreHeader)
+            {
+                alignment = TextAnchor.MiddleRight
+            };
+
+            _scoreRow = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = new Color(0.88f, 0.91f, 0.96f) }
+            };
+
+            _scoreRowRight = new GUIStyle(_scoreRow)
+            {
+                alignment = TextAnchor.MiddleRight
+            };
+
+            _scoreRowLocal = new GUIStyle(_scoreRow)
+            {
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = ChaosDoomBrand.AmberHot }
+            };
+
+            _scoreRowLocalRight = new GUIStyle(_scoreRowLocal)
+            {
+                alignment = TextAnchor.MiddleRight
+            };
+        }
+
+        private void EnsureHudTextures()
+        {
+            if (_hudTexturesReady) return;
+            _hudTexturesReady = true;
+
+            _hudSheetTex = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 1.6f,
+                new Color(0.072f, 0.098f, 0.154f, 0.95f),
+                new Color(0.026f, 0.038f, 0.066f, 0.97f),
+                new Color(0.38f, 0.50f, 0.66f, 0.52f), 0.08f);
+            _hudBarBgTex = ChaosDoomBrand.MakeGlossyRounded(64, 11f, 1.6f,
+                new Color(0.065f, 0.088f, 0.135f, 0.90f),
+                new Color(0.022f, 0.032f, 0.055f, 0.94f),
+                new Color(0.42f, 0.54f, 0.70f, 0.46f), 0.08f);
+            _hudBarFillTex = ChaosDoomBrand.MakeGlossyRounded(64, 9f, 0f,
+                Color.white, new Color(0.76f, 0.76f, 0.76f, 1f), Color.white, 0.22f);
+
+            _hudButtonNormal = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 1.5f,
+                new Color(0.115f, 0.155f, 0.235f, 0.96f),
+                new Color(0.050f, 0.070f, 0.115f, 0.98f),
+                new Color(0.42f, 0.53f, 0.68f, 0.48f), 0.14f);
+            _hudButtonHover = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2f,
+                new Color(0.170f, 0.220f, 0.320f, 1f),
+                new Color(0.075f, 0.100f, 0.160f, 1f),
+                new Color(ChaosDoomBrand.Amber.r, ChaosDoomBrand.Amber.g, ChaosDoomBrand.Amber.b, 0.92f), 0.18f);
+            _hudButtonActive = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2f,
+                new Color(0.220f, 0.260f, 0.340f, 1f),
+                new Color(0.110f, 0.130f, 0.190f, 1f),
+                new Color(ChaosDoomBrand.AmberHot.r, ChaosDoomBrand.AmberHot.g, ChaosDoomBrand.AmberHot.b, 0.96f), 0.18f);
+
+            _hudButtonOpenNormal = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2f,
+                new Color(0.240f, 0.800f, 0.900f, 0.98f),
+                new Color(0.100f, 0.520f, 0.680f, 1f),
+                new Color(0.780f, 0.980f, 1f, 0.96f), 0.24f);
+            _hudButtonOpenHover = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2f,
+                new Color(0.320f, 0.860f, 0.960f, 1f),
+                new Color(0.140f, 0.600f, 0.760f, 1f),
+                new Color(0.94f, 1f, 1f, 1f), 0.26f);
+            _hudButtonOpenActive = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2f,
+                new Color(0.170f, 0.700f, 0.800f, 1f),
+                new Color(0.070f, 0.430f, 0.570f, 1f),
+                new Color(0.700f, 0.950f, 1f, 1f), 0.18f);
         }
 
         private static string FormatClock(float seconds)
