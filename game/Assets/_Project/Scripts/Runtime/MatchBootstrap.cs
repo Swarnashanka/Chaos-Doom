@@ -89,6 +89,36 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _menuHudButton;
         private GUIStyle? _pauseButton;
 
+        private Texture2D? _loadingLogo;
+        private bool _loadingLogoOwned;
+        private Texture2D? _loadingArt;
+        private Texture2D? _loadingGlowAmber;
+        private Texture2D? _loadingGlowCyan;
+        private Texture2D? _loadingBg;
+        private Texture2D? _loadingVignette;
+        private Texture2D? _loadingGrid;
+        private Texture2D? _loadingHazard;
+        private Texture2D? _loadingSegOn;
+        private Texture2D? _loadingSegCyan;
+        private Texture2D? _loadingSegOff;
+        private Texture2D? _loadingCardTex;
+        private Texture2D? _loadingBottomFade;
+        private GUIStyle? _loadingCardStyle;
+        private GUIStyle? _loadingWordChaos;
+        private GUIStyle? _loadingWordDoom;
+        private GUIStyle? _loadingWordShadow;
+        private GUIStyle? _loadingTagline;
+        private GUIStyle? _loadingStatus;
+        private GUIStyle? _loadingStatusCenter;
+        private GUIStyle? _loadingDetailCenter;
+        private GUIStyle? _loadingTipTag;
+        private GUIStyle? _loadingTipText;
+        private GUIStyle? _loadingErrorHeading;
+        private GUIStyle? _loadingErrorText;
+        private GUIStyle? _loadingCornerLeft;
+        private GUIStyle? _loadingCornerRight;
+        private float _loadingStartedAt;
+
         private bool _paused;
         private bool _pendingPause;
         private bool _pendingResume;
@@ -208,6 +238,7 @@ namespace ChaosDoom.Runtime
             AppSettings.Initialize();
             Input.multiTouchEnabled = true;
             Application.targetFrameRate = 60;
+            _loadingStartedAt = Time.unscaledTime;
             _touch = new TouchControls();
             _sfx = gameObject.AddComponent<ProceduralSfx>();
             BuildWorld();
@@ -260,6 +291,25 @@ namespace ChaosDoom.Runtime
             }
 
             StartMatch(seed);
+
+            // Give the branded loading screen a beat to register on devices and
+            // in the editor instead of flashing for a single frame. Headless
+            // batch jobs skip it so automated runs stay snappy.
+            if (!Application.isBatchMode)
+            {
+                const float minimumSplashSeconds = 0.70f;
+                float elapsed = Time.unscaledTime - _loadingStartedAt;
+                if (elapsed < minimumSplashSeconds)
+                {
+                    float remaining = minimumSplashSeconds - elapsed;
+                    while (remaining > 0f)
+                    {
+                        remaining -= Time.unscaledDeltaTime;
+                        yield return null;
+                    }
+                }
+            }
+
             _ready = true;
 
             // Backend login is non-blocking: the match is already playable if
@@ -2264,10 +2314,7 @@ namespace ChaosDoom.Runtime
 
             if (!_ready || _simulation is null)
             {
-                GUI.Box(new Rect(12f, 12f, 460f, 60f), GUIContent.none);
-                GUI.Label(new Rect(24f, 24f, 440f, 36f),
-                    _loadError is null ? "Loading Chaos Doom content..." : $"Content error: {_loadError}",
-                    _small);
+                DrawLoadingScreen(viewW, viewH);
                 GUI.matrix = previousMatrix;
                 return;
             }
@@ -2754,6 +2801,422 @@ namespace ChaosDoom.Runtime
 
             if (state.IsReady) return "READY";
             return $"{state.Cooldown.RechargeRemaining:0.0}s";
+        }
+
+        // ------------------------------------------------------------------
+        // Branded pre-ready loading / error screen
+        // ------------------------------------------------------------------
+
+        private static readonly string[] LoadingTips =
+        {
+            "Cook grenades by holding the throw key, then release to arc them over cover.",
+            "Hold V to charge a heavy Rift Fist - light combos keep pressure on.",
+            "Aim for the head: every hero shares the same hitbox rules and headshot bonus.",
+            "Jetpack fuel refills on the ground. Bait a jump, then drop and re-engage.",
+            "The air slam hits everything beneath you - save it for crowded platforms."
+        };
+
+        private void EnsureLoadingStyles()
+        {
+            if (_loadingCardStyle is not null) return;
+
+            _loadingArt = ChaosDoomBrand.TryLoadLoadingArt();
+            Texture2D? prototypeLogo = ChaosDoomBrand.TryLoadLogo();
+            if (prototypeLogo is not null)
+            {
+                _loadingLogo = prototypeLogo;
+                _loadingLogoOwned = false;
+            }
+            else
+            {
+                _loadingLogo = ChaosDoomBrand.CreateEmblem(256);
+                _loadingLogoOwned = true;
+            }
+
+            _loadingBottomFade = ChaosDoomBrand.MakeVerticalGradient(64,
+                new Color(ChaosDoomBrand.Ink.r, ChaosDoomBrand.Ink.g, ChaosDoomBrand.Ink.b, 0f),
+                new Color(ChaosDoomBrand.Ink.r, ChaosDoomBrand.Ink.g, ChaosDoomBrand.Ink.b, 0.98f));
+            _loadingGlowAmber = ChaosDoomBrand.MakeRadialGlow(128,
+                new Color(ChaosDoomBrand.Amber.r, ChaosDoomBrand.Amber.g, ChaosDoomBrand.Amber.b, 0.85f));
+            _loadingGlowCyan = ChaosDoomBrand.MakeRadialGlow(128,
+                new Color(ChaosDoomBrand.Cyan.r, ChaosDoomBrand.Cyan.g, ChaosDoomBrand.Cyan.b, 0.80f));
+            _loadingBg = ChaosDoomBrand.MakeVerticalGradient(64,
+                ChaosDoomBrand.Ink,
+                new Color(0.030f, 0.048f, 0.082f, 1f));
+            _loadingVignette = ChaosDoomBrand.MakeVignette(128, 0.66f);
+            _loadingGrid = ChaosDoomBrand.MakeGrid(64, 0.055f);
+            _loadingHazard = ChaosDoomBrand.MakeStripes(32, 8,
+                new Color(ChaosDoomBrand.Amber.r, ChaosDoomBrand.Amber.g, ChaosDoomBrand.Amber.b, 0.88f));
+            _loadingSegOn = ChaosDoomBrand.MakeRounded(24, 5f, 0f,
+                new Color(ChaosDoomBrand.AmberHot.r, ChaosDoomBrand.AmberHot.g, ChaosDoomBrand.AmberHot.b, 1f),
+                new Color(ChaosDoomBrand.AmberHot.r, ChaosDoomBrand.AmberHot.g, ChaosDoomBrand.AmberHot.b, 1f));
+            _loadingSegCyan = ChaosDoomBrand.MakeRounded(24, 5f, 0f,
+                new Color(ChaosDoomBrand.Cyan.r, ChaosDoomBrand.Cyan.g, ChaosDoomBrand.Cyan.b, 1f),
+                new Color(ChaosDoomBrand.Cyan.r, ChaosDoomBrand.Cyan.g, ChaosDoomBrand.Cyan.b, 1f));
+            _loadingSegOff = ChaosDoomBrand.MakeRounded(24, 5f, 0f,
+                new Color(0.18f, 0.23f, 0.32f, 0.55f),
+                new Color(0.18f, 0.23f, 0.32f, 0.55f));
+            _loadingCardTex = ChaosDoomBrand.MakeRounded(64, 18f, 1.5f,
+                new Color(0.050f, 0.068f, 0.105f, 0.86f),
+                new Color(0.42f, 0.52f, 0.66f, 0.36f));
+
+            _loadingCardStyle = new GUIStyle(GUI.skin.box)
+            {
+                border = new RectOffset(18, 18, 18, 18),
+                padding = new RectOffset(20, 20, 16, 16),
+                normal = { background = _loadingCardTex }
+            };
+            _loadingWordChaos = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 58,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                clipping = TextClipping.Overflow,
+                alignment = TextAnchor.MiddleLeft,
+                normal = { textColor = ChaosDoomBrand.Cream }
+            };
+            _loadingWordDoom = new GUIStyle(_loadingWordChaos)
+            {
+                normal = { textColor = ChaosDoomBrand.Amber }
+            };
+            _loadingWordShadow = new GUIStyle(_loadingWordChaos)
+            {
+                normal = { textColor = new Color(0f, 0f, 0f, 0.55f) }
+            };
+            _loadingTagline = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = new Color(0.86f, 0.92f, 0.98f, 0.95f) }
+            };
+            _loadingStatus = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 21,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                alignment = TextAnchor.MiddleLeft,
+                normal = { textColor = ChaosDoomBrand.Cream }
+            };
+            _loadingStatusCenter = new GUIStyle(_loadingStatus)
+            {
+                fontSize = 20,
+                alignment = TextAnchor.MiddleCenter
+            };
+            _loadingDetailCenter = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                wordWrap = false,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = ChaosDoomBrand.Muted }
+            };
+            _loadingTipTag = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                normal = { textColor = ChaosDoomBrand.Amber }
+            };
+            _loadingTipText = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                wordWrap = true,
+                normal = { textColor = ChaosDoomBrand.Cream }
+            };
+            _loadingErrorHeading = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 25,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                normal = { textColor = ChaosDoomBrand.Danger }
+            };
+            _loadingErrorText = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                wordWrap = true,
+                normal = { textColor = ChaosDoomBrand.Cream }
+            };
+            _loadingCornerLeft = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                alignment = TextAnchor.MiddleLeft,
+                normal = { textColor = new Color(ChaosDoomBrand.Muted.r, ChaosDoomBrand.Muted.g, ChaosDoomBrand.Muted.b, 0.85f) }
+            };
+            _loadingCornerRight = new GUIStyle(_loadingCornerLeft)
+            {
+                alignment = TextAnchor.MiddleRight
+            };
+        }
+
+        private static void DrawLoadingCover(Rect rect, Texture2D texture)
+        {
+            float texAspect = texture.width / (float)texture.height;
+            float rectAspect = rect.width / Mathf.Max(1f, rect.height);
+            Rect coords;
+            if (texAspect > rectAspect)
+            {
+                float w = rectAspect / texAspect;
+                coords = new Rect((1f - w) * 0.5f, 0f, w, 1f);
+            }
+            else
+            {
+                float h = texAspect / rectAspect;
+                coords = new Rect(0f, (1f - h) * 0.5f, 1f, h);
+            }
+
+            GUI.DrawTextureWithTexCoords(rect, texture, coords, true);
+        }
+
+        private void DrawLoadingSweep(float barX, float barY, float barW)
+        {
+            const int segmentCount = 18;
+            const float gap = 6f;
+            float segW = Mathf.Max(1f, (barW - gap * (segmentCount - 1)) / segmentCount);
+            float sweep = Mathf.Repeat(Time.unscaledTime * 0.85f, 1.55f) / 1.55f;
+            for (int i = 0; i < segmentCount; i++)
+            {
+                float segPos = (i + 0.5f) / segmentCount;
+                float lit = Mathf.Clamp01(1f - (sweep - segPos) * 1.4f);
+                if (sweep < segPos) lit = 0f;
+                bool cool = i < segmentCount / 2;
+                Texture2D? tex = lit > 0.02f ? (cool ? _loadingSegCyan : _loadingSegOn) : _loadingSegOff;
+                if (tex is null) continue;
+                Color segColor = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, lit > 0.02f ? Mathf.Lerp(0.35f, 1f, lit) : 0.75f);
+                GUI.DrawTexture(new Rect(barX + i * (segW + gap), barY, segW, 8f), tex);
+                GUI.color = segColor;
+            }
+        }
+
+        private void DrawLoadingScreen(float viewW, float viewH)
+        {
+            EnsureLoadingStyles();
+
+            bool hasArt = _loadingArt is not null;
+            if (hasArt)
+            {
+                // Prototype loading key art (logo + cast) with a bottom scrim for
+                // the live progress bar, status line and rotating gameplay tip.
+                DrawLoadingCover(new Rect(0f, 0f, viewW, viewH), _loadingArt!);
+                if (_loadingBottomFade is not null)
+                {
+                    GUI.DrawTexture(new Rect(0f, viewH * 0.60f, viewW, viewH * 0.40f), _loadingBottomFade);
+                }
+
+                if (_loadingVignette is not null)
+                {
+                    Color previous = GUI.color;
+                    GUI.color = new Color(1f, 1f, 1f, 0.70f);
+                    GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), _loadingVignette);
+                    GUI.color = previous;
+                }
+            }
+            else
+            {
+                // Fallback: deep ink backdrop with warm and cool brand glows, a
+                // faint grid and a vignette so the generated lockup sits center frame.
+                if (_loadingBg is not null)
+                {
+                    GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), _loadingBg);
+                }
+                else
+                {
+                    Color previous = GUI.color;
+                    GUI.color = ChaosDoomBrand.Ink;
+                    GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
+                    GUI.color = previous;
+                }
+
+                DrawLoadingGlow(new Rect(-viewH * 0.42f, viewH * 0.28f, viewH * 1.05f, viewH * 1.05f), _loadingGlowAmber, 0.32f);
+                DrawLoadingGlow(new Rect(viewW - viewH * 0.60f, -viewH * 0.42f, viewH * 1.05f, viewH * 1.05f), _loadingGlowCyan, 0.24f);
+
+                if (_loadingGrid is not null)
+                {
+                    Color previous = GUI.color;
+                    GUI.color = new Color(1f, 1f, 1f, 0.50f);
+                    GUI.DrawTextureWithTexCoords(new Rect(0f, 0f, viewW, viewH), _loadingGrid,
+                        new Rect(0f, 0f, viewW / 64f, viewH / 64f));
+                    GUI.color = previous;
+                }
+
+                if (_loadingVignette is not null)
+                {
+                    GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), _loadingVignette);
+                }
+
+                DrawLoadingStripes(new Rect(0f, 0f, viewW, 5f), 0.90f);
+                DrawLoadingStripes(new Rect(0f, viewH - 5f, viewW, 5f), 0.90f);
+            }
+
+            bool hasError = _loadError is not null;
+            float cx = viewW * 0.5f;
+            float barW = Mathf.Min(560f, viewW - 120f);
+            float barX = cx - barW * 0.5f;
+
+            // Centered emblem + wordmark fallback lockup when no art is present.
+            float logoSize = Mathf.Clamp(viewH * 0.19f, 96f, 136f);
+            const float wordW = 248f;
+            float lockupW = logoSize + 22f + wordW;
+            float lockupX = cx - lockupW * 0.5f;
+            float lockupY = viewH * 0.22f;
+
+            if (!hasArt)
+            {
+                if (_loadingLogo is not null)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 1.6f);
+                    if (_loadingGlowAmber is not null)
+                    {
+                        Color previous = GUI.color;
+                        GUI.color = new Color(1f, 1f, 1f, 0.40f + 0.18f * pulse);
+                        float pad = logoSize * 0.62f;
+                        GUI.DrawTexture(new Rect(lockupX - pad, lockupY - pad, logoSize + pad * 2f, logoSize + pad * 2f),
+                            _loadingGlowAmber);
+                        GUI.color = previous;
+                    }
+
+                    GUI.DrawTexture(new Rect(lockupX, lockupY, logoSize, logoSize), _loadingLogo, ScaleMode.ScaleToFit, true);
+                }
+
+                float textX = lockupX + logoSize + 22f;
+                float textY = lockupY + logoSize * 0.5f - 64f;
+                GUI.Label(new Rect(textX + 2f, textY + 4f, wordW, 60f), "CHAOS", _loadingWordShadow!);
+                GUI.Label(new Rect(textX, textY, wordW, 60f), "CHAOS", _loadingWordChaos!);
+                GUI.Label(new Rect(textX + 2f, textY + 56f, wordW, 60f), "DOOM", _loadingWordShadow!);
+                GUI.Label(new Rect(textX, textY + 52f, wordW, 60f), "DOOM", _loadingWordDoom!);
+
+                GUI.Label(new Rect(0f, lockupY + logoSize + 10f, viewW, 22f),
+                    ChaosDoomBrand.Tagline, _loadingTagline!);
+            }
+
+            float barY = hasArt ? viewH - 82f : lockupY + logoSize + 62f;
+
+            if (hasError)
+            {
+                if (hasArt)
+                {
+                    Color fadePrevious = GUI.color;
+                    GUI.color = new Color(0f, 0f, 0f, 0.58f);
+                    GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
+                    GUI.color = fadePrevious;
+                }
+
+                // Branded error card replacing the progress area.
+                float errW = Mathf.Min(720f, viewW - 80f);
+                float errH = 154f;
+                float errY = hasArt ? viewH * 0.5f - errH * 0.5f : barY - 4f;
+                var errRect = new Rect(cx - errW * 0.5f, errY, errW, errH);
+                GUI.Box(errRect, GUIContent.none, _loadingCardStyle!);
+
+                Color previous = GUI.color;
+                GUI.color = ChaosDoomBrand.Danger;
+                GUI.DrawTexture(new Rect(errRect.x + 20f, errRect.y + 20f, 5f, errH - 40f), Texture2D.whiteTexture);
+                GUI.color = previous;
+
+                GUI.Label(new Rect(errRect.x + 40f, errRect.y + 18f, errW - 64f, 32f),
+                    "COULD NOT LOAD CONTENT", _loadingErrorHeading!);
+                GUI.Label(new Rect(errRect.x + 40f, errRect.y + 56f, errW - 64f, 56f),
+                    _loadError ?? "Unknown content error.", _loadingErrorText!);
+                GUI.Label(new Rect(errRect.x + 40f, errRect.y + errH - 34f, errW - 64f, 20f),
+                    "Verify StreamingAssets/Data is present, then restart the game.", _loadingCornerLeft!);
+            }
+            else if (hasArt)
+            {
+                // Prototype-style gameplay tip card above the progress bar.
+                float cardW = Mathf.Min(700f, viewW - 72f);
+                float cardH = 68f;
+                var cardRect = new Rect(cx - cardW * 0.5f, viewH - 160f, cardW, cardH);
+                GUI.Box(cardRect, GUIContent.none, _loadingCardStyle!);
+
+                Color previous = GUI.color;
+                GUI.color = ChaosDoomBrand.Amber;
+                GUI.DrawTexture(new Rect(cardRect.x + 16f, cardRect.y + 12f, 4f, cardH - 24f), Texture2D.whiteTexture);
+                GUI.color = previous;
+
+                int tipIndex = Mathf.FloorToInt(Time.unscaledTime / 4.5f) % LoadingTips.Length;
+                GUI.Label(new Rect(cardRect.x + 32f, cardRect.y + 8f, cardW - 48f, 16f), "GAMEPLAY TIP", _loadingTipTag!);
+                GUI.Label(new Rect(cardRect.x + 32f, cardRect.y + 24f, cardW - 48f, 40f),
+                    LoadingTips[tipIndex], _loadingTipText!);
+
+                DrawLoadingSweep(barX, barY, barW);
+
+                int dots = 1 + Mathf.FloorToInt(Time.unscaledTime * 2f) % 3;
+                string loadingText = "LOADING ASSETS" + new string('.', dots);
+                GUI.Label(new Rect(0f, barY + 16f, viewW, 26f), loadingText, _loadingStatusCenter!);
+            }
+            else
+            {
+                DrawLoadingSweep(barX, barY, barW);
+
+                float statusY = barY + 26f;
+                GUI.Label(new Rect(0f, statusY, viewW, 28f), "PREPARING RIFTYARD ARENA", _loadingStatusCenter!);
+                GUI.Label(new Rect(0f, statusY + 28f, viewW, 22f),
+                    "Loading arenas, heroes, weapons and abilities...", _loadingDetailCenter!);
+
+                // Rotating field note card near the bottom.
+                float cardW = Mathf.Min(700f, viewW - 72f);
+                float cardH = 86f;
+                var cardRect = new Rect(cx - cardW * 0.5f, viewH - 128f, cardW, cardH);
+                GUI.Box(cardRect, GUIContent.none, _loadingCardStyle!);
+
+                Color previous = GUI.color;
+                GUI.color = ChaosDoomBrand.Amber;
+                GUI.DrawTexture(new Rect(cardRect.x + 20f, cardRect.y + 20f, 4f, cardH - 40f), Texture2D.whiteTexture);
+                GUI.color = previous;
+
+                int tipIndex = Mathf.FloorToInt(Time.unscaledTime / 4.5f) % LoadingTips.Length;
+                GUI.Label(new Rect(cardRect.x + 38f, cardRect.y + 16f, cardW - 60f, 16f), "GAMEPLAY TIP", _loadingTipTag!);
+                GUI.Label(new Rect(cardRect.x + 38f, cardRect.y + 36f, cardW - 60f, 40f),
+                    LoadingTips[tipIndex], _loadingTipText!);
+            }
+
+            GUI.Label(new Rect(28f, viewH - 34f, 360f, 18f),
+                "CHAOS DOOM  /  " + ChaosDoomBrand.VersionLabel, _loadingCornerLeft!);
+            GUI.Label(new Rect(viewW - 388f, viewH - 34f, 360f, 18f),
+                "RIFTYARD ARENA  /  HOTSPOT LAN - NO INTERNET", _loadingCornerRight!);
+        }
+
+        private static void DrawLoadingGlow(Rect rect, Texture2D? texture, float alpha)
+        {
+            if (texture is null) return;
+            Color previous = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTexture(rect, texture);
+            GUI.color = previous;
+        }
+
+        private void DrawLoadingStripes(Rect rect, float alpha)
+        {
+            if (_loadingHazard is null) return;
+            Color previous = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTextureWithTexCoords(rect, _loadingHazard, new Rect(0f, 0f, rect.width / 22f, 1f));
+            GUI.color = previous;
+        }
+
+        private void OnDestroy()
+        {
+            if (_loadingLogoOwned) DestroyLoadingTexture(ref _loadingLogo);
+            DestroyLoadingTexture(ref _loadingGlowAmber);
+            DestroyLoadingTexture(ref _loadingGlowCyan);
+            DestroyLoadingTexture(ref _loadingBg);
+            DestroyLoadingTexture(ref _loadingVignette);
+            DestroyLoadingTexture(ref _loadingGrid);
+            DestroyLoadingTexture(ref _loadingHazard);
+            DestroyLoadingTexture(ref _loadingSegOn);
+            DestroyLoadingTexture(ref _loadingSegCyan);
+            DestroyLoadingTexture(ref _loadingSegOff);
+            DestroyLoadingTexture(ref _loadingCardTex);
+            DestroyLoadingTexture(ref _loadingBottomFade);
+        }
+
+        private static void DestroyLoadingTexture(ref Texture2D? texture)
+        {
+            if (texture is not null) Destroy(texture);
+            texture = null;
         }
 
         private void EnsureStyles()

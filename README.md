@@ -362,7 +362,8 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
   touch HUD and buttons on a non-touch screen for testing.
 
 The build uses the custom template `Assets/WebGLTemplates/ChaosDoomMobile`
-(full-viewport canvas, loading screen, mobile "Tap to play" gate) and writes
+(full-viewport canvas, branded SVG lockup and loading screen with rotating
+field notes, mobile "Tap to play" gate, branded rotate overlay and favicon) and writes
 gzip-compressed files plus a JavaScript decompressor fallback
 (`PlayerSettings.WebGL.decompressionFallback = true`) so the static GitHub Pages
 host needs no special headers. `BuildScript.BuildWebGL` owns the WebGL player
@@ -393,12 +394,27 @@ player's selected hero is player-controlled; every other slot is a bot.
 - Enter or the REMATCH button starts another match on the result screen;
   MAIN MENU returns to the front-end
 
-**Front-end menu, landscape lock and graphics presets.**
+**Front-end menu, loading screens and brand identity.**
+The prototype shares one visual identity built from the approved prototype art
+in `Prototype Images for Chaos Doom/Menu_Logo`: the split ice-blue / orange-fire
+metallic **CHAOS DOOM** logo, the cinematic hero key art and the loading key
+art. Those images ship in `Resources/Branding` (Unity), in
+`WebGLTemplates/ChaosDoomMobile` (web shell), and in `docs/brand/`
+(`chaos-doom-logo.png`, `chaos-doom-keyart.jpg`, `chaos-doom-loading-art.jpg`).
+`ChaosDoomBrand.cs` holds the deep ink palette with amber, cyan and cream
+accents plus procedural glows, glass cards, grid/vignette backdrops and
+animated accents, with a procedural emblem fallback if a brand image is missing.
+
 `MainMenuBootstrap.cs` draws a landscape layout (720 logical units tall, the
-same scale as the HUD) with the live textured Riftyard arena behind it on a slow orbit
-camera: Play (solo vs bots, 4v4 TDM or 16-player FFA), Controls (desktop and
-touch reference), Graphics (Low / Medium / High), HOTSPOT LAN, and Quit on
-desktop. HOTSPOT LAN lets the player pick TDM or FFA, any hero from
+same scale as the HUD) with the prototype tank/fortress key art on the right
+and a dark glass sidebar on the left: Play (solo vs bots, 4v4 TDM or 16-player
+FFA), Controls (desktop and touch reference), Graphics (Low / Medium / High),
+HOTSPOT LAN, and Quit on desktop. The main page pairs the sidebar with a match
+briefing card on the open key art side. `MatchBootstrap` shows the prototype loading art with a
+bottom gameplay-tip card, a segmented ice-to-fire progress sweep and rotating
+field notes while `ContentCatalog.Prepare` runs; the WebGL loading/start/rotate
+overlays and favicon use the same logo, key art and loading art.
+HOTSPOT LAN lets the player pick TDM or FFA, any hero from
 `heroes.json`, a duration from 60 to 600 seconds (default 300), and a session
 name, then **HOST HOTSPOT** or **JOIN HOTSPOT** directly over the same Wi-Fi
 hotspot/local network with no internet or cloud service. Joining accepts a typed

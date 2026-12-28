@@ -833,9 +833,20 @@ gameplay rewrite.
 
 Verified in batch mode:
 
-- EditMode: 38/38 tests (core simulation, combat depth, replication, catalog loading and
+- Prototype front-end identity: `ChaosDoomBrand.cs` loads the approved
+  prototype logo, hero key art and loading art from `Resources/Branding` and
+  generates glows, rounded glass cards, grid, hazard stripes and gradients as
+  runtime textures shared by `MainMenuBootstrap` (menu, Controls, Graphics,
+  Hotspot LAN pages) and `MatchBootstrap` (pre-ready loading and error screen);
+  the procedural segmented-ring/star emblem remains as a fallback if an image is
+  missing. The same logo, key art and loading art ship in
+  `Assets/WebGLTemplates/ChaosDoomMobile` for `index.html` and `favicon.png`,
+  and are published in `docs/brand/`. The web template remains macro-compatible
+  with Unity's build placeholders; loading progress still drives `#bar-fill`
+  and `#status`, and all existing element IDs and handlers are preserved.
+- EditMode: 40/40 tests (core simulation, combat depth, replication, catalog loading and
   resolution, loadout construction, weapon assets).
-- PlayMode: 8 offline tests pass every run (auto-bootstrap creates eight
+- PlayMode: 9 offline tests pass every run (auto-bootstrap creates eight
   combatants and resolves every kit, human views and mounted weapons, Riftyard
   collision baking, sidearm swap/melee animation, touch buttons, menu flow). Three
   `[Explicit]` live-cloud probes cover plain Fusion connectivity, the

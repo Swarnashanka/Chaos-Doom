@@ -3,17 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#07080c">
+  <meta name="theme-color" content="#06080e">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Chaos Doom | Chaos Doom</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2307080c'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%23ff7a1a' stroke-width='8'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%233ad8ea'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="favicon.png">
   <style>
+    :root {
+      --ink: #06080e;
+      --ink-lift: #0e1320;
+      --cream: #f6f1e8;
+      --amber: #ff7a18;
+      --amber-hot: #ffc25c;
+      --cyan: #33b8ff;
+      --muted: #a3b4ca;
+      --danger: #ff544d;
+    }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: #07080c; color: #f4efe6;
+      overflow: hidden; background: var(--ink); color: var(--cream);
       font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
       touch-action: none; overscroll-behavior: none;
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -22,70 +32,208 @@
     #unity-canvas {
       position: fixed; inset: 0; display: block;
       width: 100vw; height: 100vh; height: 100dvh;
-      background: #07080c; outline: none; touch-action: none;
+      background: var(--ink); outline: none; touch-action: none;
     }
+    .brand-logo {
+      display: block; width: clamp(190px, 42vw, 340px); height: auto;
+      filter: drop-shadow(0 0 24px rgba(47, 155, 255, 0.28)) drop-shadow(0 10px 20px rgba(0, 0, 0, 0.65));
+    }
+
     .overlay {
       position: fixed; inset: 0; z-index: 20;
-      display: flex; align-items: center; justify-content: center; text-align: center;
-      background: radial-gradient(120% 90% at 50% 40%, #161a27 0%, #07080c 70%);
+      display: flex; align-items: flex-end; justify-content: center; text-align: center;
+      padding: 24px;
+      background:
+        radial-gradient(60% 70% at 18% 78%, rgba(255, 122, 24, 0.18), transparent 65%),
+        radial-gradient(55% 65% at 84% 16%, rgba(47, 155, 255, 0.16), transparent 65%),
+        radial-gradient(120% 95% at 50% 42%, #121a2c 0%, #080b14 58%, var(--ink) 100%);
+      background-position: center;
+      background-size: cover;
+      background-repeat: no-repeat;
     }
+    #loading {
+      background-image:
+        linear-gradient(180deg, rgba(6, 8, 14, 0.18) 0%, rgba(6, 8, 14, 0) 32%, rgba(6, 8, 14, 0.72) 72%, rgba(6, 8, 14, 0.96) 100%),
+        url("loading-art.jpg");
+      background-position: center top;
+    }
+    #start-overlay {
+      background:
+        radial-gradient(65% 80% at 26% 48%, rgba(18, 28, 48, 0.72), transparent 70%),
+        radial-gradient(120% 95% at 50% 42%, #121a2c 0%, #080b14 58%, var(--ink) 100%);
+      background-position: center;
+      background-size: cover;
+      background-repeat: no-repeat;
+    }
+    .start-art {
+      position: absolute; top: 0; right: 0; bottom: 0; width: 60%;
+      z-index: 0; pointer-events: none; overflow: hidden;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 30%, #000 100%);
+      mask-image: linear-gradient(to right, transparent 0%, #000 30%, #000 100%);
+    }
+    .start-art img {
+      display: block; width: 100%; height: 100%;
+      object-fit: cover; object-position: center; opacity: 0.94;
+    }
+    .start-art::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(6, 8, 14, 0.12), rgba(6, 8, 14, 0.46));
+    }
+    .overlay::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(246, 241, 232, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(246, 241, 232, 0.035) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(85% 85% at 50% 50%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(85% 85% at 50% 50%, #000 35%, transparent 100%);
+    }
+    .overlay::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      box-shadow: inset 0 0 180px 30px rgba(2, 4, 9, 0.82);
+    }
+    .hazard {
+      position: absolute; left: 0; right: 0; height: 5px; z-index: 2; opacity: 0.9;
+      background: repeating-linear-gradient(135deg, var(--amber) 0 10px, transparent 10px 22px);
+    }
+    .hazard.top { top: 0; }
+    .hazard.bottom { bottom: 0; }
     .hidden { display: none !important; }
-    .brand { width: min(86vw, 460px); padding: 12px; }
-    .logo {
-      font-size: clamp(34px, 9vw, 58px); font-weight: 900; letter-spacing: 0.06em; line-height: 1;
+
+    .brand { position: relative; z-index: 3; width: min(94vw, 760px); padding: 8px; }
+    #loading .brand { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: clamp(4px, 2vh, 20px); }
+    #start-overlay .brand {
+      width: min(94vw, 660px); display: flex; flex-direction: column; align-items: center;
+      margin: auto 0;
     }
-    .logo span { color: #ff7a1a; }
     .tagline {
-      margin-top: 10px; font-size: clamp(12px, 3vw, 15px); letter-spacing: 0.08em;
-      text-transform: uppercase; color: #9fb2c4;
+      font-size: clamp(11px, 2.8vw, 14px); font-weight: 700;
+      letter-spacing: 0.16em; text-transform: uppercase; color: #d7e2f0;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
     }
+    .tagline .sep { color: var(--cyan); margin: 0 8px; }
+
     .bar {
-      margin: 26px auto 10px; width: 100%; height: 10px; border-radius: 999px;
-      background: rgba(255, 255, 255, 0.09); overflow: hidden;
+      position: relative; margin: 0 auto; width: 100%; height: 10px;
+      border-radius: 999px; background: rgba(246, 241, 232, 0.10);
+      border: 1px solid rgba(246, 241, 232, 0.16);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
     }
     #bar-fill {
       width: 0%; height: 100%; border-radius: 999px;
-      background: linear-gradient(90deg, #ff7a1a, #3ad8ea);
+      background: linear-gradient(90deg, var(--cyan), #8fd4ff 38%, var(--amber) 72%, var(--amber-hot));
+      box-shadow: 0 0 18px rgba(255, 138, 40, 0.55);
       transition: width 0.15s ease-out;
     }
-    #status { font-size: clamp(12px, 3vw, 15px); color: #c9d3df; min-height: 20px; }
+    .bar::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(6, 8, 14, 0.55) 18px 22px);
+    }
+    #status {
+      font-size: clamp(12px, 3vw, 14px); font-weight: 700; letter-spacing: 0.12em;
+      text-transform: uppercase; color: #dce6f2; min-height: 20px;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+    }
     #reload-button {
-      margin-top: 14px; padding: 10px 22px; border-radius: 999px; border: 0;
-      background: #ff7a1a; color: #120a04; font-weight: 800; font-size: 15px; cursor: pointer;
+      margin-top: 4px; padding: 12px 26px; border-radius: 999px; border: 0;
+      background: linear-gradient(180deg, var(--amber-hot), var(--amber));
+      color: #1a0d02; font-weight: 900; font-size: 15px; letter-spacing: 0.08em;
+      cursor: pointer; box-shadow: 0 8px 26px rgba(255, 122, 24, 0.38);
+    }
+    .tip-card {
+      display: flex; align-items: flex-start; gap: 14px; text-align: left;
+      width: 100%; padding: 12px 16px;
+      border-radius: 14px; border: 1px solid rgba(163, 180, 202, 0.24);
+      background: rgba(9, 13, 22, 0.84);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(6px);
+    }
+    .tip-card .accent { width: 4px; align-self: stretch; border-radius: 4px; background: linear-gradient(180deg, var(--cyan), var(--amber)); }
+    .tip-card .tip-tag {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--amber-hot);
+    }
+    .tip-card .tip-text { margin-top: 3px; font-size: clamp(12px, 2.8vw, 14px); line-height: 1.4; color: var(--cream); }
+    .corners {
+      position: absolute; left: 0; right: 0; bottom: 14px; z-index: 3;
+      display: flex; justify-content: space-between; padding: 0 22px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
+      color: rgba(163, 180, 202, 0.82);
+    }
+
+    .start-kicker {
+      display: inline-block; margin-top: 12px; padding: 6px 14px; border-radius: 999px;
+      border: 1px solid rgba(47, 155, 255, 0.5); background: rgba(47, 155, 255, 0.10);
+      font-size: 11px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase;
+      color: #8fd4ff;
     }
     #start-button {
-      margin-top: 26px; padding: 18px 36px; border-radius: 999px; border: 0;
-      background: linear-gradient(90deg, #ff7a1a, #ffb03a); color: #140b04;
-      font-weight: 900; font-size: clamp(18px, 5vw, 24px); letter-spacing: 0.08em;
-      box-shadow: 0 10px 40px rgba(255, 122, 26, 0.4); cursor: pointer;
-      animation: pulse 1.6s ease-in-out infinite;
+      display: inline-block; margin-top: 18px; padding: 16px 44px; border-radius: 999px; border: 0;
+      background: linear-gradient(180deg, #ffd27a, #ff8a1c 60%, #e85f08);
+      color: #1c0e02; font-weight: 900; font-size: clamp(19px, 5vw, 24px);
+      letter-spacing: 0.10em; cursor: pointer;
+      box-shadow: 0 12px 42px rgba(255, 122, 24, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      animation: pulse 1.7s ease-in-out infinite;
     }
-    @keyframes pulse { 50% { transform: scale(1.045); } }
+    @keyframes pulse { 50% { transform: scale(1.04); } }
     #start-overlay .hint {
-      margin-top: 18px; font-size: clamp(12px, 3.2vw, 14px); line-height: 1.5; color: #a9b6c6;
+      margin-top: 16px; font-size: clamp(12px, 3.2vw, 14px); line-height: 1.55; color: var(--muted);
     }
+    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+    .chip {
+      padding: 5px 11px; border-radius: 999px; font-size: 10px; font-weight: 800;
+      letter-spacing: 0.12em; text-transform: uppercase; color: var(--cream);
+      border: 1px solid rgba(163, 180, 202, 0.28); background: rgba(9, 13, 22, 0.72);
+    }
+    .chip.amber { border-color: rgba(255, 122, 24, 0.55); color: var(--amber-hot); }
+    .chip.cyan { border-color: rgba(47, 155, 255, 0.5); color: #8fd4ff; }
+
     #fs-button {
-      position: fixed; right: 10px; bottom: 8px; z-index: 15;
-      padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25);
-      background: rgba(7, 8, 12, 0.55); color: #dfe7ef; font-size: 12px; cursor: pointer;
-      opacity: 0.55;
+      position: fixed; right: 10px; bottom: 10px; z-index: 15;
+      padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(246, 241, 232, 0.25);
+      background: rgba(6, 8, 14, 0.62); color: #dfe7ef; font-size: 12px; cursor: pointer;
+      opacity: 0.55; letter-spacing: 0.06em;
     }
-    #fs-button:hover { opacity: 1; }
+    #fs-button:hover { opacity: 1; border-color: rgba(255, 122, 24, 0.6); }
     body.mobile #fs-button { display: none; }
+
     #rotate-overlay {
       position: fixed; inset: 0; z-index: 40; display: none;
       align-items: center; justify-content: center; text-align: center;
-      background: #07080c; padding: 24px;
+      padding: 24px;
+      background:
+        radial-gradient(60% 60% at 50% 38%, rgba(255, 122, 24, 0.16), transparent 65%),
+        var(--ink);
     }
+    #rotate-overlay .brand-logo { width: 180px; margin: 0 auto 18px; }
     #rotate-overlay .phone {
-      width: 46px; height: 78px; border: 4px solid #ff7a1a; border-radius: 10px;
+      width: 46px; height: 78px; border: 4px solid var(--amber); border-radius: 10px;
       margin: 0 auto 18px; animation: tilt 1.8s ease-in-out infinite;
+      box-shadow: 0 0 24px rgba(255, 122, 24, 0.35);
     }
     @keyframes tilt { 0%, 20% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
-    #rotate-overlay p { font-size: 17px; letter-spacing: 0.05em; color: #f4efe6; margin: 0; }
-    #rotate-overlay small { display: block; margin-top: 8px; color: #93a2b3; font-size: 13px; }
+    #rotate-overlay p {
+      font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--cream); margin: 0;
+    }
+    #rotate-overlay small { display: block; margin-top: 8px; color: var(--muted); font-size: 13px; }
     @media (orientation: portrait) {
       #rotate-overlay { display: flex; }
+    }
+    @media (max-height: 520px) {
+      .brand-logo { width: clamp(150px, 30vw, 240px); }
+      .bar { height: 8px; }
+      .tip-card { padding: 8px 12px; }
+      .tip-card .tip-text { font-size: 12px; }
+      .corners { display: none; }
+      .start-kicker { margin-top: 8px; }
+      #start-button { margin-top: 12px; padding: 12px 34px; }
+      #start-overlay .hint { margin-top: 10px; }
+      .chips { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #start-button, #rotate-overlay .phone { animation: none; }
     }
   </style>
 </head>
@@ -93,29 +241,52 @@
   <canvas id="unity-canvas" tabindex="-1"></canvas>
 
   <div id="loading" class="overlay">
+    <div class="hazard top"></div>
+    <div class="hazard bottom"></div>
     <div class="brand">
-      <div class="logo">CHAOS<span>DOOM</span></div>
-      <div class="tagline">The world ended. The party started.</div>
-      <div class="bar"><div id="bar-fill"></div></div>
+      <div class="tip-card">
+        <div class="accent"></div>
+        <div>
+          <div class="tip-tag">Gameplay Tip</div>
+          <div class="tip-text" id="tip-text">Cook grenades by holding the throw key, then release to arc them over cover.</div>
+        </div>
+      </div>
+      <div class="bar" role="progressbar" aria-label="Loading Chaos Doom"><div id="bar-fill"></div></div>
       <div id="status">Loading&hellip;</div>
       <button id="reload-button" class="hidden" type="button">Reload</button>
+    </div>
+    <div class="corners">
+      <span>Chaos Doom / Prototype 0.3</span>
+      <span>Riftyard Arena / Hotspot LAN - No Internet</span>
     </div>
   </div>
 
   <div id="start-overlay" class="overlay hidden">
+    <div class="start-art"><img src="keyart.jpg" alt=""></div>
+    <div class="hazard top"></div>
+    <div class="hazard bottom"></div>
     <div class="brand">
-      <div class="logo">CHAOS<span>DOOM</span></div>
-      <div class="tagline">Riftyard &middot; 4v4 Team Deathmatch</div>
-      <button id="start-button" type="button">TAP TO PLAY</button>
+      <img class="brand-logo" src="logo.png" alt="Chaos Doom">
+      <div class="start-kicker">Riftyard Arena &middot; 4v4 Team Deathmatch</div>
+      <div><button id="start-button" type="button">TAP TO PLAY</button></div>
       <div class="hint">
         Left thumb moves &middot; drag the right side to aim<br>
         Native fullscreen on phones &middot; landscape only
+      </div>
+      <div class="chips">
+        <span class="chip cyan">Hotspot LAN</span>
+        <span class="chip amber">No Internet</span>
+        <span class="chip">4 Heroes</span>
+        <span class="chip">16P FFA</span>
       </div>
     </div>
   </div>
 
   <div id="rotate-overlay">
-    <div>
+    <div class="hazard top"></div>
+    <div class="hazard bottom"></div>
+    <div class="brand">
+      <img class="brand-logo" src="logo.png" alt="Chaos Doom">
       <div class="phone"></div>
       <p>Rotate your device to landscape</p>
       <small>Chaos Doom is played in landscape.</small>
@@ -130,10 +301,26 @@
       var loading = document.querySelector("#loading");
       var status = document.querySelector("#status");
       var barFill = document.querySelector("#bar-fill");
+      var bar = barFill.parentElement;
       var reloadButton = document.querySelector("#reload-button");
       var startOverlay = document.querySelector("#start-overlay");
       var startButton = document.querySelector("#start-button");
       var fsButton = document.querySelector("#fs-button");
+      var tipText = document.querySelector("#tip-text");
+
+      var tips = [
+        "Cook grenades by holding the throw key, then release to arc them over cover.",
+        "Hold V to charge a heavy Rift Fist - light combos keep pressure on.",
+        "Aim for the head: every hero shares the same hitbox rules and headshot bonus.",
+        "Jetpack fuel refills on the ground. Bait a jump, then drop and re-engage.",
+        "The air slam hits everything beneath you - save it for crowded platforms."
+      ];
+      var tipIndex = 0;
+      var tipTimer = window.setInterval(function () {
+        if (!tipText || loading.classList.contains("hidden")) return;
+        tipIndex = (tipIndex + 1) % tips.length;
+        tipText.textContent = tips[tipIndex];
+      }, 4500);
 
       var userAgent = navigator.userAgent || "";
       var isMobileLike = /iPhone|iPad|iPod|Android|Mobile/i.test(userAgent) ||
@@ -154,8 +341,10 @@
       function showError(message) {
         loading.classList.remove("hidden");
         status.textContent = message;
-        barFill.style.background = "#ff4a3a";
+        barFill.style.background = "#ff544d";
+        barFill.style.boxShadow = "0 0 18px rgba(255, 84, 77, 0.55)";
         barFill.style.width = "100%";
+        bar.setAttribute("aria-valuenow", "100");
         reloadButton.classList.remove("hidden");
       }
 
@@ -209,11 +398,14 @@
       script.src = loaderUrl;
       script.onload = function () {
         createUnityInstance(canvas, config, function (progress) {
-          barFill.style.width = Math.round(progress * 100) + "%";
-          status.textContent = progress < 1 ? "Loading\u2026 " + Math.round(progress * 100) + "%" : "Starting\u2026";
+          var percent = Math.round(progress * 100);
+          barFill.style.width = percent + "%";
+          bar.setAttribute("aria-valuenow", String(percent));
+          status.textContent = progress < 1 ? "Loading\u2026 " + percent + "%" : "Starting\u2026";
         }).then(function (instance) {
           unityInstance = instance;
           loading.classList.add("hidden");
+          window.clearInterval(tipTimer);
           window.chaosDoomInstance = instance;
 
           if (isMobileLike) {

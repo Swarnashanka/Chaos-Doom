@@ -435,6 +435,48 @@ Boot
 - Team A: cyan/white. Team B: orange/red. Colorblind palettes: blue/yellow and magenta/green.
 - Skin colors cannot override team-color accents in ranked.
 
+#### 13.2.1 Prototype Brand and Menu Identity
+
+The current prototype uses a focused layer of the palette above so the front-end
+reads as one product without waiting for final production art:
+
+| Role | Color | Hex |
+|---|---|---|
+| Backdrop ink | Deep ink | `#06080E` |
+| Raised glass / cards | Ink lift | `#0E1320` |
+| Primary accent | Amber | `#FF7A1A` |
+| Accent highlight | Amber hot | `#FFC25C` |
+| Secondary / interactive | Cyan | `#33B8FF` |
+| Body text | Cream | `#F6F1E8` |
+| Secondary text | Muted slate | `#A3B4CA` |
+| Errors only | Danger | `#FF544D` |
+
+- **Logo mark:** the approved prototype logo (`docs/brand/chaos-doom-logo.png`,
+  derived from `Prototype Images for Chaos Doom/Menu_Logo/Logo (2).jpg`) - a
+  cracked metallic **CHAOS DOOM** wordmark split ice-blue on the left and
+  orange-fire on the right, with a shattered circular star ring and cyan diamond
+  core. The tagline reads "THE WORLD ENDED. THE PARTY STARTED."
+- **Key art:** a clean crop of the prototype tank/fortress key art from
+  `Cover Menu.jpg` (`docs/brand/chaos-doom-keyart.jpg`) fills the open side of
+  the main menu and sits behind the web start overlay; the top crop of the
+  prototype loading screen (`docs/brand/chaos-doom-loading-art.jpg`) fills the
+  match loading screen and web loading overlay. All three ship in
+  `game/Assets/_Project/Resources/Branding` and
+  `game/Assets/WebGLTemplates/ChaosDoomMobile`.
+- **Runtime rendering:** `ChaosDoomBrand.cs` loads the prototype images and
+  bakes radial glows, rounded glass surfaces, grid, hazard stripes and gradients
+  at runtime for IMGUI; `MainMenuBootstrap` and `MatchBootstrap` use them for the
+  menu, subpages, match briefing card and loading/error screen. If a brand image
+  is unavailable, a procedural segmented-ring/star emblem is generated as a
+  fallback. The WebGL shell references the same local image files for its
+  loading, start and rotate overlays and favicon, so no web request is needed
+  for the logo.
+- **Motion:** slow glow pulse, panel scanline, segmented ice-to-fire loading
+  sweep and rotating gameplay tips. Nothing blocks input or delays loading;
+  reduced motion stops CSS pulse/tilt animations on the web shell.
+- **Favicon:** a 64 px crop of the prototype logo (`favicon.png`) in both the
+  WebGL template and published `docs/play/` output.
+
 ### 13.3 Materials
 
 - Stylized PBR: broad roughness contrast, painted highlights, minimal micro-detail.
