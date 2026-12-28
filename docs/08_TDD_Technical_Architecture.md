@@ -835,10 +835,12 @@ Verified in batch mode:
 
 - Prototype front-end identity: `ChaosDoomBrand.cs` loads the approved
   prototype logo, hero key art and loading art from `Resources/Branding` and
-  generates glows, rounded glass cards, grid, hazard stripes and gradients as
-  runtime textures shared by `MainMenuBootstrap` (menu, Controls, Graphics,
-  Hotspot LAN pages) and `MatchBootstrap` (pre-ready loading and error screen);
-  the procedural segmented-ring/star emblem remains as a fallback if an image is
+  generates glows, glossy beveled cards/buttons (`MakeGlossyRounded`), rounded
+  tiles, horizontal/vertical scrims, grid, hazard stripes, gradients and a white
+  SDF icon set (`MakeIcon`, tinted with `GUI.color`) as runtime textures shared
+  by `MainMenuBootstrap` (game-lobby main page, Controls, Graphics, Hotspot LAN
+  pages) and `MatchBootstrap` (pre-ready loading and error screen); the
+  procedural segmented-ring/star emblem remains as a fallback if an image is
   missing. The same logo, key art and loading art ship in
   `Assets/WebGLTemplates/ChaosDoomMobile` for `index.html` and `favicon.png`,
   and are published in `docs/brand/`. The web template remains macro-compatible

@@ -457,22 +457,26 @@ reads as one product without waiting for final production art:
   orange-fire on the right, with a shattered circular star ring and cyan diamond
   core. The tagline reads "THE WORLD ENDED. THE PARTY STARTED."
 - **Key art:** a clean crop of the prototype tank/fortress key art from
-  `Cover Menu.jpg` (`docs/brand/chaos-doom-keyart.jpg`) fills the open side of
-  the main menu and sits behind the web start overlay; the top crop of the
-  prototype loading screen (`docs/brand/chaos-doom-loading-art.jpg`) fills the
-  match loading screen and web loading overlay. All three ship in
+  `Cover Menu.jpg` (`docs/brand/chaos-doom-keyart.jpg`) is full-bleed on the
+  right side of the main menu behind a left rail scrim and sits behind the web
+  start overlay; the top crop of the prototype loading screen
+  (`docs/brand/chaos-doom-loading-art.jpg`) fills the match loading screen and
+  web loading overlay. All three ship in
   `game/Assets/_Project/Resources/Branding` and
   `game/Assets/WebGLTemplates/ChaosDoomMobile`.
 - **Runtime rendering:** `ChaosDoomBrand.cs` loads the prototype images and
-  bakes radial glows, rounded glass surfaces, grid, hazard stripes and gradients
-  at runtime for IMGUI; `MainMenuBootstrap` and `MatchBootstrap` use them for the
-  menu, subpages, match briefing card and loading/error screen. If a brand image
-  is unavailable, a procedural segmented-ring/star emblem is generated as a
-  fallback. The WebGL shell references the same local image files for its
-  loading, start and rotate overlays and favicon, so no web request is needed
-  for the logo.
-- **Motion:** slow glow pulse, panel scanline, segmented ice-to-fire loading
-  sweep and rotating gameplay tips. Nothing blocks input or delays loading;
+  bakes radial glows, glossy beveled rounded cards/buttons (`MakeGlossyRounded`),
+  tiles, horizontal/vertical scrims, grid, hazard stripes, gradients and a
+  procedural single-colour SDF icon set (`MakeIcon`: play, user, crosshair,
+  gamepad, sliders, wifi, power, gear, chevrons, clock, shield, star, check)
+  at runtime for IMGUI; `MainMenuBootstrap` and `MatchBootstrap` use them for
+  the lobby menu, subpages, match briefing card and loading/error screen. If a
+  brand image is unavailable, a procedural segmented-ring/star emblem is
+  generated as a fallback. The WebGL shell references the same local image
+  files for its loading, start and rotate overlays and favicon, so no web
+  request is needed for the logo.
+- **Motion:** slow glow pulse behind PLAY, panel scanline, segmented ice-to-fire
+  loading sweep and rotating gameplay tips. Nothing blocks input or delays loading;
   reduced motion stops CSS pulse/tilt animations on the web shell.
 - **Favicon:** a 64 px crop of the prototype logo (`favicon.png`) in both the
   WebGL template and published `docs/play/` output.
@@ -997,13 +1001,20 @@ Construction notes:
 - Icons: thick strokes, 2 px minimum at 1×; tested at 24 px.
 
 **Implemented demo front-end (v0.2).** `MainMenuBootstrap` draws the front-end in the
-same 720-unit-tall landscape logical space as the HUD, over the live Riftyard arena on
-a slow orbit camera: title, **PLAY** (solo vs 7 bots), **CONTROLS** (desktop and touch
-reference), **GRAPHICS** and desktop **QUIT**. Controls use amber/cyan/cream on dark
-slate translucent panels matching the in-match HUD palette. During a match, **Esc** or
-the HUD **MENU** button opens a pause overlay (Resume, Restart Match, Main Menu), and
-the result screen offers Rematch / Main Menu. Returning to the menu destroys the match
-root so all match-spawned objects are cleaned up.
+same 720-unit-tall landscape logical space as the HUD as a game-lobby page: full-bleed
+prototype key art on the right blended into a dark left rail scrim, a top HUD
+(logo/strapline, version + graphics readout, profile plate with avatar / RECRUIT /
+LV 1 / XP bar, hotspot-or-offline status pill, gear shortcut to Graphics), a left rail
+with the selected-hero plate (arrow buttons, role, health/speed/difficulty), the
+MATCH SETUP strip (TDM 4v4, FFA 16P, TIME cycling 2 / 5 / 10 minutes), a large glossy
+amber **PLAY** button with pulsing glow and play/chevron icons, icon tiles for
+CONTROLS (desktop and touch reference), GRAPHICS (Low / Medium / High) and HOTSPOT LAN,
+plus desktop QUIT, and a compact lower-right Match Briefing card over the key art.
+Controls use glossy amber/cyan/cream surfaces on dark slate translucent panels matching
+the in-match HUD palette, with icons baked as white SDF textures and tinted per state.
+During a match, **Esc** or the HUD **MENU** button opens a pause overlay (Resume,
+Restart Match, Main Menu), and the result screen offers Rematch / Main Menu. Returning
+to the menu destroys the match root so all match-spawned objects are cleaned up.
 
 The whole game is landscape only. The front-end, pause overlay, touch controls and
 result screen all adapt to the logical viewport; portrait viewports show a rotate

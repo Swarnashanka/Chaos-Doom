@@ -97,6 +97,31 @@ namespace ChaosDoom.Runtime
         private Texture2D? _btnSelected;
         private Texture2D? _inputTex;
         private Texture2D? _inputFocusTex;
+        private Texture2D? _railScrim;
+        private Texture2D? _topFade;
+        private Texture2D? _playNormal;
+        private Texture2D? _playHover;
+        private Texture2D? _playActive;
+        private Texture2D? _tileNormal;
+        private Texture2D? _tileHover;
+        private Texture2D? _tileActive;
+        private Texture2D? _tileSelected;
+        private Texture2D? _hudPlateTex;
+        private Texture2D? _avatarTex;
+        private Texture2D? _barTex;
+        private Texture2D? _iconPlay;
+        private Texture2D? _iconUser;
+        private Texture2D? _iconCrosshair;
+        private Texture2D? _iconGamepad;
+        private Texture2D? _iconSliders;
+        private Texture2D? _iconWifi;
+        private Texture2D? _iconPower;
+        private Texture2D? _iconGear;
+        private Texture2D? _iconLeft;
+        private Texture2D? _iconRight;
+        private Texture2D? _iconClock;
+        private Texture2D? _iconShield;
+        private Texture2D? _iconStar;
 
         private GUIStyle? _titleCream;
         private GUIStyle? _titleAmber;
@@ -145,6 +170,22 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _hintCyan;
         private GUIStyle? _footer;
         private GUIStyle? _buttonHint;
+        private GUIStyle? _tileButton;
+        private GUIStyle? _playButtonStyle;
+        private GUIStyle? _modeButton;
+        private GUIStyle? _modeSelectedButton;
+        private GUIStyle? _tileLabel;
+        private GUIStyle? _tileSub;
+        private GUIStyle? _playTitle;
+        private GUIStyle? _playCaption;
+        private GUIStyle? _profileName;
+        private GUIStyle? _profileLevel;
+        private GUIStyle? _profileXp;
+        private GUIStyle? _hudPlateBox;
+        private GUIStyle? _eyebrowAmber;
+        private GUIStyle? _heroPlateName;
+        private GUIStyle? _heroPlateRole;
+        private GUIStyle? _heroPlateStats;
         private bool _stylesReady;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -228,6 +269,31 @@ namespace ChaosDoom.Runtime
             DestroyTexture(ref _btnSelected);
             DestroyTexture(ref _inputTex);
             DestroyTexture(ref _inputFocusTex);
+            DestroyTexture(ref _railScrim);
+            DestroyTexture(ref _topFade);
+            DestroyTexture(ref _playNormal);
+            DestroyTexture(ref _playHover);
+            DestroyTexture(ref _playActive);
+            DestroyTexture(ref _tileNormal);
+            DestroyTexture(ref _tileHover);
+            DestroyTexture(ref _tileActive);
+            DestroyTexture(ref _tileSelected);
+            DestroyTexture(ref _hudPlateTex);
+            DestroyTexture(ref _avatarTex);
+            DestroyTexture(ref _barTex);
+            DestroyTexture(ref _iconPlay);
+            DestroyTexture(ref _iconUser);
+            DestroyTexture(ref _iconCrosshair);
+            DestroyTexture(ref _iconGamepad);
+            DestroyTexture(ref _iconSliders);
+            DestroyTexture(ref _iconWifi);
+            DestroyTexture(ref _iconPower);
+            DestroyTexture(ref _iconGear);
+            DestroyTexture(ref _iconLeft);
+            DestroyTexture(ref _iconRight);
+            DestroyTexture(ref _iconClock);
+            DestroyTexture(ref _iconShield);
+            DestroyTexture(ref _iconStar);
         }
 
         private static void DestroyTexture(ref Texture2D? texture)
@@ -469,6 +535,11 @@ namespace ChaosDoom.Runtime
             _leftFade = ChaosDoomBrand.MakeHorizontalGradient(64,
                 new Color(Dark.r, Dark.g, Dark.b, 0.95f),
                 new Color(Dark.r, Dark.g, Dark.b, 0f));
+            _railScrim = ChaosDoomBrand.MakeHorizontalScrim(192,
+                new Color(Dark.r, Dark.g, Dark.b, 0.96f), 0.62f);
+            _topFade = ChaosDoomBrand.MakeVerticalGradient(64,
+                new Color(Dark.r, Dark.g, Dark.b, 0.88f),
+                new Color(Dark.r, Dark.g, Dark.b, 0f));
             _glowAmber = ChaosDoomBrand.MakeRadialGlow(128, new Color(Amber.r, Amber.g, Amber.b, 0.9f));
             _glowCyan = ChaosDoomBrand.MakeRadialGlow(128, new Color(Cyan.r, Cyan.g, Cyan.b, 0.85f));
             _vignette = ChaosDoomBrand.MakeVignette(128, 0.72f);
@@ -479,18 +550,75 @@ namespace ChaosDoom.Runtime
             _hazard = ChaosDoomBrand.MakeStripes(32, 8, new Color(Amber.r, Amber.g, Amber.b, 0.85f));
             _dotTex = ChaosDoomBrand.MakeRounded(16, 8f, 1f, Color.white, Color.white);
 
-            _panelTex = ChaosDoomBrand.MakeRounded(64, 22f, 1.6f,
-                new Color(0.032f, 0.044f, 0.072f, 0.94f),
-                new Color(0.34f, 0.44f, 0.58f, 0.45f));
-            _cardTex = ChaosDoomBrand.MakeRounded(64, 16f, 1.5f,
-                new Color(0.050f, 0.068f, 0.105f, 0.80f),
-                new Color(0.42f, 0.52f, 0.66f, 0.34f));
-            _cardSelectedTex = ChaosDoomBrand.MakeRounded(64, 16f, 2.2f,
-                new Color(0.045f, 0.130f, 0.160f, 0.92f),
-                new Color(Cyan.r, Cyan.g, Cyan.b, 0.95f));
-            _pillTex = ChaosDoomBrand.MakeRounded(32, 15f, 1.2f,
-                new Color(0.070f, 0.095f, 0.140f, 0.82f),
-                new Color(0.52f, 0.62f, 0.76f, 0.34f));
+            _panelTex = ChaosDoomBrand.MakeGlossyRounded(64, 22f, 1.6f,
+                new Color(0.072f, 0.098f, 0.154f, 0.95f),
+                new Color(0.026f, 0.038f, 0.066f, 0.97f),
+                new Color(0.38f, 0.50f, 0.66f, 0.52f), 0.08f);
+            _cardTex = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 1.5f,
+                new Color(0.082f, 0.110f, 0.170f, 0.87f),
+                new Color(0.032f, 0.046f, 0.076f, 0.91f),
+                new Color(0.40f, 0.51f, 0.66f, 0.42f), 0.10f);
+            _cardSelectedTex = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2.2f,
+                new Color(0.072f, 0.205f, 0.265f, 0.94f),
+                new Color(0.026f, 0.100f, 0.150f, 0.97f),
+                new Color(Cyan.r, Cyan.g, Cyan.b, 0.95f), 0.12f);
+            _pillTex = ChaosDoomBrand.MakeGlossyRounded(48, 16f, 1.2f,
+                new Color(0.086f, 0.116f, 0.172f, 0.90f),
+                new Color(0.034f, 0.050f, 0.082f, 0.93f),
+                new Color(0.50f, 0.61f, 0.76f, 0.42f), 0.08f);
+
+            _hudPlateTex = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 1.4f,
+                new Color(0.088f, 0.120f, 0.180f, 0.88f),
+                new Color(0.030f, 0.044f, 0.074f, 0.93f),
+                new Color(0.42f, 0.54f, 0.70f, 0.46f), 0.10f);
+            _avatarTex = ChaosDoomBrand.MakeRounded(64, 32f, 2.4f,
+                new Color(0.055f, 0.095f, 0.155f, 0.98f),
+                new Color(Cyan.r, Cyan.g, Cyan.b, 0.90f));
+            _barTex = ChaosDoomBrand.MakeRounded(32, 5f, 0f, Color.white, Color.white);
+
+            _tileNormal = ChaosDoomBrand.MakeGlossyRounded(64, 14f, 1.5f,
+                new Color(0.118f, 0.162f, 0.242f, 0.97f),
+                new Color(0.046f, 0.064f, 0.104f, 0.98f),
+                new Color(0.38f, 0.49f, 0.64f, 0.50f), 0.18f);
+            _tileHover = ChaosDoomBrand.MakeGlossyRounded(64, 14f, 2.0f,
+                new Color(0.185f, 0.245f, 0.355f, 1f),
+                new Color(0.072f, 0.096f, 0.152f, 1f),
+                new Color(Amber.r, Amber.g, Amber.b, 0.92f), 0.22f);
+            _tileActive = ChaosDoomBrand.MakeGlossyRounded(64, 14f, 2.0f,
+                new Color(0.255f, 0.285f, 0.365f, 1f),
+                new Color(0.102f, 0.122f, 0.184f, 1f),
+                new Color(Hot.r, Hot.g, Hot.b, 0.98f), 0.20f);
+            _tileSelected = ChaosDoomBrand.MakeGlossyRounded(64, 14f, 2.2f,
+                new Color(0.085f, 0.305f, 0.405f, 0.98f),
+                new Color(0.028f, 0.142f, 0.222f, 0.99f),
+                new Color(Cyan.r, Cyan.g, Cyan.b, 0.98f), 0.18f);
+
+            _playNormal = ChaosDoomBrand.MakeGlossyRounded(64, 22f, 2.4f,
+                new Color(1f, 0.660f, 0.155f, 1f),
+                new Color(0.960f, 0.330f, 0.050f, 1f),
+                new Color(1f, 0.880f, 0.560f, 0.98f), 0.28f);
+            _playHover = ChaosDoomBrand.MakeGlossyRounded(64, 22f, 2.4f,
+                new Color(1f, 0.745f, 0.250f, 1f),
+                new Color(1f, 0.405f, 0.080f, 1f),
+                new Color(1f, 0.960f, 0.760f, 1f), 0.30f);
+            _playActive = ChaosDoomBrand.MakeGlossyRounded(64, 22f, 2.4f,
+                new Color(0.900f, 0.470f, 0.080f, 1f),
+                new Color(0.820f, 0.245f, 0.025f, 1f),
+                new Color(1f, 0.780f, 0.420f, 1f), 0.22f);
+
+            _iconPlay = ChaosDoomBrand.MakeIcon(BrandIcon.Play);
+            _iconUser = ChaosDoomBrand.MakeIcon(BrandIcon.User);
+            _iconCrosshair = ChaosDoomBrand.MakeIcon(BrandIcon.Crosshair);
+            _iconGamepad = ChaosDoomBrand.MakeIcon(BrandIcon.Gamepad);
+            _iconSliders = ChaosDoomBrand.MakeIcon(BrandIcon.Sliders);
+            _iconWifi = ChaosDoomBrand.MakeIcon(BrandIcon.Wifi);
+            _iconPower = ChaosDoomBrand.MakeIcon(BrandIcon.Power);
+            _iconGear = ChaosDoomBrand.MakeIcon(BrandIcon.Gear);
+            _iconLeft = ChaosDoomBrand.MakeIcon(BrandIcon.ChevronLeft);
+            _iconRight = ChaosDoomBrand.MakeIcon(BrandIcon.ChevronRight);
+            _iconClock = ChaosDoomBrand.MakeIcon(BrandIcon.Clock);
+            _iconShield = ChaosDoomBrand.MakeIcon(BrandIcon.Shield);
+            _iconStar = ChaosDoomBrand.MakeIcon(BrandIcon.Star);
 
             _amberSolid = ChaosDoomBrand.MakeSolid(Amber);
             _cyanSolid = ChaosDoomBrand.MakeSolid(Cyan);
@@ -502,52 +630,66 @@ namespace ChaosDoom.Runtime
                 new Color(Cyan.r, Cyan.g, Cyan.b, 0.65f),
                 new Color(Cyan.r, Cyan.g, Cyan.b, 0f));
 
-            _btnNormal = ChaosDoomBrand.MakeRounded(64, 16f, 1.5f,
-                new Color(0.072f, 0.096f, 0.145f, 0.94f),
-                new Color(0.45f, 0.55f, 0.68f, 0.45f));
-            _btnHover = ChaosDoomBrand.MakeRounded(64, 16f, 2.0f,
-                new Color(0.112f, 0.148f, 0.215f, 0.98f),
-                new Color(Amber.r, Amber.g, Amber.b, 0.92f));
-            _btnActive = ChaosDoomBrand.MakeRounded(64, 16f, 2.0f,
-                new Color(0.162f, 0.192f, 0.255f, 1f),
-                new Color(Hot.r, Hot.g, Hot.b, 0.96f));
-            _btnSelected = ChaosDoomBrand.MakeRounded(64, 16f, 2.2f,
-                new Color(0.052f, 0.155f, 0.190f, 0.96f),
-                new Color(Cyan.r, Cyan.g, Cyan.b, 0.96f));
+            _btnNormal = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 1.5f,
+                new Color(0.115f, 0.155f, 0.235f, 0.96f),
+                new Color(0.050f, 0.070f, 0.115f, 0.98f),
+                new Color(0.42f, 0.53f, 0.68f, 0.48f), 0.14f);
+            _btnHover = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2.0f,
+                new Color(0.170f, 0.220f, 0.320f, 1f),
+                new Color(0.075f, 0.100f, 0.160f, 1f),
+                new Color(Amber.r, Amber.g, Amber.b, 0.92f), 0.18f);
+            _btnActive = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2.0f,
+                new Color(0.220f, 0.260f, 0.340f, 1f),
+                new Color(0.110f, 0.130f, 0.190f, 1f),
+                new Color(Hot.r, Hot.g, Hot.b, 0.96f), 0.18f);
+            _btnSelected = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 2.2f,
+                new Color(0.070f, 0.270f, 0.360f, 0.97f),
+                new Color(0.025f, 0.140f, 0.220f, 0.98f),
+                new Color(Cyan.r, Cyan.g, Cyan.b, 0.96f), 0.16f);
 
-            _btnPrimary = ChaosDoomBrand.MakeRounded(64, 18f, 2.0f,
-                new Color(1f, 0.480f, 0.100f, 0.98f),
-                new Color(1f, 0.780f, 0.400f, 0.95f));
-            _btnPrimaryHover = ChaosDoomBrand.MakeRounded(64, 18f, 2.0f,
-                new Color(1f, 0.580f, 0.200f, 1f),
-                new Color(1f, 0.920f, 0.680f, 1f));
-            _btnPrimaryActive = ChaosDoomBrand.MakeRounded(64, 18f, 2.0f,
-                new Color(0.900f, 0.390f, 0.060f, 1f),
-                new Color(1f, 0.740f, 0.440f, 1f));
+            _btnPrimary = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 2.0f,
+                new Color(1f, 0.620f, 0.150f, 1f),
+                new Color(0.940f, 0.320f, 0.045f, 1f),
+                new Color(1f, 0.870f, 0.560f, 0.98f), 0.26f);
+            _btnPrimaryHover = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 2.0f,
+                new Color(1f, 0.720f, 0.240f, 1f),
+                new Color(1f, 0.390f, 0.075f, 1f),
+                new Color(1f, 0.940f, 0.720f, 1f), 0.28f);
+            _btnPrimaryActive = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 2.0f,
+                new Color(0.880f, 0.460f, 0.080f, 1f),
+                new Color(0.820f, 0.245f, 0.025f, 1f),
+                new Color(1f, 0.760f, 0.420f, 1f), 0.20f);
 
-            _btnCyan = ChaosDoomBrand.MakeRounded(64, 18f, 2.0f,
-                new Color(0.190f, 0.760f, 0.850f, 0.98f),
-                new Color(0.780f, 0.980f, 1f, 0.96f));
-            _btnCyanHover = ChaosDoomBrand.MakeRounded(64, 18f, 2.0f,
-                new Color(0.270f, 0.840f, 0.930f, 1f),
-                new Color(0.940f, 1f, 1f, 1f));
-            _btnCyanActive = ChaosDoomBrand.MakeRounded(64, 18f, 2.0f,
-                new Color(0.130f, 0.650f, 0.750f, 1f),
-                new Color(0.700f, 0.950f, 1f, 1f));
+            _btnCyan = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 2.0f,
+                new Color(0.240f, 0.800f, 0.900f, 0.98f),
+                new Color(0.100f, 0.520f, 0.680f, 1f),
+                new Color(0.780f, 0.980f, 1f, 0.96f), 0.24f);
+            _btnCyanHover = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 2.0f,
+                new Color(0.320f, 0.860f, 0.960f, 1f),
+                new Color(0.140f, 0.600f, 0.760f, 1f),
+                new Color(0.940f, 1f, 1f, 1f), 0.26f);
+            _btnCyanActive = ChaosDoomBrand.MakeGlossyRounded(64, 18f, 2.0f,
+                new Color(0.170f, 0.700f, 0.800f, 1f),
+                new Color(0.070f, 0.430f, 0.570f, 1f),
+                new Color(0.700f, 0.950f, 1f, 1f), 0.18f);
 
-            _btnGhost = ChaosDoomBrand.MakeRounded(64, 16f, 1.3f,
-                new Color(0.048f, 0.062f, 0.092f, 0.55f),
-                new Color(0.45f, 0.55f, 0.68f, 0.32f));
-            _btnGhostHover = ChaosDoomBrand.MakeRounded(64, 16f, 1.6f,
-                new Color(0.100f, 0.122f, 0.170f, 0.85f),
-                new Color(1f, 0.660f, 0.360f, 0.78f));
+            _btnGhost = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 1.3f,
+                new Color(0.070f, 0.090f, 0.140f, 0.60f),
+                new Color(0.030f, 0.040f, 0.070f, 0.65f),
+                new Color(0.45f, 0.55f, 0.68f, 0.32f), 0.08f);
+            _btnGhostHover = ChaosDoomBrand.MakeGlossyRounded(64, 16f, 1.6f,
+                new Color(0.135f, 0.170f, 0.240f, 0.88f),
+                new Color(0.058f, 0.078f, 0.125f, 0.90f),
+                new Color(1f, 0.660f, 0.360f, 0.78f), 0.14f);
 
-            _inputTex = ChaosDoomBrand.MakeRounded(32, 10f, 1.4f,
-                new Color(0.022f, 0.032f, 0.052f, 0.94f),
-                new Color(0.42f, 0.52f, 0.65f, 0.42f));
-            _inputFocusTex = ChaosDoomBrand.MakeRounded(32, 10f, 2.0f,
-                new Color(0.026f, 0.045f, 0.072f, 0.98f),
-                new Color(Cyan.r, Cyan.g, Cyan.b, 0.96f));
+            _inputTex = ChaosDoomBrand.MakeGlossyRounded(32, 10f, 1.4f,
+                new Color(0.032f, 0.045f, 0.072f, 0.96f),
+                new Color(0.015f, 0.022f, 0.038f, 0.98f),
+                new Color(0.42f, 0.52f, 0.65f, 0.42f), 0.06f);
+            _inputFocusTex = ChaosDoomBrand.MakeGlossyRounded(32, 10f, 2.0f,
+                new Color(0.036f, 0.060f, 0.095f, 0.98f),
+                new Color(0.018f, 0.032f, 0.052f, 1f),
+                new Color(Cyan.r, Cyan.g, Cyan.b, 0.96f), 0.08f);
         }
 
         private void EnsureStyles()
@@ -844,6 +986,139 @@ namespace ChaosDoom.Runtime
             {
                 normal = { textColor = Amber }
             };
+
+            _eyebrowAmber = new GUIStyle(_eyebrow) { fontSize = 12, normal = { textColor = Amber } };
+
+            _hudPlateBox = new GUIStyle(GUI.skin.box)
+            {
+                border = new RectOffset(18, 18, 18, 18),
+                normal = { background = _hudPlateTex }
+            };
+            _tileButton = new GUIStyle(GUI.skin.button)
+            {
+                border = new RectOffset(16, 16, 16, 16),
+                padding = new RectOffset(0, 0, 0, 0),
+                normal = { background = _tileNormal },
+                hover = { background = _tileHover },
+                active = { background = _tileActive },
+                focused = { background = _tileNormal }
+            };
+            _playButtonStyle = new GUIStyle(GUI.skin.button)
+            {
+                border = new RectOffset(22, 22, 22, 22),
+                padding = new RectOffset(0, 0, 0, 0),
+                normal = { background = _playNormal },
+                hover = { background = _playHover },
+                active = { background = _playActive },
+                focused = { background = _playNormal }
+            };
+            _modeButton = new GUIStyle(GUI.skin.button)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                padding = new RectOffset(8, 8, 4, 4),
+                border = new RectOffset(14, 14, 14, 14),
+                clipping = TextClipping.Clip,
+                normal = { background = _tileNormal, textColor = Cream },
+                hover = { background = _tileHover, textColor = Color.white },
+                active = { background = _tileActive, textColor = Amber },
+                focused = { background = _tileNormal, textColor = Cream }
+            };
+            _modeSelectedButton = new GUIStyle(_modeButton)
+            {
+                normal = { background = _tileSelected, textColor = Color.white },
+                hover = { background = _tileSelected, textColor = Color.white },
+                active = { background = _tileSelected, textColor = Amber },
+                focused = { background = _tileSelected, textColor = Color.white }
+            };
+            _tileLabel = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = Cream }
+            };
+            _tileSub = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = Muted }
+            };
+            _playTitle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 46,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Overflow,
+                normal = { textColor = new Color(0.09f, 0.035f, 0.010f, 0.96f) }
+            };
+            _playCaption = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = new Color(0.20f, 0.080f, 0.015f, 0.82f) }
+            };
+            _profileName = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = Cream }
+            };
+            _profileLevel = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                normal = { textColor = Amber }
+            };
+            _profileXp = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = Muted }
+            };
+            _heroPlateName = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 28,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Overflow,
+                normal = { textColor = Cream }
+            };
+            _heroPlateRole = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = Amber }
+            };
+            _heroPlateStats = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                normal = { textColor = new Color(0.84f, 0.89f, 0.95f, 1f) }
+            };
         }
 
         // ------------------------------------------------------------------
@@ -1011,143 +1286,309 @@ namespace ChaosDoom.Runtime
 
         private void DrawMain(float viewW, float viewH)
         {
-            float panelW = Mathf.Clamp(viewW * 0.47f, 520f, 660f);
-            float x = 44f;
-            float contentW = panelW - x * 2f;
-            float top = 26f;
+            float railW = Mathf.Clamp(viewW * 0.38f, 450f, 520f);
+            float x = 30f;
+            float contentW = railW - x * 2f;
 
-            // Prototype key art fills the open side when present; otherwise the
-            // live textured Riftyard arena remains visible behind the menu.
+            // Full-bleed prototype key art on the right, faded into the dark
+            // rail scrim on the left. When the image is missing the live arena
+            // (rendered by the menu camera) stays visible behind the scrim.
             if (_keyArt is not null)
             {
                 Color bgPrevious = GUI.color;
-                GUI.color = new Color(Dark.r, Dark.g, Dark.b, 0.94f);
+                GUI.color = new Color(Dark.r, Dark.g, Dark.b, 1f);
                 GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
                 GUI.color = bgPrevious;
 
-                float artX = Mathf.Max(0f, panelW - 2f);
-                DrawCover(new Rect(artX, 0f, Mathf.Max(1f, viewW - artX), viewH), _keyArt, 0.5f, 0.35f);
+                float artX = Mathf.Max(0f, railW - 70f);
+                DrawCover(new Rect(artX, 0f, Mathf.Max(1f, viewW - artX), viewH), _keyArt, 0.56f, 0.42f);
+                if (_railScrim is not null)
+                {
+                    GUI.DrawTexture(new Rect(0f, 0f, railW + 200f, viewH), _railScrim);
+                }
             }
-
-            // Scrims keep the sidebar copy readable while the heroes stay bright
-            // on the right half, mirroring the prototype main menu composition.
-            if (_leftFade is not null)
+            else if (_leftFade is not null)
             {
-                GUI.DrawTexture(new Rect(0f, 0f, panelW + 210f, viewH), _leftFade);
+                GUI.DrawTexture(new Rect(0f, 0f, railW + 220f, viewH), _leftFade);
             }
 
-            DrawPattern(new Rect(0f, 0f, viewW, viewH), _keyArt is null ? 0.35f : 0.14f);
-            if (_bottomFade is not null) GUI.DrawTexture(new Rect(0f, viewH - 230f, viewW, 230f), _bottomFade);
+            DrawPattern(new Rect(0f, 0f, viewW, viewH), _keyArt is null ? 0.30f : 0.10f);
+            if (_topFade is not null) GUI.DrawTexture(new Rect(0f, 0f, viewW, 150f), _topFade);
+            if (_bottomFade is not null) GUI.DrawTexture(new Rect(0f, viewH - 190f, viewW, 190f), _bottomFade);
             if (_vignette is not null) GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), _vignette);
 
-            // Glass side panel with a subtle grid and split ice/fire edge accents.
-            if (_panelBox is not null)
-            {
-                GUI.Box(new Rect(-24f, -24f, panelW + 24f, viewH + 48f), GUIContent.none, _panelBox);
-            }
+            DrawTopHud(viewW);
 
-            DrawPattern(new Rect(0f, 0f, panelW, viewH), 0.55f);
-            Color previousColor = GUI.color;
-            GUI.color = new Color(Cyan.r, Cyan.g, Cyan.b, 0.85f);
-            if (_cyanSolid is not null) GUI.DrawTexture(new Rect(panelW - 3f, 0f, 3f, viewH * 0.5f), _cyanSolid);
-            GUI.color = new Color(Amber.r, Amber.g, Amber.b, 0.92f);
-            if (_amberSolid is not null) GUI.DrawTexture(new Rect(panelW - 3f, viewH * 0.5f, 3f, viewH * 0.5f), _amberSolid);
-            GUI.color = previousColor;
-
-            // Moving scanline inside the panel.
-            float scanY = Mathf.Repeat(Time.unscaledTime * 42f, viewH);
-            previousColor = GUI.color;
-            GUI.color = new Color(Cyan.r, Cyan.g, Cyan.b, 0.055f);
-            if (_cyanSolid is not null) GUI.DrawTexture(new Rect(0f, scanY, panelW - 3f, 2f), _cyanSolid);
-            GUI.color = previousColor;
-
-            // Prototype logo lockup: the supplied CHAOS DOOM mark already carries
-            // the metallic wordmark, so only the strapline and match summary sit
-            // beside it instead of repeating the title text.
-            float logoSize = 172f;
-            DrawEmblem(new Rect(x, top, logoSize, logoSize));
-            float textX = x + logoSize + 10f;
-            float textW = Mathf.Max(120f, panelW - 24f - textX);
-            DrawPillRight(panelW - 24f, top + 4f, ChaosDoomBrand.VersionLabel, Cyan, _pillLabel);
-
-            string tagline = ChaosDoomBrand.Tagline;
-            int splitIndex = tagline.IndexOf(". ", StringComparison.Ordinal);
-            string taglineA = splitIndex > 0 ? tagline.Substring(0, splitIndex + 1) : tagline;
-            string taglineB = splitIndex > 0 ? tagline.Substring(splitIndex + 2) : string.Empty;
-            GUI.Label(new Rect(textX, top + 46f, textW, 18f), "RIFTYARD ARENA", _eyebrow!);
-            GUI.Label(new Rect(textX, top + 68f, textW, 20f), Fit(taglineA, _tagline!, textW), _tagline);
-            if (!string.IsNullOrEmpty(taglineB))
-            {
-                GUI.Label(new Rect(textX, top + 87f, textW, 20f), Fit(taglineB, _tagline!, textW), _tagline);
-            }
-
-            GUI.Label(new Rect(textX, top + 116f, textW, 18f),
-                Fit($"{SelectedGameModeLabel.ToUpperInvariant()}  /  {MatchLaunchSettings.FormatDuration(_durationSeconds)}", _smallCaps!, textW),
-                _smallCaps);
-
-            DrawDivider(x, top + 190f, contentW, _dividerAmber, 0.9f);
-
-            // Primary CTA.
-            float by = top + 204f;
-            float primaryW = Mathf.Min(404f, contentW);
-            var playRect = new Rect(x, by, primaryW, 86f);
-            if (GUI.Button(playRect, "PLAY", _primaryButton!))
+            float y = 126f;
+            DrawHeroPlate(new Rect(x, y, contentW, 128f));
+            y += 138f;
+            DrawModeStrip(new Rect(x, y, contentW, 78f));
+            y += 90f;
+            if (DrawPlayButton(new Rect(x, y, contentW, 112f)))
             {
                 _pendingRole = "offline";
                 _pendingPlay = true;
             }
 
-            string playCaption = SelectedGameModeId == "mode.ffa" ? "16P FFA  >" : "SOLO VS BOTS  >";
-            GUI.Label(new Rect(playRect.x + 120f, playRect.y + 32f, playRect.width - 146f, 22f),
-                playCaption, _primaryCaption!);
+            y += 124f;
+            DrawNavTiles(new Rect(x, y, contentW, 112f));
 
-            by += 98f;
-            float halfW = (contentW - 12f) * 0.5f;
-            if (GUI.Button(new Rect(x, by, halfW, 48f), "CONTROLS", _button!))
+            DrawDivider(x, y + 132f, contentW, _dividerAmber, 0.65f);
+            GUI.Label(new Rect(x, y + 142f, contentW, 18f),
+                "ENTER  PLAY    /    CLICK OR TAP TO SELECT    /    " + ChaosDoomBrand.VersionLabel,
+                _footer!);
+
+            // Compact match briefing card pinned to the lower-right corner.
+            float cardW = Mathf.Clamp(viewW * 0.26f, 300f, 360f);
+            float cardH = 156f;
+            float cardX = viewW - cardW - 26f;
+            // Leave clearance for the web shell's fixed Fullscreen pill at the
+            // bottom-right corner of the viewport.
+            float cardY = viewH - cardH - 42f;
+            if (cardX > railW + 20f)
             {
-                _page = MenuPage.Controls;
+                DrawBriefingCard(new Rect(cardX, cardY, cardW, cardH));
             }
+        }
 
-            if (GUI.Button(new Rect(x + halfW + 12f, by, halfW, 48f), "GRAPHICS", _button!))
+        private void DrawTopHud(float viewW)
+        {
+            float x = 30f;
+            float top = 14f;
+            float logoSize = 84f;
+            DrawEmblem(new Rect(x, top, logoSize, logoSize), 0.85f);
+
+            float tx = x + logoSize + 4f;
+            GUI.Label(new Rect(tx, top + 12f, 230f, 18f), "RIFTYARD ARENA", _eyebrow!);
+            GUI.Label(new Rect(tx, top + 31f, 250f, 20f), "THE WORLD ENDED.", _tagline!);
+            GUI.Label(new Rect(tx, top + 49f, 250f, 20f), "THE PARTY STARTED.", _tagline!);
+            GUI.Label(new Rect(tx, top + 69f, 250f, 16f),
+                Fit(ChaosDoomBrand.VersionLabel + "  /  " + AppSettings.DisplayName(AppSettings.Graphics) + " GRAPHICS", _small!, 250f),
+                _small);
+
+            float right = viewW - 24f;
+            const float gearSize = 44f;
+            var gearRect = new Rect(right - gearSize, top + 18f, gearSize, gearSize);
+            if (GUI.Button(gearRect, GUIContent.none, _tileButton!))
             {
                 _page = MenuPage.Graphics;
             }
 
-            by += 60f;
-            var lanRect = new Rect(x, by, contentW, 54f);
-            if (GUI.Button(lanRect, "HOTSPOT LAN", _lanButton!))
+            DrawIcon(_iconGear, new Rect(gearRect.x + 10f, gearRect.y + 10f, 24f, 24f), Cream);
+            right -= gearSize + 10f;
+
+            bool networkingReady = NetworkBoot.IsAvailable;
+            string networkLabel = networkingReady ? "HOTSPOT LAN READY" : "OFFLINE BOT MATCH";
+            float pillW = Mathf.Ceil(_pillLabel!.CalcSize(new GUIContent(networkLabel)).x) + 44f;
+            DrawPill(new Rect(right - pillW, top + 23f, pillW, 34f), networkLabel,
+                networkingReady ? Cyan : Amber, _pillLabel);
+            right -= pillW + 10f;
+
+            const float profileW = 248f;
+            var profileRect = new Rect(right - profileW, top + 4f, profileW, 72f);
+            GUI.Box(profileRect, GUIContent.none, _hudPlateBox!);
+
+            if (_avatarTex is not null)
+            {
+                Color avatarPrevious = GUI.color;
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(profileRect.x + 10f, profileRect.y + 11f, 50f, 50f), _avatarTex, ScaleMode.ScaleToFit, true);
+                GUI.color = avatarPrevious;
+            }
+
+            DrawIcon(_iconUser, new Rect(profileRect.x + 21f, profileRect.y + 22f, 28f, 28f), Cream);
+
+            float px = profileRect.x + 70f;
+            float rightPad = profileRect.xMax - 12f;
+            GUI.Label(new Rect(px, profileRect.y + 8f, 130f, 20f), "RECRUIT", _profileName!);
+            GUI.Label(new Rect(rightPad - 70f, profileRect.y + 9f, 70f, 18f), "LV 1", _profileLevel!);
+
+            var barRect = new Rect(px, profileRect.y + 34f, rightPad - px, 8f);
+            if (_barTex is not null)
+            {
+                Color barPrevious = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.14f);
+                GUI.DrawTexture(barRect, _barTex, ScaleMode.StretchToFill, true);
+                GUI.color = Amber;
+                GUI.DrawTexture(new Rect(barRect.x, barRect.y, barRect.width * 0.18f, barRect.height), _barTex, ScaleMode.StretchToFill, true);
+                GUI.color = barPrevious;
+            }
+
+            GUI.Label(new Rect(px, profileRect.y + 46f, rightPad - px, 16f), "0 / 1000 XP  /  OPERATIVE", _profileXp!);
+        }
+
+        private void DrawHeroPlate(Rect rect)
+        {
+            GUI.Box(rect, GUIContent.none, _cardBox!);
+            Color previous = GUI.color;
+            GUI.color = new Color(Amber.r, Amber.g, Amber.b, 0.9f);
+            if (_amberSolid is not null) GUI.DrawTexture(new Rect(rect.x + 16f, rect.y, 62f, 3f), _amberSolid);
+            GUI.color = previous;
+
+            GUI.Label(new Rect(rect.x + 16f, rect.y + 11f, rect.width * 0.5f, 16f), "SELECTED HERO", _eyebrow!);
+
+            HeroEntryData? hero = SelectedHero;
+            string role = hero?.Role ?? "Tank";
+            float health = hero?.Health ?? 280f;
+            float speed = hero?.Speed ?? 5.6f;
+            int difficulty = hero?.Difficulty ?? 1;
+
+            int heroIndex = 0;
+            int heroCount = 1;
+            if (_heroCatalog is not null && _heroCatalog.Heroes.Count > 0)
+            {
+                heroCount = _heroCatalog.Heroes.Count;
+                for (int i = 0; i < heroCount; i++)
+                {
+                    if (string.Equals(_heroCatalog.Heroes[i].Id, _selectedHeroId, StringComparison.Ordinal))
+                    {
+                        heroIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            string roster = _heroCatalog is null ? "LOADING..." : $"{heroIndex + 1} / {heroCount}";
+            GUI.Label(new Rect(rect.xMax - 110f, rect.y + 11f, 94f, 16f), roster, _hintCyan!);
+
+            var leftRect = new Rect(rect.x + 12f, rect.y + 46f, 42f, 56f);
+            var rightRect = new Rect(rect.xMax - 54f, rect.y + 46f, 42f, 56f);
+            if (GUI.Button(leftRect, GUIContent.none, _tileButton!)) CycleHero(-1);
+            DrawIcon(_iconLeft, new Rect(leftRect.x + 11f, leftRect.y + 16f, 20f, 24f), Cream);
+            if (GUI.Button(rightRect, GUIContent.none, _tileButton!)) CycleHero(1);
+            DrawIcon(_iconRight, new Rect(rightRect.x + 11f, rightRect.y + 16f, 20f, 24f), Cream);
+
+            float cx = leftRect.xMax + 10f;
+            float cw = rightRect.x - 10f - cx;
+            GUI.Label(new Rect(cx, rect.y + 30f, cw, 34f), SelectedHeroName.ToUpperInvariant(), _heroPlateName!);
+            string roleLine = $"{role.ToUpperInvariant()}   /   DEFAULT KIT + M1 TAP";
+            GUI.Label(new Rect(cx, rect.y + 64f, cw, 16f), Fit(roleLine, _heroPlateRole!, cw), _heroPlateRole!);
+            string statLine = $"{health:0} HP   /   {speed:0.0} SPD   /   DIFF {difficulty}/5";
+            GUI.Label(new Rect(cx, rect.y + 90f, cw, 18f), Fit(statLine, _heroPlateStats!, cw), _heroPlateStats!);
+        }
+
+        private void DrawModeStrip(Rect rect)
+        {
+            GUI.Box(rect, GUIContent.none, _cardBox!);
+            GUI.Label(new Rect(rect.x + 14f, rect.y + 8f, 200f, 16f), "MATCH SETUP", _eyebrow!);
+            GUI.Label(new Rect(rect.xMax - 160f, rect.y + 8f, 146f, 16f), "CLICK TO CHANGE", _hintCyan!);
+
+            const float pad = 12f;
+            const float gap = 8f;
+            float bw = (rect.width - pad * 2f - gap * 2f) / 3f;
+            float by = rect.y + 30f;
+            const float bh = 38f;
+
+            bool tdmSelected = _selectedModeIndex == 0;
+            if (GUI.Button(new Rect(rect.x + pad, by, bw, bh), "TDM  4v4", tdmSelected ? _modeSelectedButton! : _modeButton!))
+            {
+                _selectedModeIndex = 0;
+            }
+
+            bool ffaSelected = _selectedModeIndex == 1;
+            if (GUI.Button(new Rect(rect.x + pad + bw + gap, by, bw, bh), "FFA  16P", ffaSelected ? _modeSelectedButton! : _modeButton!))
+            {
+                _selectedModeIndex = 1;
+            }
+
+            float timeX = rect.x + pad + (bw + gap) * 2f;
+            if (GUI.Button(new Rect(timeX, by, bw, bh), "TIME  " + MatchLaunchSettings.FormatDuration(_durationSeconds), _modeButton!))
+            {
+                _durationSeconds = NextDurationPreset(_durationSeconds);
+            }
+        }
+
+        private static float NextDurationPreset(float current)
+        {
+            float[] presets = { 120f, 300f, 600f };
+            for (int i = 0; i < presets.Length; i++)
+            {
+                if (Mathf.Approximately(current, presets[i])) return presets[(i + 1) % presets.Length];
+            }
+
+            if (current < 120f) return 120f;
+            if (current < 300f) return 300f;
+            if (current < 600f) return 600f;
+            return 120f;
+        }
+
+        private bool DrawPlayButton(Rect rect)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.1f);
+            if (_glowAmber is not null)
+            {
+                Color glowPrevious = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.20f + 0.10f * pulse);
+                GUI.DrawTexture(new Rect(rect.x - 42f, rect.y - 34f, rect.width + 84f, rect.height + 68f), _glowAmber);
+                GUI.color = glowPrevious;
+            }
+
+            bool pressed = GUI.Button(rect, GUIContent.none, _playButtonStyle!);
+            DrawIcon(_iconPlay, new Rect(rect.x + 24f, rect.y + rect.height * 0.5f - 21f, 42f, 42f),
+                new Color(0.09f, 0.035f, 0.010f, 0.94f));
+            GUI.Label(new Rect(rect.x + 78f, rect.y + 13f, rect.width - 150f, 56f), "PLAY", _playTitle!);
+            string caption = SelectedGameModeId == "mode.ffa"
+                ? "SOLO VS BOTS  /  16P FFA"
+                : "SOLO VS BOTS  /  4v4 TDM";
+            GUI.Label(new Rect(rect.x + 80f, rect.y + 72f, rect.width - 150f, 18f), caption, _playCaption!);
+            DrawIcon(_iconRight, new Rect(rect.xMax - 48f, rect.y + rect.height * 0.5f - 13f, 26f, 26f),
+                new Color(0.09f, 0.035f, 0.010f, 0.70f));
+            return pressed;
+        }
+
+        private void DrawNavTiles(Rect rect)
+        {
+#if UNITY_WEBGL
+            const int count = 3;
+#else
+            const int count = 4;
+#endif
+            const float gap = 10f;
+            float w = (rect.width - gap * (count - 1)) / count;
+            float tx = rect.x;
+
+            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconGamepad, "CONTROLS", "KEYBOARD / TOUCH", ChaosDoomBrand.CyanHot))
+            {
+                _page = MenuPage.Controls;
+            }
+
+            tx += w + gap;
+            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconSliders, "GRAPHICS", "VISUAL PRESET", Amber))
+            {
+                _page = MenuPage.Graphics;
+            }
+
+            tx += w + gap;
+            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconWifi, "HOTSPOT LAN", "NO INTERNET", Cyan))
             {
                 _page = MenuPage.Lan;
             }
 
-            GUI.Label(new Rect(lanRect.x + lanRect.width - 132f, lanRect.y + 18f, 112f, 20f),
-                "NO INTERNET", _buttonHint!);
-
 #if !UNITY_WEBGL
-            by += 66f;
-            if (GUI.Button(new Rect(x, by, 134f, 38f), "QUIT", _ghostButton!))
+            tx += w + gap;
+            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconPower, "QUIT", "EXIT GAME", new Color(1f, 0.62f, 0.56f, 1f)))
             {
                 _pendingQuit = true;
             }
 #endif
+        }
 
-            GUI.Label(new Rect(x, viewH - 34f, contentW, 20f),
-                "ENTER  PLAY    /    CLICK OR TAP TO SELECT    /    " + ChaosDoomBrand.VersionLabel,
-                _footer!);
+        private bool DrawIconTile(Rect rect, Texture2D? icon, string label, string sub, Color iconTint)
+        {
+            bool pressed = GUI.Button(rect, GUIContent.none, _tileButton!);
+            DrawIcon(icon, new Rect(rect.x + rect.width * 0.5f - 19f, rect.y + 14f, 38f, 38f), iconTint);
+            GUI.Label(new Rect(rect.x + 3f, rect.y + 60f, rect.width - 6f, 18f), label, _tileLabel!);
+            GUI.Label(new Rect(rect.x + 3f, rect.y + 80f, rect.width - 6f, 16f), Fit(sub, _tileSub!, rect.width - 6f), _tileSub!);
+            return pressed;
+        }
 
-            // Top-right connectivity pill.
-            bool networkingReady = NetworkBoot.IsAvailable;
-            string networkLabel = networkingReady ? "HOTSPOT LAN READY" : "OFFLINE BOT MATCH";
-            DrawPillRight(viewW - 28f, 30f, networkLabel, networkingReady ? Cyan : Amber, _pillLabel);
-
-            // Match briefing card on the open key art side.
-            float cardW = Mathf.Min(352f, viewW - panelW - 72f);
-            if (cardW >= 270f)
-            {
-                float cardX = viewW - cardW - 28f;
-                float cardY = viewH - 262f;
-                DrawBriefingCard(new Rect(cardX, cardY, cardW, 230f));
-            }
+        private void DrawIcon(Texture2D? icon, Rect rect, Color color)
+        {
+            if (icon is null) return;
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(rect, icon, ScaleMode.ScaleToFit, true);
+            GUI.color = previous;
         }
 
         private void DrawBriefingCard(Rect rect)
@@ -1155,8 +1596,8 @@ namespace ChaosDoom.Runtime
             GUI.Box(rect, GUIContent.none, _cardBox!);
 
             Color previous = GUI.color;
-            GUI.color = new Color(Amber.r, Amber.g, Amber.b, 0.85f);
-            if (_amberSolid is not null) GUI.DrawTexture(new Rect(rect.x + 20f, rect.y + 0f, 56f, 3f), _amberSolid);
+            GUI.color = new Color(Amber.r, Amber.g, Amber.b, 0.88f);
+            if (_amberSolid is not null) GUI.DrawTexture(new Rect(rect.x + 18f, rect.y + 0f, 58f, 3f), _amberSolid);
             GUI.color = previous;
 
             HeroEntryData? hero = SelectedHero;
@@ -1165,39 +1606,33 @@ namespace ChaosDoom.Runtime
             float speed = hero?.Speed ?? 5.6f;
             int difficulty = hero?.Difficulty ?? 1;
 
-            GUI.Label(new Rect(rect.x + 20f, rect.y + 16f, rect.width - 40f, 16f), "MATCH BRIEFING", _eyebrow!);
-            GUI.Label(new Rect(rect.x + rect.width - 140f, rect.y + 16f, 120f, 16f),
-                "RIFTYARD", _hintCyan!);
+            GUI.Label(new Rect(rect.x + 18f, rect.y + 12f, rect.width - 140f, 16f), "MATCH BRIEFING", _eyebrowAmber!);
+            GUI.Label(new Rect(rect.xMax - 126f, rect.y + 12f, 108f, 16f), "RIFTYARD", _hintCyan!);
 
-            GUI.Label(new Rect(rect.x + 20f, rect.y + 34f, rect.width - 150f, 40f),
-                SelectedHeroName.ToUpperInvariant(), _heroName!);
+            GUI.Label(new Rect(rect.x + 18f, rect.y + 28f, rect.width - 120f, 38f),
+                Fit(SelectedHeroName.ToUpperInvariant(), _heroName!, rect.width - 120f), _heroName!);
 
             if (_pillBox is not null)
             {
                 string roleText = role.ToUpperInvariant();
-                float roleW = Mathf.Max(70f, _pillLabel!.CalcSize(new GUIContent(roleText)).x + 30f);
-                Rect roleRect = new Rect(rect.x + rect.width - roleW - 18f, rect.y + 40f, roleW, 24f);
+                float roleW = Mathf.Max(66f, _pillLabel!.CalcSize(new GUIContent(roleText)).x + 30f);
+                Rect roleRect = new Rect(rect.xMax - roleW - 16f, rect.y + 34f, roleW, 24f);
                 GUI.Box(roleRect, GUIContent.none, _pillBox);
-                GUI.Label(new Rect(roleRect.x, roleRect.y, roleRect.width - 8f, roleRect.height),
-                    roleText, _heroRole);
+                GUI.Label(new Rect(roleRect.x, roleRect.y, roleRect.width, roleRect.height), roleText, _heroRole!);
             }
 
-            float statY = rect.y + 88f;
-            float colW = (rect.width - 40f) / 3f;
-            DrawStat(rect.x + 20f, statY, colW, "HEALTH", $"{health:0} HP");
-            DrawStat(rect.x + 20f + colW, statY, colW, "SPEED", $"{speed:0.0} M/S");
-            DrawStat(rect.x + 20f + colW * 2f, statY, colW, "DIFFICULTY", $"{difficulty} / 5");
+            float statY = rect.y + 68f;
+            float colW = (rect.width - 36f) / 3f;
+            DrawStat(rect.x + 18f, statY, colW, "HEALTH", $"{health:0} HP");
+            DrawStat(rect.x + 18f + colW, statY, colW, "SPEED", $"{speed:0.0} M/S");
+            DrawStat(rect.x + 18f + colW * 2f, statY, colW, "DIFFICULTY", $"{difficulty} / 5");
 
-            DrawDivider(rect.x + 20f, rect.y + 140f, rect.width - 40f, _dividerCyan, 0.75f);
+            DrawDivider(rect.x + 18f, rect.y + 112f, rect.width - 36f, _dividerCyan, 0.7f);
 
-            float rowY = rect.y + 152f;
-            string modeShort = SelectedGameModeId == "mode.ffa" ? "FFA 16P" : "TDM 4v4";
-            DrawStat(rect.x + 20f, rowY, colW, "MODE", modeShort, _statValue!);
-            DrawStat(rect.x + 20f + colW, rowY, colW, "TIMER", MatchLaunchSettings.FormatDuration(_durationSeconds), _statValue!);
-            DrawStat(rect.x + 20f + colW * 2f, rowY, colW, "GRAPHICS", AppSettings.DisplayName(AppSettings.Graphics), _statValue!);
-
-            GUI.Label(new Rect(rect.x + 20f, rect.y + 200f, rect.width - 40f, 18f),
-                Fit("Default kit + M1 Tap  /  Riftyard Arena", _small!, rect.width - 40f), _small);
+            string modeLine = (SelectedGameModeId == "mode.ffa" ? "FFA 16P" : "TDM 4v4")
+                + "  /  " + MatchLaunchSettings.FormatDuration(_durationSeconds);
+            GUI.Label(new Rect(rect.x + 18f, rect.y + 120f, rect.width - 130f, 18f), modeLine, _small);
+            GUI.Label(new Rect(rect.xMax - 112f, rect.y + 120f, 94f, 18f), "SOLO VS BOTS", _hintCyan!);
         }
 
         private void DrawStat(float x, float y, float width, string label, string value, GUIStyle? valueStyle = null)

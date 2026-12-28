@@ -402,15 +402,24 @@ art. Those images ship in `Resources/Branding` (Unity), in
 `WebGLTemplates/ChaosDoomMobile` (web shell), and in `docs/brand/`
 (`chaos-doom-logo.png`, `chaos-doom-keyart.jpg`, `chaos-doom-loading-art.jpg`).
 `ChaosDoomBrand.cs` holds the deep ink palette with amber, cyan and cream
-accents plus procedural glows, glass cards, grid/vignette backdrops and
-animated accents, with a procedural emblem fallback if a brand image is missing.
+accents plus procedural glows, glossy beveled cards/buttons, rounded tiles,
+grid/vignette backdrops, horizontal/vertical scrims and a single-colour SDF
+icon set, with a procedural emblem fallback if a brand image is missing.
 
-`MainMenuBootstrap.cs` draws a landscape layout (720 logical units tall, the
-same scale as the HUD) with the prototype tank/fortress key art on the right
-and a dark glass sidebar on the left: Play (solo vs bots, 4v4 TDM or 16-player
-FFA), Controls (desktop and touch reference), Graphics (Low / Medium / High),
-HOTSPOT LAN, and Quit on desktop. The main page pairs the sidebar with a match
-briefing card on the open key art side. `MatchBootstrap` shows the prototype loading art with a
+`MainMenuBootstrap.cs` draws a game-lobby landscape layout (720 logical units
+tall, the same scale as the HUD): the prototype tank/fortress key art is
+full-bleed on the right, faded into a dark rail scrim on the left. The top HUD
+carries the prototype logo and strapline, version/graphics readout, a profile
+plate (avatar, RECRUIT, LV 1, XP bar), the hotspot/offline status pill and a
+gear shortcut to Graphics. The left rail stacks a selected-hero plate with
+previous/next arrows and stats, a MATCH SETUP strip (TDM 4v4, 16P FFA and a
+TIME control cycling 2 / 5 / 10 minutes), a big glossy amber **PLAY** button
+with pulsing glow and play/chevron icons, and a row of icon tiles for
+Controls, Graphics, HOTSPOT LAN and (on desktop) Quit. A compact Match
+Briefing card sits in the lower-right corner over the key art with the hero's
+stats, role pill, mode, timer and SOLO VS BOTS label. Controls, Graphics and
+HOTSPOT LAN subpages keep their desktop/touch reference, Low / Medium / High
+quality presets and LAN host/join form. `MatchBootstrap` shows the prototype loading art with a
 bottom gameplay-tip card, a segmented ice-to-fire progress sweep and rotating
 field notes while `ContentCatalog.Prepare` runs; the WebGL loading/start/rotate
 overlays and favicon use the same logo, key art and loading art.

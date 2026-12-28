@@ -3,6 +3,25 @@ using UnityEngine;
 
 namespace ChaosDoom.Runtime
 {
+    /// <summary>Single-colour vector icons baked into textures for IMGUI buttons.</summary>
+    public enum BrandIcon
+    {
+        Play,
+        User,
+        Crosshair,
+        Gamepad,
+        Sliders,
+        Wifi,
+        Power,
+        Gear,
+        ChevronLeft,
+        ChevronRight,
+        Clock,
+        Shield,
+        Star,
+        Check
+    }
+
     /// <summary>
     /// Shared visual identity for the prototype: palette, typography constants,
     /// prototype branding images and procedural textures for UI surfaces.
@@ -215,6 +234,276 @@ namespace ChaosDoom.Runtime
             tex.SetPixels(pixels);
             tex.Apply();
             return tex;
+        }
+
+        /// <summary>
+        /// Rounded surface with a soft vertical gradient, top sheen and bottom
+        /// shade - the glossy game-button look used by the main menu tiles and CTA.
+        /// </summary>
+        public static Texture2D MakeGlossyRounded(int size, float radius, float borderPx, Color top, Color bottom, Color border, float sheen = 0.18f)
+        {
+            var tex = NewTexture(size, size, FilterMode.Bilinear);
+            var pixels = new Color[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y + 0.5f) / size;
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x + 0.5f - half;
+                    float py = y + 0.5f - half;
+                    float qx = Mathf.Abs(px) - (half - radius);
+                    float qy = Mathf.Abs(py) - (half - radius);
+                    float ox = Mathf.Max(qx, 0f);
+                    float oy = Mathf.Max(qy, 0f);
+                    float dist = Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
+                    float alpha = Mathf.Clamp01(0.5f - dist);
+
+                    Color fill = Color.Lerp(bottom, top, ny);
+                    float fillAlpha = fill.a;
+                    float highlight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.50f, 1f, ny)) * sheen;
+                    fill = Color.Lerp(fill, Color.white, highlight);
+                    float shade = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 0f, ny)) * (sheen * 0.75f);
+                    fill = Color.Lerp(fill, Color.black, shade);
+                    fill.a = fillAlpha;
+
+                    Color color = dist > -borderPx ? border : fill;
+                    color.a *= alpha;
+                    pixels[y * size + x] = color;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        /// <summary>
+        /// Horizontal colour wash that stays solid up to <paramref name="solidFraction"/>
+        /// and smoothly fades to transparent at the right edge.
+        /// </summary>
+        public static Texture2D MakeHorizontalScrim(int width, Color color, float solidFraction)
+        {
+            var tex = NewTexture(width, 1, FilterMode.Bilinear);
+            var pixels = new Color[width];
+            for (int x = 0; x < width; x++)
+            {
+                float t = width <= 1 ? 0f : x / (float)(width - 1);
+                float alpha = t <= solidFraction
+                    ? 1f
+                    : 1f - Mathf.SmoothStep(0f, 1f, (t - solidFraction) / Mathf.Max(0.0001f, 1f - solidFraction));
+                pixels[x] = new Color(color.r, color.g, color.b, color.a * alpha);
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static readonly Vector2[] IconPlayShape =
+        {
+            new Vector2(-0.36f, 0.50f),
+            new Vector2(-0.36f, -0.50f),
+            new Vector2(0.52f, 0f)
+        };
+
+        private static readonly Vector2[] IconShieldShape =
+        {
+            new Vector2(0f, 0.58f),
+            new Vector2(0.46f, 0.40f),
+            new Vector2(0.44f, -0.12f),
+            new Vector2(0f, -0.60f),
+            new Vector2(-0.44f, -0.12f),
+            new Vector2(-0.46f, 0.40f)
+        };
+
+        private static readonly Vector2[] IconStarShape = BuildStarPolygon();
+
+        /// <summary>
+        /// Bakes a crisp single-colour UI icon (white, tinted at draw time with
+        /// GUI.color) using signed-distance shapes so strokes stay clean at any size.
+        /// </summary>
+        public static Texture2D MakeIcon(BrandIcon icon, int size = 64)
+        {
+            var tex = NewTexture(size, size, FilterMode.Bilinear);
+            var pixels = new Color[size * size];
+            float pixel = 2f / size;
+            for (int y = 0; y < size; y++)
+            {
+                float py = ((y + 0.5f) / size) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float px = ((x + 0.5f) / size) * 2f - 1f;
+                    float distance = IconDistance(icon, px, py);
+                    float coverage = Coverage(distance, pixel);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, coverage);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Vector2[] BuildStarPolygon()
+        {
+            var points = new Vector2[10];
+            for (int i = 0; i < 10; i++)
+            {
+                float angle = Mathf.PI * 0.5f + i * Mathf.PI / 5f;
+                float radius = (i & 1) == 0 ? 0.62f : 0.27f;
+                points[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+            }
+
+            return points;
+        }
+
+        private static float IconDistance(BrandIcon icon, float px, float py)
+        {
+            switch (icon)
+            {
+                case BrandIcon.Play:
+                    return SdfPolygon(px + 0.04f, py, IconPlayShape);
+                case BrandIcon.User:
+                    return Union(
+                        SdCircle(px, py, 0f, 0.30f, 0.25f),
+                        SdBox(px, py, 0f, -0.26f, 0.44f, 0.34f, 0.26f));
+                case BrandIcon.Crosshair:
+                {
+                    float length = Mathf.Sqrt(px * px + py * py);
+                    float ring = Mathf.Abs(length - 0.40f) - 0.065f;
+                    float dot = length - 0.09f;
+                    float ticks = Union(
+                        Union(
+                            SdSegment(px, py, 0.30f, 0f, 0.66f, 0f, 0.055f),
+                            SdSegment(px, py, -0.30f, 0f, -0.66f, 0f, 0.055f)),
+                        Union(
+                            SdSegment(px, py, 0f, 0.30f, 0f, 0.66f, 0.055f),
+                            SdSegment(px, py, 0f, -0.30f, 0f, -0.66f, 0.055f)));
+                    return Union(Union(ring, dot), ticks);
+                }
+                case BrandIcon.Gamepad:
+                {
+                    float body = SdBox(px, py, 0f, -0.06f, 0.62f, 0.36f, 0.28f);
+                    float dpad = Union(
+                        SdBox(px, py, -0.30f, 0.04f, 0.055f, 0.19f, 0.02f),
+                        SdBox(px, py, -0.30f, 0.04f, 0.19f, 0.055f, 0.02f));
+                    float buttons = Union(
+                        SdCircle(px, py, 0.28f, 0.14f, 0.09f),
+                        SdCircle(px, py, 0.42f, -0.08f, 0.09f));
+                    return Subtract(body, Union(dpad, buttons));
+                }
+                case BrandIcon.Sliders:
+                {
+                    float lines = Union(
+                        Union(
+                            SdBox(px, py, 0f, 0.42f, 0.56f, 0.055f, 0.055f),
+                            SdBox(px, py, 0f, 0f, 0.56f, 0.055f, 0.055f)),
+                        SdBox(px, py, 0f, -0.42f, 0.56f, 0.055f, 0.055f));
+                    float knobs = Union(
+                        SdCircle(px, py, -0.22f, 0.42f, 0.16f),
+                        Union(
+                            SdCircle(px, py, 0.20f, 0f, 0.16f),
+                            SdCircle(px, py, -0.06f, -0.42f, 0.16f)));
+                    return Union(lines, knobs);
+                }
+                case BrandIcon.Wifi:
+                {
+                    float ox = px;
+                    float oy = py + 0.46f;
+                    float length = Mathf.Sqrt(ox * ox + oy * oy);
+                    float angle = Mathf.Atan2(oy, ox);
+                    float arcMask = (Mathf.Abs(angle - Mathf.PI * 0.5f) - 0.78f) * length;
+                    float arcs = Mathf.Max(Mathf.Abs(length - 0.34f) - 0.065f, arcMask);
+                    arcs = Union(arcs, Mathf.Max(Mathf.Abs(length - 0.58f) - 0.065f, arcMask));
+                    arcs = Union(arcs, Mathf.Max(Mathf.Abs(length - 0.82f) - 0.065f, arcMask));
+                    return Union(SdCircle(px, py, 0f, -0.46f, 0.115f), arcs);
+                }
+                case BrandIcon.Power:
+                {
+                    float length = Mathf.Sqrt(px * px + py * py);
+                    float ring = Mathf.Abs(length - 0.48f) - 0.085f;
+                    float angle = Mathf.Atan2(py, px);
+                    float gap = (Mathf.Abs(angle - Mathf.PI * 0.5f) - 0.46f) * length;
+                    float ringOpen = Mathf.Max(ring, -gap);
+                    return Union(ringOpen, SdSegment(px, py, 0f, 0.62f, 0f, 0.02f, 0.085f));
+                }
+                case BrandIcon.Gear:
+                {
+                    float outer = SdCircle(px, py, 0f, 0f, 0.44f);
+                    for (int k = 0; k < 8; k++)
+                    {
+                        float angle = k * Mathf.PI * 0.25f;
+                        float c = Mathf.Cos(angle);
+                        float s = Mathf.Sin(angle);
+                        float rx = px * c + py * s;
+                        float ry = -px * s + py * c;
+                        outer = Union(outer, SdBox(rx, ry, 0f, 0.46f, 0.105f, 0.115f, 0.045f));
+                    }
+
+                    return Subtract(outer, SdCircle(px, py, 0f, 0f, 0.18f));
+                }
+                case BrandIcon.ChevronLeft:
+                    return Union(
+                        SdSegment(px, py, 0.15f, 0.46f, -0.22f, 0f, 0.10f),
+                        SdSegment(px, py, -0.22f, 0f, 0.15f, -0.46f, 0.10f));
+                case BrandIcon.ChevronRight:
+                    return Union(
+                        SdSegment(px, py, -0.15f, 0.46f, 0.22f, 0f, 0.10f),
+                        SdSegment(px, py, 0.22f, 0f, -0.15f, -0.46f, 0.10f));
+                case BrandIcon.Clock:
+                {
+                    float length = Mathf.Sqrt(px * px + py * py);
+                    float ring = Mathf.Abs(length - 0.48f) - 0.075f;
+                    return Union(
+                        ring,
+                        Union(
+                            SdSegment(px, py, 0f, 0.05f, 0f, 0.32f, 0.06f),
+                            SdSegment(px, py, 0f, 0f, 0.24f, -0.04f, 0.06f)));
+                }
+                case BrandIcon.Shield:
+                    return SdfPolygon(px, py, IconShieldShape);
+                case BrandIcon.Star:
+                    return SdfPolygon(px, py, IconStarShape);
+                case BrandIcon.Check:
+                    return Union(
+                        SdSegment(px, py, -0.46f, 0.02f, -0.14f, -0.32f, 0.10f),
+                        SdSegment(px, py, -0.14f, -0.32f, 0.48f, 0.38f, 0.10f));
+                default:
+                    return 1f;
+            }
+        }
+
+        private static float Union(float a, float b) => Mathf.Min(a, b);
+
+        private static float Subtract(float a, float b) => Mathf.Max(a, -b);
+
+        private static float SdCircle(float px, float py, float cx, float cy, float radius)
+        {
+            float dx = px - cx;
+            float dy = py - cy;
+            return Mathf.Sqrt(dx * dx + dy * dy) - radius;
+        }
+
+        private static float SdBox(float px, float py, float cx, float cy, float hx, float hy, float radius)
+        {
+            float qx = Mathf.Abs(px - cx) - (hx - radius);
+            float qy = Mathf.Abs(py - cy) - (hy - radius);
+            float ox = Mathf.Max(qx, 0f);
+            float oy = Mathf.Max(qy, 0f);
+            return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
+        }
+
+        private static float SdSegment(float px, float py, float ax, float ay, float bx, float by, float halfWidth)
+        {
+            float ex = bx - ax;
+            float ey = by - ay;
+            float wx = px - ax;
+            float wy = py - ay;
+            float t = Mathf.Clamp01((wx * ex + wy * ey) / (ex * ex + ey * ey));
+            float dx = wx - ex * t;
+            float dy = wy - ey * t;
+            return Mathf.Sqrt(dx * dx + dy * dy) - halfWidth;
         }
 
         public static Texture2D MakeHorizontalGradient(int width, Color left, Color right)
