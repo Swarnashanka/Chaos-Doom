@@ -19,6 +19,9 @@ namespace ChaosDoom.Runtime
         /// <summary>Direction the sun light comes from (the skybox draws its disc there).</summary>
         public static readonly Quaternion SunRotation = Quaternion.Euler(42f, -38f, 0f);
 
+        /// <summary>Direction toward the cyan rift vortex in the storm sky (north, slightly east and high).</summary>
+        public static readonly Vector4 RiftVortexToward = new Vector4(0.30f, 0.46f, 0.84f, 0f);
+
         /// <summary>Unit vector pointing toward the sun from the arena.</summary>
         public static Vector4 SunToward
         {
@@ -55,6 +58,7 @@ namespace ChaosDoom.Runtime
             if (sky is not null)
             {
                 if (sky.HasProperty("_SunDir")) sky.SetVector("_SunDir", SunToward);
+                if (sky.HasProperty("_VortexDir")) sky.SetVector("_VortexDir", RiftVortexToward);
                 RenderSettings.skybox = sky;
                 RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
                 RenderSettings.defaultReflectionResolution = 64;
@@ -62,20 +66,21 @@ namespace ChaosDoom.Runtime
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.21f, 0.27f, 0.40f);
-            RenderSettings.ambientEquatorColor = new Color(0.15f, 0.18f, 0.25f);
-            RenderSettings.ambientGroundColor = new Color(0.065f, 0.075f, 0.105f);
+            RenderSettings.ambientSkyColor = new Color(0.18f, 0.24f, 0.33f);
+            RenderSettings.ambientEquatorColor = new Color(0.115f, 0.15f, 0.20f);
+            RenderSettings.ambientGroundColor = new Color(0.05f, 0.06f, 0.08f);
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.115f, 0.15f, 0.215f);
-            RenderSettings.fogDensity = 0.0085f;
+            RenderSettings.fogColor = new Color(0.095f, 0.13f, 0.18f);
+            RenderSettings.fogDensity = 0.0092f;
         }
 
         /// <summary>
         /// Creates the arena lighting rig under <paramref name="parent"/>: a
-        /// warm low sun that casts shadows, a cool sky fill and two cyan rift
-        /// glow lights (pit floor and overhead catwalk).
+        /// cool, low storm sun that casts shadows, a blue-grey sky fill, a red
+        /// compactor glow deep in the pit and a cyan rift light over the central
+        /// catwalk wheel.
         /// </summary>
         public static void CreateLighting(Transform parent)
         {
@@ -86,10 +91,10 @@ namespace ChaosDoom.Runtime
             sunGo.transform.rotation = SunRotation;
             Light sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.86f, 0.70f);
-            sun.intensity = 1.35f;
+            sun.color = new Color(1f, 0.84f, 0.70f);
+            sun.intensity = 1.2f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.82f;
+            sun.shadowStrength = 0.8f;
             sun.shadowBias = 0.05f;
             sun.shadowNormalBias = 0.35f;
 
@@ -98,22 +103,25 @@ namespace ChaosDoom.Runtime
             fillGo.transform.rotation = Quaternion.Euler(20f, 145f, 0f);
             Light fill = fillGo.AddComponent<Light>();
             fill.type = LightType.Directional;
-            fill.color = new Color(0.36f, 0.60f, 0.90f);
-            fill.intensity = 0.32f;
+            fill.color = new Color(0.36f, 0.58f, 0.86f);
+            fill.intensity = 0.4f;
             fill.shadows = LightShadows.None;
 
-            AddGlowLight(parent, "Pit Rift Light", new Vector3(0f, -3.1f, 0f), 2.4f, 22f);
-            AddGlowLight(parent, "Catwalk Rift Light", new Vector3(0f, 10.4f, 0f), 1.7f, 17f);
+            AddGlowLight(parent, "Pit Compactor Light", new Vector3(0f, -2.6f, 0f),
+                new Color(1f, 0.30f, 0.10f), 3.4f, 26f);
+            AddGlowLight(parent, "Catwalk Rift Light", new Vector3(0f, 11.6f, 0f),
+                new Color(0.28f, 0.84f, 0.96f), 1.8f, 26f);
         }
 
-        private static void AddGlowLight(Transform parent, string name, Vector3 localPosition, float intensity, float range)
+        private static void AddGlowLight(Transform parent, string name, Vector3 localPosition,
+            Color color, float intensity, float range)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPosition;
             Light light = go.AddComponent<Light>();
             light.type = LightType.Point;
-            light.color = new Color(0.30f, 0.86f, 0.94f);
+            light.color = color;
             light.intensity = intensity;
             light.range = range;
             light.shadows = LightShadows.None;

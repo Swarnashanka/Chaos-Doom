@@ -489,22 +489,28 @@ reads as one product without waiting for final production art:
 - No screen-space reflections on mobile; fake reflections with cubemap or gradient.
 - Dirt/grunge via vertex color or decals, not unique 4K textures.
 
-**Implemented demo arena art — Riftyard.** The Riftyard blockout is now dressed
-with a small procedural PBR set rather than flat colours, baked entirely into
-`Resources/Maps/Riftyard` (no downloads, no user-replaceable art): 13 Standard
-materials (concrete deck, painted steel, rust, four tinted corrugated container
-skins, yellow crane enamel, hazard chevrons, emissive rift, dark water, painted
-label), 22 generated 512–1024 px textures (albedo, OpenGL normal, mask with
-metallic/occlusion/smoothness, emission for the rift), world-space box-projected
-UVs at fixed per-material tile sizes, a custom dusk gradient skybox with a warm
-sunset band and sun disc, three-band ambient light, exponential-squared fog, a
-warm shadow-casting sun plus cool fill and two cyan rift glow lights. The rift
-emission pulses and the water normal scrolls at runtime. The original flat
-colours remain as an automatic fallback if the baked assets or the built-in
-Standard pipeline are unavailable. Source generators live in
-`game/ArtSource/maps/` (`riftyard_textures.py`, `riftyard_uv_export.py`); the
-Unity wiring is `Editor/RiftyardArtSetup.cs` (menu **Chaos Doom → Riftyard Art →
-Configure Textures and Materials**).
+**Implemented demo arena art — advanced Riftyard.** The advanced Riftyard arena
+(octagonal scrap rig, sunken compactor pit and ramps, central magnet crane with
+hanging containers, ring/spoke lanes, four sector decks and an elevated catwalk
+wheel) is generated procedurally by `game/ArtSource/maps/riftyard_blockout_build.py`
+and dressed with a small procedural PBR set rather than flat colours, baked
+entirely into `Resources/Maps/Riftyard` (no downloads, no user-replaceable
+art): 14 Standard materials (concrete deck, painted steel, rust, four tinted
+corrugated container skins, yellow crane enamel, hazard chevrons, emissive cyan
+rift, emissive hot-red pit, dark water, painted label), 22 generated 512–1024 px
+textures (albedo, OpenGL normal, mask with metallic/occlusion/smoothness,
+emission for the rift and pit), world-space box-projected UVs at fixed
+per-material tile sizes, a custom storm skybox with a layered cloud deck and a
+spiral cyan rift vortex to the north, three-band storm ambient light,
+exponential-squared fog, a cool shadow-casting sun plus blue sky fill, a red
+compactor glow under the pit and a cyan rift light over the catwalk wheel. The
+cyan rift and red pit emissions pulse at different rates and the water normal
+scrolls at runtime. The original flat colours remain as an automatic fallback
+if the baked assets or the built-in Standard pipeline are unavailable. Source
+generators live in `game/ArtSource/maps/` (`riftyard_blockout_build.py`,
+`riftyard_textures.py`, `riftyard_uv_export.py`); the Unity wiring is
+`Editor/RiftyardArtSetup.cs` (menu **Chaos Doom → Riftyard Art → Configure
+Textures and Materials**).
 
 ### 13.4 Character Art
 

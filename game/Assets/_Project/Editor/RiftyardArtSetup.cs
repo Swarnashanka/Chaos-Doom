@@ -171,6 +171,9 @@ namespace ChaosDoom.Editor
             CreateMaterial("M_RiftCyan", m => ConfigureLit(
                 m, white, "T_Rift_Albedo", null, 1f, null, 1f, 0f,
                 new Color(0.40f, 0.86f, 1.0f) * 2.0f, "T_Rift_Emission", 0.15f, 0.55f));
+            CreateMaterial("M_PitRed", m => ConfigureLit(
+                m, new Color(1.0f, 0.44f, 0.26f), "T_Rift_Albedo", null, 1f, null, 1f, 0f,
+                new Color(1.0f, 0.24f, 0.06f) * 2.8f, "T_Rift_Emission", 0.15f, 0.5f));
             CreateMaterial("M_VoidWater", m => ConfigureLit(
                 m, white, "T_Water_Albedo", "T_Water_Normal", 0.95f, null, 1f, 0f,
                 Color.black, null, 0.02f, 0.92f));
@@ -254,15 +257,21 @@ namespace ChaosDoom.Editor
             CreateMaterial("M_Sky", m =>
             {
                 m.shader = sky;
-                m.SetColor("_Zenith", new Color(0.030f, 0.048f, 0.105f, 1f));
-                m.SetColor("_Mid", new Color(0.075f, 0.115f, 0.215f, 1f));
-                m.SetColor("_Horizon", new Color(0.20f, 0.235f, 0.33f, 1f));
-                m.SetColor("_Glow", new Color(0.98f, 0.46f, 0.16f, 1f));
-                m.SetFloat("_GlowStrength", 0.85f);
-                m.SetColor("_Ground", new Color(0.028f, 0.040f, 0.062f, 1f));
-                m.SetColor("_SunColor", new Color(1.0f, 0.80f, 0.55f, 1f));
-                m.SetFloat("_SunSize", 0.0012f);
+                m.SetColor("_Zenith", new Color(0.022f, 0.035f, 0.070f, 1f));
+                m.SetColor("_Mid", new Color(0.065f, 0.095f, 0.155f, 1f));
+                m.SetColor("_Horizon", new Color(0.145f, 0.185f, 0.245f, 1f));
+                m.SetColor("_Glow", new Color(0.22f, 0.62f, 0.78f, 1f));
+                m.SetFloat("_GlowStrength", 0.52f);
+                m.SetColor("_Ground", new Color(0.024f, 0.036f, 0.055f, 1f));
+                m.SetColor("_SunColor", new Color(0.95f, 0.82f, 0.68f, 1f));
+                m.SetFloat("_SunSize", 0.0010f);
                 m.SetVector("_SunDir", ChaosDoom.Runtime.RiftyardArt.SunToward);
+                m.SetColor("_CloudColor", new Color(0.105f, 0.135f, 0.185f, 1f));
+                m.SetFloat("_CloudStrength", 0.68f);
+                m.SetColor("_VortexColor", new Color(0.24f, 0.84f, 1.0f, 1f));
+                m.SetVector("_VortexDir", ChaosDoom.Runtime.RiftyardArt.RiftVortexToward);
+                m.SetFloat("_VortexSize", 0.36f);
+                m.SetFloat("_VortexStrength", 1.45f);
             });
         }
 

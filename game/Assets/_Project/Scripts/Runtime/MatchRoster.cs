@@ -78,38 +78,39 @@ namespace ChaosDoom.Runtime
             else
             {
                 AddTeam(simulation, heroes, weapons, abilities, TeamAHeroes, TdmMatch.TeamA,
-                    spawnX: -18f, localHeroId: localHeroId);
-                AddTeam(simulation, heroes, weapons, abilities, TeamBHeroes, TdmMatch.TeamB, spawnX: 18f);
+                    spawnX: -27f, localHeroId: localHeroId);
+                AddTeam(simulation, heroes, weapons, abilities, TeamBHeroes, TdmMatch.TeamB, spawnX: 27f);
             }
             AddArenaPickups(simulation);
             return simulation;
         }
 
         /// <summary>
-        /// Pickup spots on the Riftyard: health and ammo on the mirrored side
-        /// lanes and fuel on the north and south spawn decks (vertical routes).
-        /// Kept here so offline play, a Fusion host and a dedicated server place
-        /// the exact same pickups at the same simulation ids.
+        /// Pickup spots on the advanced Riftyard: Health and Ammo on the four
+        /// diagonal corners outside the compactor pit rim, and Fuel on the North
+        /// and South spoke lanes between the ring and the sector decks. Kept
+        /// here so offline play, a Fusion host and a dedicated server place the
+        /// exact same pickups at the same simulation ids.
         /// </summary>
         public static readonly (PickupKind Kind, Vec3 Position)[] ArenaPickups =
         {
-            (PickupKind.Health, new Vec3(-24f, 0f, 8f)),
-            (PickupKind.Health, new Vec3(24f, 0f, -8f)),
-            (PickupKind.Ammo, new Vec3(-24f, 0f, -8f)),
-            (PickupKind.Ammo, new Vec3(24f, 0f, 8f)),
-            (PickupKind.Fuel, new Vec3(0f, 1.8f, 20.4f)),
-            (PickupKind.Fuel, new Vec3(0f, 1.8f, -20.4f))
+            (PickupKind.Health, new Vec3(-9.8f, 0f, 9.8f)),
+            (PickupKind.Health, new Vec3(9.8f, 0f, -9.8f)),
+            (PickupKind.Ammo, new Vec3(-9.8f, 0f, -9.8f)),
+            (PickupKind.Ammo, new Vec3(9.8f, 0f, 9.8f)),
+            (PickupKind.Fuel, new Vec3(0f, 0f, 20.5f)),
+            (PickupKind.Fuel, new Vec3(0f, 0f, -20.5f))
         };
 
         /// <summary>
-        /// Evenly spaced FFA spawn pads around the arena perimeter so players
-        /// do not start in each other's crosshair.
+        /// Evenly spaced FFA spawn pads around the circular outer ring lane
+        /// (radius 25.5 m) so players do not start in each other's crosshair.
         /// </summary>
         public static Vec3 FfaSpawnPoint(int slot)
         {
             int count = Math.Max(1, FfaPlayerCount);
             float angle = 2f * MathF.PI * (slot % count) / count;
-            return new Vec3(MathF.Cos(angle) * 24f, 0f, MathF.Sin(angle) * 14f);
+            return new Vec3(MathF.Cos(angle) * 25.5f, 0f, MathF.Sin(angle) * 25.5f);
         }
 
         private static void AddArenaPickups(MatchSimulation simulation)

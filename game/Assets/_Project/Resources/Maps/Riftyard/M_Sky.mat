@@ -62,13 +62,14 @@ Material:
     m_Ints: []
     m_Floats:
     - _BumpScale: 1
+    - _CloudStrength: 0.68
     - _Cutoff: 0.5
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
     - _GlossMapScale: 1
     - _Glossiness: 0.5
     - _GlossyReflections: 1
-    - _GlowStrength: 0.85
+    - _GlowStrength: 0.52
     - _Metallic: 0
     - _Mode: 0
     - _OcclusionStrength: 1
@@ -76,18 +77,23 @@ Material:
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1
     - _SrcBlend: 1
-    - _SunSize: 0.0012
+    - _SunSize: 0.001
     - _UVSec: 0
+    - _VortexSize: 0.36
+    - _VortexStrength: 1.45
     - _ZWrite: 1
     m_Colors:
+    - _CloudColor: {r: 0.105, g: 0.135, b: 0.185, a: 1}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
-    - _Glow: {r: 0.98, g: 0.46, b: 0.16, a: 1}
-    - _Ground: {r: 0.028, g: 0.04, b: 0.062, a: 1}
-    - _Horizon: {r: 0.2, g: 0.235, b: 0.33, a: 1}
-    - _Mid: {r: 0.075, g: 0.115, b: 0.215, a: 1}
-    - _SunColor: {r: 1, g: 0.8, b: 0.55, a: 1}
+    - _Glow: {r: 0.22, g: 0.62, b: 0.78, a: 1}
+    - _Ground: {r: 0.024, g: 0.036, b: 0.055, a: 1}
+    - _Horizon: {r: 0.145, g: 0.185, b: 0.245, a: 1}
+    - _Mid: {r: 0.065, g: 0.095, b: 0.155, a: 1}
+    - _SunColor: {r: 0.95, g: 0.82, b: 0.68, a: 1}
     - _SunDir: {r: 0.45752558, g: 0.66913056, b: -0.58560616, a: 0}
-    - _Zenith: {r: 0.03, g: 0.048, b: 0.105, a: 1}
+    - _VortexColor: {r: 0.24, g: 0.84, b: 1, a: 1}
+    - _VortexDir: {r: 0.3, g: 0.46, b: 0.84, a: 0}
+    - _Zenith: {r: 0.022, g: 0.035, b: 0.07, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

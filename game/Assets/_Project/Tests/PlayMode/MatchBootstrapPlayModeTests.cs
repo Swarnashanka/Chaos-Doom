@@ -174,33 +174,40 @@ namespace ChaosDoom.Tests
             var grid = gridField.GetValue(bootstrap) as WorldGrid;
             Assert.NotNull(grid, "The Riftyard world grid should be baked in Play mode.");
 
-            // Sunken pit floor and under-plaza corridor.
+            // Sunken compactor pit floor (octagon apothem 9) and ring lane at 0.
             Assert.AreEqual(-4.7f, grid.HeightAt(-3.25f, 3.25f), 0.03f, "Pit floor should sit at -4.7 m.");
-            Assert.AreEqual(0f, grid.HeightAt(24f, 0f), 0.03f, "Lane ground should stay at 0 m.");
+            Assert.AreEqual(-4.7f, grid.HeightAt(0.25f, -8.25f), 0.03f, "The north rim of the pit stays sunken inside the octagon.");
+            Assert.AreEqual(0f, grid.HeightAt(24f, 0f), 0.03f, "Ring lane ground should stay at 0 m.");
 
-            // Pit ramp rises from the corridor toward the lane (two sides).
-            Assert.AreEqual(-4.27f, grid.HeightAt(11.25f, 0.25f), 0.03f, "Ramp foot should be reachable from the pit.");
-            Assert.Greater(grid.HeightAt(13.25f, 0.25f), -3.7f, "Ramp should climb toward the lane.");
-            Assert.Greater(grid.HeightAt(16.25f, 0.25f), -0.5f, "Upper ramp should be near lane level.");
-            Assert.AreEqual(grid.HeightAt(13.25f, 0.25f), grid.HeightAt(-13.25f, -0.25f), 0.001f, "Both pit ramps should mirror.");
+            // Pit ramps climb along +/-X from |x|=2.4 to |x|=9 between z=+-2.6.
+            Assert.AreEqual(-4.45f, grid.HeightAt(2.75f, 0.25f), 0.06f, "Ramp foot should be reachable from the pit.");
+            Assert.Greater(grid.HeightAt(5.75f, 0.25f), -2.6f, "Ramp should climb toward the ring.");
+            Assert.Greater(grid.HeightAt(8.75f, 0.25f), -0.5f, "Upper ramp should be near deck level.");
+            Assert.AreEqual(grid.HeightAt(5.75f, 0.25f), grid.HeightAt(-5.75f, -0.25f), 0.001f, "Both pit ramps should mirror.");
+            Assert.AreEqual(-4.7f, grid.HeightAt(5.75f, 4.25f), 0.03f, "Outside the ramp width the pit floor stays sunken.");
 
-            // Plaza deck is a box over the lowered corridor: walkable on top, open beneath.
-            Assert.AreEqual(0f, grid.SupportHeightAt(8.25f, 0.25f, 0f, CombatantState.StepHeight), 0.03f);
-            Assert.IsFalse(grid.IsBlocked(
-                8.25f, 0.25f, CombatantState.BodyRadius, -4.7f,
-                -4.7f + CombatantState.StepHeight, CombatantState.BodyHeight),
-                "The corridor under the plaza deck should be walkable.");
+            // Octagonal deck: bounding-square corners lie off the chamfered rig.
+            Assert.IsTrue(grid.HasPlayablePolygon, "The Riftyard deck should clip the grid rectangle to its octagon.");
+            Assert.IsFalse(grid.IsOutOfBounds(24f, 0f), "Ring lane is inside the deck.");
+            Assert.IsFalse(grid.IsOutOfBounds(2f, 2f), "The rig centre is inside the deck.");
+            Assert.IsTrue(grid.IsOutOfBounds(33f, 33f), "Bounding-square corner lies off the chamfered deck.");
 
-            // Floating crane arm, catwalk, magnet container and press are solid boxes.
-            Assert.GreaterOrEqual(grid.BoxCount, 25, "Crane, catwalk, plaza, magnet and press boxes should be baked.");
+            // Elevated catwalk wheel and crane plinth are solid boxes.
+            Assert.GreaterOrEqual(grid.BoxCount, 45, "Catwalks, crane, hanging containers and sector roofs should be baked as boxes.");
             Assert.IsTrue(grid.IsBlocked(
-                8f, 0f, CombatantState.BodyRadius, 9.5f,
-                9.5f + CombatantState.StepHeight, CombatantState.BodyHeight),
-                "The crane arm should stop a combatant at its height.");
+                1.5f, 1.5f, CombatantState.BodyRadius, -4.7f,
+                -4.7f + CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The crane plinth in the pit should stop a combatant on the pit floor.");
+            Assert.IsTrue(grid.IsBlocked(
+                10f, 1.5f, CombatantState.BodyRadius, 8.2f,
+                8.2f + CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The east catwalk rail should stop a combatant standing on the catwalk.");
             Assert.IsFalse(grid.IsBlocked(
-                8f, 0f, CombatantState.BodyRadius, 0f,
+                10f, 0f, CombatantState.BodyRadius, 0f,
                 CombatantState.StepHeight, CombatantState.BodyHeight),
-                "The crane arm should not block movement at ground level underneath it.");
+                "The elevated catwalk spoke should not block movement at ground level underneath it.");
+            Assert.AreEqual(8.2f, grid.SupportHeightAt(10f, 0f, 8.2f, 0.2f), 0.02f,
+                "The catwalk spoke top at 8.2 m is a landing surface.");
 
             // Third-person camera sits close to the hero (GDD 4.1 boom ~4.2 m).
             CombatantState player = bootstrap.Simulation.Find(0);

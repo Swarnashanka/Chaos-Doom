@@ -864,11 +864,15 @@ Verified in batch mode:
   and are published in `docs/brand/`. The web template remains macro-compatible
   with Unity's build placeholders; loading progress still drives `#bar-fill`
   and `#status`, and all existing element IDs and handlers are preserved.
-- EditMode: 40/40 tests (core simulation, combat depth, replication, catalog loading and
-  resolution, loadout construction, weapon assets).
+- Core: 380/380 tests (rules, advanced Riftyard world grid polygon bounds and
+  collision queries, combat depth, replication, catalog loading).
+- EditMode: 40/40 tests (core simulation, Riftyard materials/sky/blockout
+  bounds, combat depth, replication, catalog loading and resolution, loadout
+  construction, weapon assets).
 - PlayMode: 9 offline tests pass every run (auto-bootstrap creates eight
-  combatants and resolves every kit, human views and mounted weapons, Riftyard
-  collision baking, sidearm swap/melee animation, touch buttons, menu flow). Three
+  combatants and resolves every kit, human views and mounted weapons, advanced
+  Riftyard collision baking with pit ramps, catwalk/crane boxes and octagonal
+  bounds, sidearm swap/melee animation, touch buttons, menu flow). Three
   `[Explicit]` live-cloud probes cover plain Fusion connectivity, the
   authoritative host session, and a host+client snapshot replication run; they
   skip unless invoked from the Test Runner or by test filter.

@@ -13,7 +13,7 @@ namespace ChaosDoom.Tests
     {
         private static readonly string[] Keys =
         {
-            "Deck", "DeckDark", "Steel", "Rust", "CraneYellow", "Hazard", "RiftCyan", "VoidWater", "Label",
+            "Deck", "DeckDark", "Steel", "Rust", "CraneYellow", "Hazard", "RiftCyan", "PitRed", "VoidWater", "Label",
             "ContainerOrange", "ContainerRed", "ContainerTeal", "ContainerYellow",
         };
 
@@ -46,7 +46,7 @@ namespace ChaosDoom.Tests
         [Test]
         public void EmissiveMaterials_HaveEmissionMapsAndColour()
         {
-            foreach (string key in new[] { "RiftCyan", "Hazard" })
+            foreach (string key in new[] { "RiftCyan", "PitRed", "Hazard" })
             {
                 Material mat = RiftyardArt.LoadMaterial(key);
                 Assert.IsNotNull(mat, key);
@@ -72,7 +72,11 @@ namespace ChaosDoom.Tests
             var sky = Resources.Load<Material>("Maps/Riftyard/M_Sky");
             Assert.IsNotNull(sky);
             Assert.AreEqual("ChaosDoom/Riftyard Sky", sky.shader.name);
-            Assert.Greater(sky.GetColor("_Glow").maxColorComponent, 0f, "sunset glow colour");
+            Assert.Greater(sky.GetColor("_Glow").maxColorComponent, 0f, "horizon glow colour");
+            Assert.Greater(sky.GetColor("_VortexColor").maxColorComponent, 0f, "rift vortex colour");
+            Assert.Greater(sky.GetFloat("_VortexStrength"), 0f, "rift vortex strength");
+            Assert.Greater(sky.GetColor("_CloudColor").maxColorComponent, 0f, "storm cloud colour");
+            Assert.Greater(sky.GetFloat("_CloudStrength"), 0f, "storm cloud strength");
         }
 
         [Test]
@@ -81,7 +85,7 @@ namespace ChaosDoom.Tests
             var prefab = Resources.Load<GameObject>("Riftyard_Blockout");
             Assert.IsNotNull(prefab);
             MeshRenderer[] renderers = prefab.GetComponentsInChildren<MeshRenderer>(true);
-            Assert.AreEqual(245, renderers.Length);
+            Assert.AreEqual(853, renderers.Length);
 
             bool first = true;
             Bounds bounds = new Bounds();
@@ -99,7 +103,7 @@ namespace ChaosDoom.Tests
             }
             Assert.AreEqual(170f, bounds.size.x, 0.5f, "yard width");
             Assert.AreEqual(150f, bounds.size.z, 0.5f, "yard depth");
-            Assert.AreEqual(25.8f, bounds.size.y, 0.5f, "yard height");
+            Assert.AreEqual(39.1f, bounds.size.y, 0.5f, "yard height");
         }
     }
 }

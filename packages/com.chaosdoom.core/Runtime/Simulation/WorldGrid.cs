@@ -7,14 +7,19 @@ namespace ChaosDoom.Core.Simulation
     /// <summary>
     /// Coarse collision world used by the authoritative movement simulation.
     /// Each cell stores the height of the top of the terrain (0 is the arena
-    /// floor; the Riftyard pit corridor is lowered below it). A cell whose top
-    /// is above a combatant's reachable step blocks horizontal movement, so
-    /// containers and pillars are solid while still being climbable with the
-    /// jetpack. Floating or overhanging geometry (crane beams, catwalks, the
-    /// magnet container, plaza decks over the sunken corridor) is stored as
+    /// deck; the advanced Riftyard compactor pit and its ramps are carved below
+    /// it). A cell whose top is above a combatant's reachable step blocks
+    /// horizontal movement, so containers and pillars are solid while still
+    /// being climbable with the jetpack. Floating or overhanging geometry
+    /// (catwalk wheel spokes, spans and rails, crane plinth/mast and booms,
+    /// hanging containers, sector canopies and gantries) is stored as
     /// axis-aligned solid boxes with a vertical extent, so combatants can walk
     /// beneath it, collide with it at its real height, land on top of it, and
     /// bump their heads on its underside.
+    ///
+    /// The playable area is normally the grid rectangle, optionally clipped to
+    /// a polygon (the Riftyard octagon) so corners outside the deck are out of
+    /// bounds while still inside the rectangle.
     ///
     /// The grid is deliberately engine-independent: the Unity bootstrap bakes
     /// it from the Riftyard renderers, while tests build tiny grids by hand.
@@ -53,8 +58,12 @@ namespace ChaosDoom.Core.Simulation
 
         private readonly float[] _heights;
         private readonly List<SolidBox> _boxes = new();
+        private float[]? _playablePolygon;
 
         public int BoxCount => _boxes.Count;
+
+        /// <summary>True when a custom playable polygon (x,z pairs) clips the rectangle.</summary>
+        public bool HasPlayablePolygon => _playablePolygon is not null;
 
         public WorldGrid(
             float originX,
@@ -166,9 +175,57 @@ namespace ChaosDoom.Core.Simulation
             _boxes.Add(new SolidBox(minX, minZ, maxX, maxZ, minY, maxY));
         }
 
-        /// <summary>True when the point lies outside the playable arena rectangle.</summary>
+        /// <summary>
+        /// Clips the playable area to a convex or concave polygon given as
+        /// interleaved x,z vertices (at least three points, counter-clockwise or
+        /// clockwise). Used by arenas whose deck is not rectangular, such as the
+        /// octagonal Riftyard rig: the corners of the bounding rectangle outside
+        /// the polygon count as out of bounds.
+        /// </summary>
+        public void SetPlayablePolygon(params float[] xzVertices)
+        {
+            if (xzVertices is null) throw new ArgumentNullException(nameof(xzVertices));
+            if (xzVertices.Length < 6 || xzVertices.Length % 2 != 0)
+            {
+                throw new ArgumentException("A playable polygon needs at least three x,z vertex pairs.", nameof(xzVertices));
+            }
+
+            _playablePolygon = (float[])xzVertices.Clone();
+        }
+
+        /// <summary>Removes any custom playable polygon, restoring the rectangle check.</summary>
+        public void ClearPlayablePolygon() => _playablePolygon = null;
+
+        /// <summary>
+        /// True when the point lies outside the playable arena: outside the
+        /// bounding rectangle, or outside the optional playable polygon.
+        /// </summary>
         public bool IsOutOfBounds(float x, float z)
-            => x < OriginX || x > MaxX || z < OriginZ || z > MaxZ;
+        {
+            if (x < OriginX || x > MaxX || z < OriginZ || z > MaxZ) return true;
+            if (_playablePolygon is null) return false;
+            return !PointInPolygon(x, z, _playablePolygon);
+        }
+
+        private static bool PointInPolygon(float x, float z, float[] polygon)
+        {
+            bool inside = false;
+            int count = polygon.Length / 2;
+            for (int i = 0, j = count - 1; i < count; j = i++)
+            {
+                float xi = polygon[i * 2];
+                float zi = polygon[i * 2 + 1];
+                float xj = polygon[j * 2];
+                float zj = polygon[j * 2 + 1];
+                if ((zi > z) != (zj > z) &&
+                    x < (xj - xi) * (z - zi) / (zj - zi) + xi)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
 
         /// <summary>
         /// True when the circle overlaps any heightfield cell whose surface is

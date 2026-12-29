@@ -667,8 +667,10 @@ slice of this document:
   falloff, 40% self damage, full self knockback (rocket jumps), friendly fire
   off / half ally knockback, Flash cone blindness, Sticky slow, and 5 s kill /
   20% assist attribution. Ammo, health and fuel pickups respawn on timed pads
-  with a 2 s spawn-lock; the Riftyard places six of them at fixed simulation
-  ids shared by offline, host and dedicated server.
+  with a 2 s spawn-lock; advanced Riftyard places six of them at fixed
+  simulation ids shared by offline, host and dedicated server (Health and Ammo
+  on the four diagonal corners outside the compactor pit, Fuel on the north and
+  south spoke lanes).
 - **Loadouts:** `HeroLoadoutFactory.DefaultWeaponId` gives Supports the Lobber
   (Lumen and Oasis in the MVP roster), Assassins the Pocket Storm, Marksmen the
   Longlook, and Tanks/Fighters the VK-7 (or Longlook on every third slot).

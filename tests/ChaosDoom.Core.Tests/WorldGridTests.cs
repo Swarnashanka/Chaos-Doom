@@ -224,6 +224,24 @@ public sealed class WorldGridTests
     }
 
     [Fact]
+    public void IsOutOfBounds_ClipsRectangleWithPlayablePolygon()
+    {
+        var grid = new WorldGrid(-4f, -4f, 1f, 8, 8);
+        grid.SetPlayablePolygon(4f, 0f, 0f, 4f, -4f, 0f, 0f, -4f);
+
+        Assert.True(grid.HasPlayablePolygon);
+        Assert.False(grid.IsOutOfBounds(0f, 0f));
+        Assert.False(grid.IsOutOfBounds(3f, 0f));
+        Assert.False(grid.IsOutOfBounds(-2f, -1.5f));
+        Assert.True(grid.IsOutOfBounds(3f, 3f));
+        Assert.True(grid.IsOutOfBounds(-2.5f, 2.5f));
+        Assert.True(grid.IsOutOfBounds(4.2f, 0f));
+
+        grid.ClearPlayablePolygon();
+        Assert.False(grid.IsOutOfBounds(3f, 3f));
+    }
+
+    [Fact]
     public void RaiseRect_CanRaiseCarvedCellsBackToDefaultHeight()
     {
         var grid = new WorldGrid(-4f, -4f, 1f, 8, 8);

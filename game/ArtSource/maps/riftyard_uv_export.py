@@ -9,18 +9,19 @@ real-world tile size:
     RF_Deck / RF_DeckDark   4.0 m      RF_CraneYellow   2.0 m
     RF_Steel / RF_Rust      2.0 m      RF_Hazard        1.5 m
     RF_Container*           2.0 m      RF_RiftCyan      1.0 m
-    RF_VoidWater            6.0 m      RF_Label         1.0 m
+    RF_PitRed               1.0 m      RF_VoidWater     6.0 m
+    RF_Label                1.0 m
 
 Material names and all object transforms are left untouched (MatchBootstrap
 keys colliders and colours off those names).
 
 Usage:
+    # From the generated advanced blockout .blend:
+    blender -b game/ArtSource/Riftyard_Blockout.blend --python \\
+        game/ArtSource/maps/riftyard_uv_export.py -- <out.fbx>
+    # Or re-UV an existing FBX:
     blender -b --python game/ArtSource/maps/riftyard_uv_export.py -- \\
         <out.fbx> --from-fbx <original.fbx> [--verify <reference.fbx>]
-
-The source geometry is read straight from the shipped blockout FBX so that
-collision-relevant bounds stay bit-for-bit faithful (the loose
-Riftyard_Blockout.blend1 backup predates a 1.09 m move of the compactor press).
 """
 
 import json
@@ -39,6 +40,7 @@ TILE_BY_MATERIAL = [
     ("RF_Container", 2.0),
     ("RF_CraneYellow", 2.0),
     ("RF_Hazard", 1.5),
+    ("RF_PitRed", 1.0),
     ("RF_RiftCyan", 1.0),
     ("RF_VoidWater", 6.0),
     ("RF_Label", 1.0),

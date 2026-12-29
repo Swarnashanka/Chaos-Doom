@@ -373,47 +373,50 @@ These modes are designed and scoped for seasonal updates, not launch. They reuse
 
 ## 12. Riftyard
 
-**Theme:** A floating industrial scrapyard built from the bones of a ruined cargo city. Towering cranes, stacked shipping containers, magnet rails, and a permanent storm of floating debris.  
-**Mood:** Industrial playground; the tactical core map; rusted orange, cyan rift lights, rain-soaked gray.
+**Theme:** A floating industrial scrap rig moored over the drowned bones of a ruined cargo city: a central magnet-crane tower, stacked shipping containers, maintenance yards and a permanent storm with a cyan rift vortex overhead.  
+**Mood:** Industrial playground; the tactical core map; rusted orange and teal containers, hot red compactor glow below the deck, cyan rift lights, storm-soaked gray.
 
 **Layout:**  
-Three distinct lanes flow east-west around a central **Control Tower** platform. North and south spawns sit on opposite elevated platforms connected by overhead catwalks. A lower **Fortification Pit** runs beneath the center, connecting the side lanes via underground tunnels. Three crane arms provide vertical routes to a reinforced top walkway.
+The rig is an octagon (35 m apothem) over the water, built around a sunken **Compactor Pit** (9 m apothem, floor at −4.7 m). A central **Magnet Crane Tower** rises out of the pit with four diagonal booms and hanging containers; two ramps climb out of the pit to the east and west. Around the pit sit an inner hub ring, four cardinal spoke lanes and a circular **outer ring lane** (24.4–27.9 m) that links four sector decks: **North Tram Station**, **South Freight Dock**, **West Scrapyard** and **East Maintenance Yard**. An elevated **catwalk wheel** (8.2 m) connects a service hub to four spoke bridges and four outer spans, with hazard rails along every edge. The four diagonal corners outside the octagon are open water.
 
 `
-      EAST SPAWN (elevated platform)
-       /      |      \
-  WEST LANE   TOWER    EAST LANE
-       \      |      /
-        FORTIFICATION PIT (low)
-        /      |      \
-      SOUTH SPAWN (elevated)
+                 NORTH TRAM STATION
+                    /  catwalks  \
+      WEST SCRAPYARD --  RING  --  EAST MAINTENANCE
+          (spawn)      \  PIT   /       (spawn)
+                 SOUTH FREIGHT DOCK
+     upper catwalk wheel at y = 8.2 m over ring + spokes
 `
 
 **Tactical features:**
 
-- **Control Tower**: The central platform dominates sightlines; controlling it controls the match. Two exposed entrances provide flank routes.
-- **Fortification Pit**: Low route with breakable cover and a crusher hazard every 15 s; high risk, fast flank.
-- **Crane Arms**: Three arms at varying heights offer vertical mobility. Arm 1 (low) provides cover, Arm 2 (medium) offers sightlines, Arm 3 (high) is a strong marksman position with exposed sides.
-- **Overhead Catwalks**: Connect spawn platforms; useful for surprise jumps and jetpack rotations.
-- **Underground Tunnels**: Connect the Fortification Pit to both side lanes; allow stealthy repositioning.
+- **Compactor Pit**: Low central arena around the crane plinth with cover crates, two ramps up to the east/west ring and the red glow marking the drop. Contested risk/reward space.
+- **Magnet Crane Tower**: The central mast and plinth block sightlines through the middle; four diagonal booms hang containers over the diagonals at 10–12.6 m, breaking up lines from the ring.
+- **Hub and Spokes**: Four cardinal lanes cross between the ring and the pit rim with crates and containers for cover.
+- **Sector Decks**: Each sector has its own silhouette and cover — tram canopy, freight gantry and hoppers, scrapyard stacks and scrap piles, maintenance tanks, pipes and crates.
+- **Catwalk Wheel**: Four elevated bridges and four outer spans at 8.2 m reachable by jetpack; strong sightlines with exposed rails.
+- **Exposed Void Edges**: chamfered outer edges and corners drop into the drowned city; leaving the octagon drains health.
 
 **Hazards:**
 
-- **Crusher Cycle**: The Fortification Pit crusher rotates every 10 s, dealing 120 damage to anyone caught in its path.
-- **Crane Magnet**: Random container drops from the cranes every 20 s (50 damage, 1 s telegraph); containers can be shot mid-air for bonus scrap.
-- **Exposed Void Edges**: Around the south and east spawns; players falling take 50 damage and are vulnerable for 3 s.
+- **Compactor / Pit Drop**: falling off the deck into the pit is survivable via the ramps, but the pit floor is in the open under the crane.
+- **Exposed Void Edges**: stepping off the octagonal deck into the water is out of bounds (50 HP/s).
+- **Crane and Catwalk Geometry**: solid boxes at height; landing on them is possible, bumping their undersides or rails stops movement.
+- Design-only for now: timed crusher cycles in the pit and periodic magnet container drops from the booms.
 
 **Spawns:**
 
-- East: Elevated Platform A/B (2 points, 1 exit each).
-- West: Elevated Platform A/B (2 points, 1 exit each).
-- FFA: 6 spawn pads around the outer ring.
+- West: x = −27 m at z = −9, −3, 3, 9 (4 TDM points).
+- East: x = +27 m at z = −9, −3, 3, 9 (4 TDM points).
+- FFA: 16 spawn pads evenly spaced around the outer ring at radius 25.5 m.
 
 **Modes:** TDM, FFA, CTF, Chaos, KOTH.
 
-**Why it works:** Riftyard teaches the core verbs: shoot, jump, jetpack, use cover, avoid hazard. The three crane arms create dynamic vertical gameplay without overwhelming the core lanes. The fortified pit rewards risk-taking, while the overhead catwalks punish predictable positioning.
+**Why it works:** Riftyard teaches the core verbs: shoot, jump, jetpack, use cover, avoid the void. The ring-and-spokes deck keeps lanes readable, the sunken pit and crane tower create a contested centre, the sector decks offer flanking cover, and the catwalk wheel rewards vertical play while punishing predictable positioning.
 
-**Implemented in the v0.3 demo:** the blockout arena (crane, containers with colour-coded corrugated skins, catwalks, spawn docks, fortification pit with tunnels, and three crane arms with ramps) is textured with the generated PBR set and lit by a dusk skybox, fog, a warm shadow-casting sun and cyan rift glow lights. Geometry, object names and bounds are unchanged from the authored blockout, so collision and spawns match the original layout; the crane magnets and crusher are fully functional in this slice. Six timed pickups (two Ammo, two Health, two Fuel with a 2 s spawn lock) sit on fixed simulation ids at (-24, 0, 8), (24, 0, -8) and the two spawn decks (0, 1.8, 18) and (0, 1.8, -18).## 13. Ember Spire
+**Implemented in the demo:** the advanced Riftyard arena is generated by `game/ArtSource/maps/riftyard_blockout_build.py` (853 meshes, 22.8k tris) and dressed with the generated PBR set, a custom storm skybox with cloud deck and cyan rift vortex, trilight ambient, exponential-squared fog, a cool shadow-casting sun, a red compactor glow in the pit and a cyan rift light over the catwalk wheel. Collision is baked from the rendered blockout: octagonal heightfield deck, compactor pit floor and two ramps, container and cover columns, plus 3D solid boxes for the catwalk wheel, crane plinth/mast, hanging containers, station canopy, gantry and outer docks; the playable polygon clips the square grid corners so falling off a chamfered edge is out of bounds. Six timed pickups (two Ammo, two Health, two Fuel with a 2 s spawn lock) sit on fixed simulation ids: Health at (−9.8, 0, 9.8) and (9.8, 0, −9.8), Ammo at (−9.8, 0, −9.8) and (9.8, 0, 9.8), Fuel at (0, 0, 20.5) and (0, 0, −20.5). The timed crusher/magnet drop hazards are not simulated yet.
+
+## 13. Ember Spire
 
 **Theme:** A volcanic refinery wrapped around a living caldera. Pipes, molten falls, heat exchangers, and a central drill.  
 **Mood:** Orange and black, sparks, steam, industrial drums.

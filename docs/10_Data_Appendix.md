@@ -421,16 +421,16 @@ the sidearm in the direct-fire TTK table.
 {
   "id": "map.rift_yard",
   "displayName": "Riftyard",
-  "theme": "Floating scrapyard",
+  "theme": "Floating Industrial Scrapyard",
   "sizeMeters": { "x": 85, "y": 40, "z": 85 },
   "lanes": 3,
   "verticalRoutes": 2,
-  "wallClimbRoutes": 1,
-  "hazards": ["crusher", "magnet_crane", "void"],
+  "wallClimbRoutes": 2,
+  "hazards": ["compactor_pit", "void", "catwalk_falls"],
   "spawns": {
-    "teamA": ["spawn.rift_yard.north_a", "spawn.rift_yard.north_b", "spawn.rift_yard.north_c"],
-    "teamB": ["spawn.rift_yard.south_a", "spawn.rift_yard.south_b", "spawn.rift_yard.south_c"],
-    "ffa": ["spawn.rift_yard.ffa_1", "..."]
+    "teamA": ["spawn.rift_yard.west_a", "spawn.rift_yard.west_b", "spawn.rift_yard.west_c", "spawn.rift_yard.west_d"],
+    "teamB": ["spawn.rift_yard.east_a", "spawn.rift_yard.east_b", "spawn.rift_yard.east_c", "spawn.rift_yard.east_d"],
+    "ffa": ["spawn.rift_yard.ffa_ring_1", "...", "spawn.rift_yard.ffa_ring_16"]
   },
   "modes": ["tdm", "ffa", "ctf", "chaos", "koth"],
   "performanceBudget": {

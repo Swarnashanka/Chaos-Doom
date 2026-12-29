@@ -225,7 +225,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (379 tests at time of writing)
+# Run the rules and content tests (380 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -531,11 +531,32 @@ simulation, input loop, and catalog loading are the real systems.
 
 ### Riftyard arena art
 
-Riftyard's geometry is the authored blockout FBX (`Resources/Riftyard_Blockout.fbx`,
-245 meshes, 11.7k tris) with the same object names and bounds the collision
-builder reads. Its flat blockout colours were replaced by a small, fully
-procedural PBR texture set — no downloaded assets, everything regenerated from
-source:
+Riftyard is the **advanced** arena layout from the concept: a floating
+octagonal scrap rig (35 m apothem) over the drowned city. A central sunken
+**compactor pit** (apothem 9 m, floor −4.7 m) opens under a magnet-crane tower
+with four diagonal booms carrying hanging containers; two ramps climb out of the
+pit to the east and west. Around the pit sit the inner hub ring, four cardinal
+spoke lanes, a circular outer ring lane (24.4–27.9 m), and four sector decks —
+North Tram Station, South Freight Dock, West Scrapyard and East Maintenance
+Yard. An upper **catwalk wheel** at y = 8.2 m links a service hub to four spoke
+bridges and four outer spans, with hazard rails all round. Water, drowned
+skyline ruins and distant pylons surround the rig.
+
+The geometry is generated procedurally by
+`game/ArtSource/maps/riftyard_blockout_build.py` (headless Blender, fixed
+seeds) into `ArtSource/Riftyard_Blockout.blend`, UV-exports to
+`Resources/Riftyard_Blockout.fbx` (853 meshes, 22.8k tris, 170 × 39.1 × 150 m
+bounds including water/ruins) and writes `ArtSource/maps/riftyard_layout.json`
+(colliders, ramps, spawns, pickups) used by tests and tools. Collider naming is
+data-driven: `RF_SolidColumn_*` and `RF_Container_*` raise heightfield cells,
+`RF_SolidBox_*` become 3D solid boxes (walkable catwalks, rails, crane plinth
+and mast, hanging containers, station canopy, gantry), everything else is
+visual-only. Collision and pickups live in `MatchBootstrap.BuildWorldGrid`
+(including the octagonal playable polygon that clips the bounding-square
+corners out of bounds) and `MatchRoster`.
+
+Its flat blockout colours were replaced by a small, fully procedural PBR
+texture set — no downloaded assets, everything regenerated from source:
 
 | Material | Texture set | Tile |
 | --- | --- | --- |
@@ -546,6 +567,7 @@ source:
 | CraneYellow | yellow enamel with wear and grime | 2 m |
 | Hazard | chipped orange/black chevrons with a faint emissive glow | 1.5 m |
 | RiftCyan | emissive cyan energy veins, pulsed at runtime | 1 m |
+| PitRed | emissive hot red compactor glow, slow throb at runtime | 1 m |
 | VoidWater | dark water with drifting ripple normals | 6 m |
 | Label | flat painted off-white | — |
 
@@ -556,24 +578,26 @@ source:
 - **UVs:** `game/ArtSource/maps/riftyard_uv_export.py` (Blender) rewrites every
   mesh's UV map with a world-space box projection at the per-material tile
   sizes above, so tiling lines up seamlessly across objects, and re-exports
-  the FBX. It imports the shipped FBX and verifies object names, vertex/tri
-  counts, bounds and material names against it before replacing it.
+  the FBX. It can run on `ArtSource/Riftyard_Blockout.blend` or re-UV an
+  existing FBX with `--from-fbx` and verify it with `--verify`.
 - **Materials:** `ChaosDoom.Editor.RiftyardArtSetup.Configure` (menu
   **Chaos Doom → Riftyard Art → Configure Textures and Materials**) sets the
-  texture importers, builds the Standard materials and the custom dusk skybox
-  (`Art/Maps/Riftyard/Shaders/RiftyardSky.shader` — indigo zenith, warm sunset
-  band and sun disc on the sun side) under `Resources/Maps/Riftyard/`, and
+  texture importers, builds the Standard materials (including `M_PitRed`) and
+  the custom storm skybox (`Art/Maps/Riftyard/Shaders/RiftyardSky.shader` —
+  navy storm gradient, cold horizon break, layered procedural cloud deck and a
+  spiral cyan rift vortex to the north) under `Resources/Maps/Riftyard/`, and
   keeps the exponential-squared fog shader variants in builds
   (`GraphicsSettings` fog stripping set to Custom).
 - **Runtime:** `RiftyardArt` loads the baked materials and owns the shared
-  atmosphere (skybox, three-band ambient, distance fog) plus the lighting rig
-  (warm shadow-casting sun, cool fill, two cyan rift glow lights).
-  `RiftyardAmbience` makes private runtime copies of the materials, pulses the
-  rift emission and scrolls the water normal, and destroys them with the
-  arena. `MatchBootstrap.RecolorMap` swaps the FBX materials for these textured
-  materials and falls back to the original flat blockout colours whenever the
-  assets are missing or a non-built-in pipeline is active — the arena always
-  boots.
+  atmosphere (storm skybox, three-band ambient, distance fog) plus the lighting
+  rig (cool shadow-casting sun, blue sky fill, a red compactor glow in the pit
+  and a cyan rift light over the catwalk wheel). `RiftyardAmbience` makes
+  private runtime copies of the materials, pulses the cyan rift and red pit
+  emission at different rates and scrolls the water normal, and destroys them
+  with the arena. `MatchBootstrap.RecolorMap` swaps the FBX materials for these
+  textured materials and falls back to the original flat blockout colours
+  whenever the assets are missing or a non-built-in pipeline is active — the
+  arena always boots.
 
 Opening `game/` in Unity resolves the local core package automatically. The
 project has been verified with **Unity 6.6 (6000.6.12f1)**; the manifest pins the
