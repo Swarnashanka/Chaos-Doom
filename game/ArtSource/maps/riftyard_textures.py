@@ -1,11 +1,20 @@
-"""Generates the seamless, world-tiling PBR textures for the Riftyard arena.
+"""Generates the seamless, world-tiling Riftyard arena textures.
 
-Everything is procedural and deterministic (fixed seeds) so the textures can be
-regenerated from source without external downloads or paid tools.
+Rift emission, void water and preview sheets are procedural and deterministic
+(fixed seeds) so they can be regenerated from source without external downloads.
+The environment surface maps (deck, steel, rust, container, crane, hazard) that
+ship in the project are baked from CC0 ambientCG photographic sets
+(MetalPlates013/006/011, Metal064, PaintedMetal009/016, CorrugatedSteel008C) as
+1024 px JPG albedo/normal + 512 px PNG mask maps; the older procedural
+generators remain available behind --procedural-env as a fallback.
 
 Run from the repo root:
     python game/ArtSource/maps/riftyard_textures.py
     python game/ArtSource/maps/riftyard_textures.py --preview
+    python game/ArtSource/maps/riftyard_textures.py --procedural-env
+
+Without --procedural-env the script only refreshes the generated rift and water
+maps and leaves the baked CC0 environment maps untouched.
 
 Outputs (Assets/_Project/Art/Maps/Riftyard/Textures):
     T_Deck_Albedo/Normal/Mask        concrete armour plating (4 m tile)
@@ -665,12 +674,17 @@ def write_preview(path):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    make_deck()
-    make_steel()
-    make_rust()
-    make_container()
-    make_crane()
-    make_hazard()
+    if "--procedural-env" in sys.argv:
+        # Legacy flat-procedural environment set (superseded by the baked
+        # ambientCG CC0 maps in the same folder).  Opt in explicitly.
+        make_deck()
+        make_steel()
+        make_rust()
+        make_container()
+        make_crane()
+        make_hazard()
+    else:
+        print("keeping baked CC0 environment maps (pass --procedural-env to overwrite them)")
     make_rift()
     make_water()
     if "--preview" in sys.argv:

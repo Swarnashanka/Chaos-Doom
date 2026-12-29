@@ -1836,6 +1836,10 @@ namespace ChaosDoom.Runtime
                 yard = Instantiate(mapPrefab, transform);
                 yard.name = "Riftyard";
                 yard.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                // Swap the blockout's sector dressing for the user-exported
+                // object models and their footprint colliders before materials
+                // and the collision grid are baked.
+                RiftyardProps.Build(yard, includeCollisionProxies: true);
                 RecolorMap(yard);
             }
             else
@@ -2635,16 +2639,7 @@ namespace ChaosDoom.Runtime
             var materials = new Dictionary<string, Material>();
             foreach (Renderer renderer in yard.GetComponentsInChildren<Renderer>(true))
             {
-                string sourceName = renderer.sharedMaterial is not null ? renderer.sharedMaterial.name : string.Empty;
-                string key = "default";
-                for (int i = 0; i < MapMaterialNames.Length; i++)
-                {
-                    if (sourceName.IndexOf(MapMaterialNames[i], StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        key = MapMaterialNames[i];
-                        break;
-                    }
-                }
+                string key = ResolveMaterialKey(renderer);
 
                 if (!materials.TryGetValue(key, out Material? material) || material is null)
                 {
@@ -2668,6 +2663,45 @@ namespace ChaosDoom.Runtime
             ambience.Bind(rift, pit, water);
         }
 
+        private static string ResolveMaterialKey(Renderer renderer)
+        {
+            string sourceName = renderer.sharedMaterial is not null ? renderer.sharedMaterial.name : string.Empty;
+            for (int i = 0; i < MapMaterialNames.Length; i++)
+            {
+                if (sourceName.IndexOf(MapMaterialNames[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return MapMaterialNames[i];
+                }
+            }
+
+            // Extra Riftyard models carry RF_Model_<Name> materials/objects and
+            // resolve to the baked M_Model_<Name> Standard materials.
+            string modelKey = ExtractModelKey(sourceName);
+            if (modelKey is not null) return modelKey;
+            return ExtractModelKey(renderer.gameObject.name) ?? "default";
+        }
+
+        private static string? ExtractModelKey(string text)
+        {
+            // Handles material/object names like RF_Model_TramStation[_Suffix]
+            // and hidden collision proxies RF_SolidColumn_Model_TramStation.
+            const string proxyMarker = "RF_SolidColumn_Model_";
+            int start = text.IndexOf(proxyMarker, StringComparison.OrdinalIgnoreCase);
+            int markerLength = proxyMarker.Length;
+            if (start < 0)
+            {
+                const string modelMarker = "RF_Model_";
+                start = text.IndexOf(modelMarker, StringComparison.OrdinalIgnoreCase);
+                markerLength = modelMarker.Length;
+            }
+            if (start < 0) return null;
+
+            int end = start + markerLength;
+            while (end < text.Length && char.IsLetterOrDigit(text[end])) end++;
+            if (end <= start + markerLength) return null;
+            return "RF_Model_" + text.Substring(start + markerLength, end - start - markerLength);
+        }
+
         private static (Color Color, bool Glow) MapColor(string key)
         {
             switch (key)
@@ -2686,7 +2720,12 @@ namespace ChaosDoom.Runtime
                 case "RF_Rust": return (new Color(0.48f, 0.30f, 0.18f), false);
                 case "RF_Steel": return (new Color(0.36f, 0.40f, 0.46f), false);
                 case "RF_VoidWater": return (new Color(0.04f, 0.09f, 0.13f), false);
-                default: return (new Color(0.5f, 0.5f, 0.55f), false);
+                default:
+                    if (key.StartsWith("RF_Model_", StringComparison.Ordinal))
+                    {
+                        return (new Color(0.36f, 0.40f, 0.46f), false);
+                    }
+                    return (new Color(0.5f, 0.5f, 0.55f), false);
             }
         }
 

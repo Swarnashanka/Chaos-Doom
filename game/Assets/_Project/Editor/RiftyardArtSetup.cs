@@ -45,12 +45,12 @@ namespace ChaosDoom.Editor
             new TextureSpec("T_Deck_Albedo", 1024),
             new TextureSpec("T_Deck_Normal", 1024, normalMap: true),
             new TextureSpec("T_Deck_Mask", 1024, mask: true),
+            new TextureSpec("T_DeckDark_Albedo", 1024),
+            new TextureSpec("T_DeckDark_Normal", 1024, normalMap: true),
+            new TextureSpec("T_DeckDark_Mask", 1024, mask: true),
             new TextureSpec("T_Steel_Albedo", 1024),
             new TextureSpec("T_Steel_Normal", 1024, normalMap: true),
             new TextureSpec("T_Steel_Mask", 1024, mask: true),
-            new TextureSpec("T_Container_Albedo", 1024),
-            new TextureSpec("T_Container_Normal", 1024, normalMap: true),
-            new TextureSpec("T_Container_Mask", 1024, mask: true),
             new TextureSpec("T_Rust_Albedo", 512),
             new TextureSpec("T_Rust_Normal", 512, normalMap: true),
             new TextureSpec("T_Rust_Mask", 512, mask: true),
@@ -60,10 +60,30 @@ namespace ChaosDoom.Editor
             new TextureSpec("T_Hazard_Albedo", 512),
             new TextureSpec("T_Hazard_Normal", 512, normalMap: true),
             new TextureSpec("T_Hazard_Mask", 512, mask: true),
+            new TextureSpec("T_ContainerOrange_Albedo", 1024),
+            new TextureSpec("T_ContainerRed_Albedo", 1024),
+            new TextureSpec("T_ContainerTeal_Albedo", 1024),
+            new TextureSpec("T_ContainerYellow_Albedo", 1024),
+            new TextureSpec("T_Container_Normal", 1024, normalMap: true),
+            new TextureSpec("T_Container_Mask", 1024, mask: true),
             new TextureSpec("T_Rift_Albedo", 512),
             new TextureSpec("T_Rift_Emission", 512),
             new TextureSpec("T_Water_Albedo", 512),
             new TextureSpec("T_Water_Normal", 512, normalMap: true),
+        };
+
+        /// <summary>
+        /// Optimized FBX props exported from the user's Riftyard New/Old GLBs
+        /// (Resources/Maps/Riftyard/Models/&lt;Name&gt;.fbx). Each gets a baked
+        /// M_Model_&lt;Name&gt; Standard material using its extracted PBR textures.
+        /// </summary>
+        private static readonly string[] ModelNames =
+        {
+            "TramStation", "ContainerStack", "LoadingCrane", "MagneticCrane", "CatwalkBridge",
+            "FreightDock", "GuardTower", "Checkpoint", "ControlTower", "Scrapyard", "Warehouse",
+            "Workshop", "PowerStation", "Compactor", "RiftCrystal", "ArmoredContainer",
+            "StraightCatwalk", "ElevatedCatwalk", "MaintPlatform", "GiantMagnetCrane",
+            "IndustrialRamp", "MetalPlatform",
         };
 
         [MenuItem("Chaos Doom/Riftyard Art/Configure Textures and Materials")]
@@ -84,12 +104,13 @@ namespace ChaosDoom.Editor
         private static void ConfigureTextures()
         {
             int updated = 0;
-            foreach (TextureSpec spec in TextureSpecs)
+            int total = TextureSpecs.Length + ModelNames.Length * 3;
+            foreach (TextureSpec spec in EnumerateTextureSpecs())
             {
-                string path = TextureDirectory + "/" + spec.Name + ".png";
-                if (AssetImporter.GetAtPath(path) is not TextureImporter importer)
+                string path = ResolveTexturePath(spec.Name, out bool found);
+                if (!found || AssetImporter.GetAtPath(path) is not TextureImporter importer)
                 {
-                    Debug.LogWarning("[Chaos Doom] Missing Riftyard texture: " + path);
+                    Debug.LogWarning("[Chaos Doom] Missing Riftyard texture: " + spec.Name);
                     continue;
                 }
 
@@ -119,7 +140,36 @@ namespace ChaosDoom.Editor
                     updated++;
                 }
             }
-            Debug.Log($"[Chaos Doom] Riftyard textures checked: {TextureSpecs.Length}, importers updated: {updated}");
+            Debug.Log($"[Chaos Doom] Riftyard textures checked: {total}, importers updated: {updated}");
+        }
+
+        private static System.Collections.Generic.IEnumerable<TextureSpec> EnumerateTextureSpecs()
+        {
+            foreach (TextureSpec spec in TextureSpecs) yield return spec;
+            foreach (string model in ModelNames)
+            {
+                yield return new TextureSpec("T_Model_" + model + "_Albedo", 1024);
+                yield return new TextureSpec("T_Model_" + model + "_Normal", 512, normalMap: true);
+                yield return new TextureSpec("T_Model_" + model + "_Mask", 512, mask: true);
+            }
+        }
+
+        private static string ResolveTexturePath(string name, out bool found)
+        {
+            string jpg = TextureDirectory + "/" + name + ".jpg";
+            if (File.Exists(jpg))
+            {
+                found = true;
+                return jpg;
+            }
+            string png = TextureDirectory + "/" + name + ".png";
+            if (File.Exists(png))
+            {
+                found = true;
+                return png;
+            }
+            found = false;
+            return png;
         }
 
         private static bool Assign<T>(T current, T wanted, Action<T> setter)
@@ -139,35 +189,35 @@ namespace ChaosDoom.Editor
             Color white = Color.white;
 
             CreateMaterial("M_Deck", m => ConfigureLit(
-                m, white, "T_Deck_Albedo", "T_Deck_Normal", 1.05f, "T_Deck_Mask", 1.0f, 0.9f,
+                m, white, "T_Deck_Albedo", "T_Deck_Normal", 1.15f, "T_Deck_Mask", 1.0f, 0.9f,
                 Color.black, null, 0.05f, 0.25f));
             CreateMaterial("M_DeckDark", m => ConfigureLit(
-                m, new Color(0.60f, 0.63f, 0.70f), "T_Deck_Albedo", "T_Deck_Normal", 1.05f, "T_Deck_Mask", 0.62f, 1.0f,
-                Color.black, null, 0.05f, 0.25f));
+                m, white, "T_DeckDark_Albedo", "T_DeckDark_Normal", 1.15f, "T_DeckDark_Mask", 1.0f, 1.0f,
+                Color.black, null, 0.05f, 0.30f));
             CreateMaterial("M_Steel", m => ConfigureLit(
-                m, white, "T_Steel_Albedo", "T_Steel_Normal", 1.1f, "T_Steel_Mask", 1.0f, 0.85f,
+                m, white, "T_Steel_Albedo", "T_Steel_Normal", 1.1f, "T_Steel_Mask", 0.95f, 0.85f,
                 Color.black, null, 0.3f, 0.45f));
             CreateMaterial("M_Rust", m => ConfigureLit(
-                m, white, "T_Rust_Albedo", "T_Rust_Normal", 1.2f, "T_Rust_Mask", 1.0f, 1.0f,
-                Color.black, null, 0.2f, 0.2f));
+                m, white, "T_Rust_Albedo", "T_Rust_Normal", 1.15f, "T_Rust_Mask", 0.9f, 0.9f,
+                Color.black, null, 0.15f, 0.25f));
             CreateMaterial("M_ContainerOrange", m => ConfigureLit(
-                m, new Color(0.95f, 0.50f, 0.16f), "T_Container_Albedo", "T_Container_Normal", 1.25f, "T_Container_Mask",
+                m, white, "T_ContainerOrange_Albedo", "T_Container_Normal", 1.15f, "T_Container_Mask",
                 1.0f, 0.9f, Color.black, null, 0.3f, 0.38f));
             CreateMaterial("M_ContainerRed", m => ConfigureLit(
-                m, new Color(0.84f, 0.30f, 0.20f), "T_Container_Albedo", "T_Container_Normal", 1.25f, "T_Container_Mask",
+                m, white, "T_ContainerRed_Albedo", "T_Container_Normal", 1.15f, "T_Container_Mask",
                 1.0f, 0.9f, Color.black, null, 0.3f, 0.38f));
             CreateMaterial("M_ContainerTeal", m => ConfigureLit(
-                m, new Color(0.16f, 0.66f, 0.66f), "T_Container_Albedo", "T_Container_Normal", 1.25f, "T_Container_Mask",
+                m, white, "T_ContainerTeal_Albedo", "T_Container_Normal", 1.15f, "T_Container_Mask",
                 1.0f, 0.9f, Color.black, null, 0.3f, 0.38f));
             CreateMaterial("M_ContainerYellow", m => ConfigureLit(
-                m, new Color(0.98f, 0.80f, 0.24f), "T_Container_Albedo", "T_Container_Normal", 1.25f, "T_Container_Mask",
+                m, white, "T_ContainerYellow_Albedo", "T_Container_Normal", 1.15f, "T_Container_Mask",
                 1.0f, 0.9f, Color.black, null, 0.3f, 0.38f));
             CreateMaterial("M_CraneYellow", m => ConfigureLit(
-                m, white, "T_Crane_Albedo", "T_Crane_Normal", 1.0f, "T_Crane_Mask", 1.0f, 0.85f,
+                m, white, "T_Crane_Albedo", "T_Crane_Normal", 1.0f, "T_Crane_Mask", 0.9f, 0.85f,
                 Color.black, null, 0.22f, 0.44f));
             CreateMaterial("M_Hazard", m => ConfigureLit(
                 m, white, "T_Hazard_Albedo", "T_Hazard_Normal", 1.0f, "T_Hazard_Mask", 1.0f, 0.9f,
-                new Color(0.95f, 0.42f, 0.10f) * 0.55f, "T_Hazard_Albedo", 0.16f, 0.44f));
+                new Color(0.95f, 0.42f, 0.10f) * 0.20f, "T_Hazard_Albedo", 0.16f, 0.44f));
             CreateMaterial("M_RiftCyan", m => ConfigureLit(
                 m, white, "T_Rift_Albedo", null, 1f, null, 1f, 0f,
                 new Color(0.40f, 0.86f, 1.0f) * 2.0f, "T_Rift_Emission", 0.15f, 0.55f));
@@ -180,6 +230,17 @@ namespace ChaosDoom.Editor
             CreateMaterial("M_Label", m => ConfigureLit(
                 m, new Color(0.90f, 0.94f, 0.97f), null, null, 1f, null, 1f, 0f,
                 Color.black, null, 0.05f, 0.40f));
+
+            foreach (string model in ModelNames)
+            {
+                string shortName = model;
+                CreateMaterial("M_Model_" + shortName, m => ConfigureLit(
+                    m, white,
+                    "T_Model_" + shortName + "_Albedo",
+                    "T_Model_" + shortName + "_Normal", 1.0f,
+                    "T_Model_" + shortName + "_Mask", 1.0f, 0.75f,
+                    Color.black, null, 0.25f, 0.45f));
+            }
 
             CreateSkyMaterial();
         }
@@ -278,7 +339,8 @@ namespace ChaosDoom.Editor
         private static Texture2D LoadTexture(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
-            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(TextureDirectory + "/" + name + ".png");
+            string path = ResolveTexturePath(name, out bool found);
+            Texture2D tex = found ? AssetDatabase.LoadAssetAtPath<Texture2D>(path) : null;
             if (tex is null) Debug.LogWarning("[Chaos Doom] Missing Riftyard texture: " + name);
             return tex;
         }

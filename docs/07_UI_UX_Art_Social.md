@@ -493,24 +493,43 @@ reads as one product without waiting for final production art:
 (octagonal scrap rig, sunken compactor pit and ramps, central magnet crane with
 hanging containers, ring/spoke lanes, four sector decks and an elevated catwalk
 wheel) is generated procedurally by `game/ArtSource/maps/riftyard_blockout_build.py`
-and dressed with a small procedural PBR set rather than flat colours, baked
-entirely into `Resources/Maps/Riftyard` (no downloads, no user-replaceable
-art): 14 Standard materials (concrete deck, painted steel, rust, four tinted
-corrugated container skins, yellow crane enamel, hazard chevrons, emissive cyan
-rift, emissive hot-red pit, dark water, painted label), 22 generated 512–1024 px
-textures (albedo, OpenGL normal, mask with metallic/occlusion/smoothness,
-emission for the rift and pit), world-space box-projected UVs at fixed
-per-material tile sizes, a custom storm skybox with a layered cloud deck and a
-spiral cyan rift vortex to the north, three-band storm ambient light,
-exponential-squared fog, a cool shadow-casting sun plus blue sky fill, a red
-compactor glow under the pit and a cyan rift light over the catwalk wheel. The
-cyan rift and red pit emissions pulse at different rates and the water normal
-scrolls at runtime. The original flat colours remain as an automatic fallback
-if the baked assets or the built-in Standard pipeline are unavailable. Source
-generators live in `game/ArtSource/maps/` (`riftyard_blockout_build.py`,
-`riftyard_textures.py`, `riftyard_uv_export.py`); the Unity wiring is
-`Editor/RiftyardArtSetup.cs` (menu **Chaos Doom → Riftyard Art → Configure
-Textures and Materials**).
+and dressed with realistic PBR art rather than flat colours, baked entirely into
+`Resources/Maps/Riftyard` (no downloads, no user-replaceable art):
+
+- **Photographic environment PBR:** CC0 1K-JPG sets from ambientCG — MetalPlates013
+  (Deck), MetalPlates006 (DeckDark), MetalPlates011 (Steel), Metal064 (Rust),
+  PaintedMetal009 (CraneYellow), PaintedMetal016 (Hazard) and CorrugatedSteel008C
+  (Container, with four hue-shifted orange/red/teal/yellow albedos) — baked to
+  1024 px JPG albedo, OpenGL normal and 512 px PNG mask (R metallic, G occlusion,
+  A smoothness). Emissive rift/pit, water and label maps remain generated.
+- **User-exported arena models:** all 22 GLB models supplied for Riftyard New (14)
+  and Riftyard Old (8) ship as decimated, normalized FBX prefabs under
+  `Resources/Maps/Riftyard/Models/` (88,197 tris total, 1 m longest side, base at
+  Z=0) with baked 1024/512 px PBR maps (`T_Model_<Name>_*`) and `M_Model_<Name>`
+  Standard materials. `RiftyardProps.Build` places them at runtime as sector set
+  pieces (Tram Station, Freight Dock, Scrapyard, Warehouse, Workshop, Power
+  Station, Control/Guard Towers, Giant Magnet Crane, Loading Crane, freight
+  containers, industrial ramp), corner landmarks (Checkpoint, Maintenance
+  Platform, Metal Platform, Catwalk Bridge), pit landmarks (Rift Crystal,
+  Compactor) and the Magnetic Crane rotor on the mast, rebuilds the four outer
+  catwalk spans with 12 Elevated/Straight Catwalk modules, retires the replaced
+  blockout dressing and registers hidden `RF_SolidColumn_Model_*` collision
+  proxies so collision follows the rendered models. The original blockout prefab
+  stays untouched as the collision/layout authoring source.
+- **Look:** 15 environment materials (including `M_DeckDark`) plus the 22 model
+  materials, world-space box-projected UVs at fixed per-material tile sizes, a
+  custom storm skybox with a layered cloud deck and a spiral cyan rift vortex to
+  the north, three-band storm ambient light, exponential-squared fog, a cool
+  shadow-casting sun plus blue sky fill, a red compactor glow under the pit and
+  a cyan rift light over the catwalk wheel. The cyan rift and red pit emissions
+  pulse at different rates and the water normal scrolls at runtime. The original
+  flat colours remain as an automatic fallback if the baked assets or the
+  built-in Standard pipeline are unavailable.
+- **Sources and wiring:** `game/ArtSource/maps/` (`riftyard_blockout_build.py`,
+  `riftyard_textures.py`, `riftyard_uv_export.py`, `riftyard_models.json`);
+  `Scripts/Runtime/RiftyardProps.cs` (model placement and collision proxies);
+  `Editor/RiftyardArtSetup.cs` (menu **Chaos Doom → Riftyard Art → Configure
+  Textures and Materials**).
 
 ### 13.4 Character Art
 

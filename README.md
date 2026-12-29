@@ -383,7 +383,9 @@ WebGL-only texture budget: 2048 px maps are imported at 1024 px for WebGL and
 every baked map uses Crunch compression, keeping the data archive under GitHub
 Pages' 100 MB per-file limit and quick to load on a phone (desktop and Android
 imports keep their original sizes). The shipped WebGL data archive is about
-33 MB, down from 77 MB before the budget, and renders unchanged in the browser.
+49 MB (62 MB total WebGL build, including the ambientCG environment PBR sets
+and 22 arena models), still under GitHub Pages' 100 MB per-file limit, and
+renders unchanged in the browser.
 
 ### Play it in Unity
 
@@ -525,7 +527,8 @@ and keeps their text in memory once at boot before the synchronous loader runs.
 Desktop and the editor read the files directly. Combatants render as rigged
 humanoids driven by the simulation (see the human character pipeline below);
 a capsule primitive remains only as a fallback when the human prefab is
-absent. Riftyard ships with generated PBR textures (below); the other nine
+equivalent. Riftyard ships with photographic PBR textures, the optimized
+arena object models (below), and generated emissive/sky details; the other nine
 maps are still catalog entries waiting for authored levels, while the
 simulation, input loop, and catalog loading are the real systems.
 
@@ -555,49 +558,79 @@ visual-only. Collision and pickups live in `MatchBootstrap.BuildWorldGrid`
 (including the octagonal playable polygon that clips the bounding-square
 corners out of bounds) and `MatchRoster`.
 
-Its flat blockout colours were replaced by a small, fully procedural PBR
-texture set — no downloaded assets, everything regenerated from source:
+Its flat blockout colours were replaced by a realistic PBR art set: CC0
+photographic surface maps from ambientCG (1K JPG sets, baked to 1024 px albedo,
+OpenGL normal and 512 px mask maps), plus emissive/water/label generators. No
+runtime downloads are needed — everything is baked into `Resources/Maps/Riftyard`:
 
-| Material | Texture set | Tile |
+| Material | Source set / generator | Tile |
 | --- | --- | --- |
-| Deck / DeckDark | concrete armour plates: seams, bolts, aggregate, cracks, damp patches | 4 m |
-| Steel | painted steel panels, rivets, chipped paint, scratches | 2 m |
-| Rust | corroded scrapyard metal, flaking plates, pitting | 2 m |
-| Container ×4 (orange, red, teal, yellow) | neutral corrugated skin tinted per colour, dirt and wear | 2 m |
-| CraneYellow | yellow enamel with wear and grime | 2 m |
-| Hazard | chipped orange/black chevrons with a faint emissive glow | 1.5 m |
-| RiftCyan | emissive cyan energy veins, pulsed at runtime | 1 m |
-| PitRed | emissive hot red compactor glow, slow throb at runtime | 1 m |
-| VoidWater | dark water with drifting ripple normals | 6 m |
+| Deck / DeckDark | MetalPlates013 / MetalPlates006 — worn industrial deck plates | 4 m |
+| Steel | MetalPlates011 — painted steel panels with chips and scratches | 2 m |
+| Rust | Metal064 — corroded scrapyard plating | 2 m |
+| Container ×4 (orange, red, teal, yellow) | CorrugatedSteel008C, hue-shifted per colour and re-masked | 2 m |
+| CraneYellow | PaintedMetal009 — worn yellow enamel | 2 m |
+| Hazard | PaintedMetal016 — chipped hazard paint with a faint emissive glow | 1.5 m |
+| RiftCyan | generated emissive cyan energy veins, pulsed at runtime | 1 m |
+| PitRed | generated emissive hot red compactor glow, slow throb at runtime | 1 m |
+| VoidWater | generated dark water with drifting ripple normals | 6 m |
 | Label | flat painted off-white | — |
 
-- **Textures:** `game/ArtSource/maps/riftyard_textures.py` (Python + numpy + PIL,
-  fixed seeds) writes albedo, OpenGL-style normal and mask maps (R metallic,
-  G occlusion, A smoothness) to `Assets/_Project/Art/Maps/Riftyard/Textures/`.
-  Run it with `python game/ArtSource/maps/riftyard_textures.py`.
+- **User-exported arena models:** all 22 GLB models supplied by the project owner
+  (14 from `Riftyard New` and 8 from `Riftyard Old`) are integrated into the
+  arena: a tram station, freight dock, scrapyard, warehouse, workshop, power
+  station, control/guard towers, three cranes, a magnetic rotor, checkpoint,
+  platforms, containers, compactor, rift crystal and three catwalk modules. Each
+  source GLB (27–57 MB, ~50k tris, 3×4096 maps) was decimated in Blender to a
+  game-ready mesh, normalized to a 1 m longest side with its base at Z=0, and
+  exported to `Resources/Maps/Riftyard/Models/<Name>.fbx` with baked PBR maps
+  (`T_Model_<Name>_Albedo/Normal/Mask`) at `Art/Maps/Riftyard/Textures/` and an
+  `M_Model_<Name>` Standard material. `ArtSource/maps/riftyard_models.json` is the
+  model manifest (22 models, 88,197 tris in total; the 140k-tri maintenance
+  platform was reduced to 5k). `RiftyardProps.Build` places them at runtime
+  (also for the menu backdrop): it retires the replaced blockout sector dressing,
+  hides the old outer catwalk decks under the 12 catwalk modules, keeps the
+  central pit/catwalk/crane gameplay collision, and adds hidden
+  `RF_SolidColumn_Model_*` footprint proxies for every placed set piece so
+  collision follows the rendered models. `MatchBootstrap.RecolorMap` resolves both
+  `RF_Model_*` and `RF_SolidColumn_Model_*` names to the baked `M_Model_*`
+  materials; sector fronts start at |x| = 31.35 m so the TDM spawn pads keep
+  their full third-person camera boom, and the pit landmarks stay clear of the
+  ramps and pit-floor gameplay probes.
+- **Environment textures:** the CC0 ambientCG sets above (1K JPG downloads) were
+  baked to 1024 px albedo/normal JPGs and 512 px PNG masks (R metallic,
+  G occlusion, A smoothness) under `Assets/_Project/Art/Maps/Riftyard/Textures/`
+  with `T_ContainerOrange/Red/Teal/Yellow_Albedo.jpg` hue variants. The emissive
+  rift/pit, hazard glow, water and label maps are generated by
+  `game/ArtSource/maps/riftyard_textures.py` (fixed seeds; default run only
+  refreshes rift/water and keeps the CC0 environment maps, with
+  `--procedural-env` retaining the old procedural environment set as fallback).
 - **UVs:** `game/ArtSource/maps/riftyard_uv_export.py` (Blender) rewrites every
-  mesh's UV map with a world-space box projection at the per-material tile
-  sizes above, so tiling lines up seamlessly across objects, and re-exports
+  blockout mesh's UV map with a world-space box projection at the per-material
+  tile sizes above, so tiling lines up seamlessly across objects, and re-exports
   the FBX. It can run on `ArtSource/Riftyard_Blockout.blend` or re-UV an
   existing FBX with `--from-fbx` and verify it with `--verify`.
 - **Materials:** `ChaosDoom.Editor.RiftyardArtSetup.Configure` (menu
   **Chaos Doom → Riftyard Art → Configure Textures and Materials**) sets the
-  texture importers, builds the Standard materials (including `M_PitRed`) and
-  the custom storm skybox (`Art/Maps/Riftyard/Shaders/RiftyardSky.shader` —
-  navy storm gradient, cold horizon break, layered procedural cloud deck and a
-  spiral cyan rift vortex to the north) under `Resources/Maps/Riftyard/`, and
-  keeps the exponential-squared fog shader variants in builds
-  (`GraphicsSettings` fog stripping set to Custom).
+  texture importers (jpg/png), builds the Standard materials (including
+  `M_DeckDark`, the four tinted container albedos and the 22 `M_Model_*`
+  materials) and the custom storm skybox
+  (`Art/Maps/Riftyard/Shaders/RiftyardSky.shader` — navy storm gradient, cold
+  horizon break, layered procedural cloud deck and a spiral cyan rift vortex to
+  the north) under `Resources/Maps/Riftyard/`, and keeps the
+  exponential-squared fog shader variants in builds (`GraphicsSettings` fog
+  stripping set to Custom).
 - **Runtime:** `RiftyardArt` loads the baked materials and owns the shared
   atmosphere (storm skybox, three-band ambient, distance fog) plus the lighting
   rig (cool shadow-casting sun, blue sky fill, a red compactor glow in the pit
   and a cyan rift light over the catwalk wheel). `RiftyardAmbience` makes
-  private runtime copies of the materials, pulses the cyan rift and red pit
-  emission at different rates and scrolls the water normal, and destroys them
-  with the arena. `MatchBootstrap.RecolorMap` swaps the FBX materials for these
-  textured materials and falls back to the original flat blockout colours
-  whenever the assets are missing or a non-built-in pipeline is active — the
-  arena always boots.
+  private runtime copies of the materials (stripping the `RF_` prefix so model
+  materials resolve to `M_Model_*`), pulses the cyan rift and red pit emission
+  at different rates and scrolls the water normal, and destroys them with the
+  arena. `MatchBootstrap.RecolorMap` swaps the FBX materials for these textured
+  materials and falls back to the original flat blockout colours whenever the
+  assets are missing or a non-built-in pipeline is active — the arena always
+  boots.
 
 Opening `game/` in Unity resolves the local core package automatically. The
 project has been verified with **Unity 6.6 (6000.6.12f1)**; the manifest pins the

@@ -1,0 +1,313 @@
+{
+  "models": [
+    {
+      "name": "TramStation",
+      "source": "Abandoned Tram Station.glb",
+      "resource": "Maps/Riftyard/Models/TramStation",
+      "material": "RF_Model_TramStation",
+      "tris": 7000,
+      "verts": 21967,
+      "size": [
+        0.424,
+        0.3339,
+        1.0
+      ],
+      "bytes": 651180
+    },
+    {
+      "name": "ContainerStack",
+      "source": "Cargo Container Stack.glb",
+      "resource": "Maps/Riftyard/Models/ContainerStack",
+      "material": "RF_Model_ContainerStack",
+      "tris": 3500,
+      "verts": 9431,
+      "size": [
+        1.0,
+        0.6382,
+        0.6071
+      ],
+      "bytes": 310572
+    },
+    {
+      "name": "LoadingCrane",
+      "source": "Cargo Loading Ceane.glb",
+      "resource": "Maps/Riftyard/Models/LoadingCrane",
+      "material": "RF_Model_LoadingCrane",
+      "tris": 4500,
+      "verts": 11220,
+      "size": [
+        1.0,
+        0.8223,
+        0.5719
+      ],
+      "bytes": 391884
+    },
+    {
+      "name": "MagneticCrane",
+      "source": "Central Magnetic Crane.glb",
+      "resource": "Maps/Riftyard/Models/MagneticCrane",
+      "material": "RF_Model_MagneticCrane",
+      "tris": 8000,
+      "verts": 22655,
+      "size": [
+        0.9178,
+        1.0,
+        0.9109
+      ],
+      "bytes": 699196
+    },
+    {
+      "name": "CatwalkBridge",
+      "source": "Elevated Catwalk Bridge.glb",
+      "resource": "Maps/Riftyard/Models/CatwalkBridge",
+      "material": "RF_Model_CatwalkBridge",
+      "tris": 2800,
+      "verts": 9302,
+      "size": [
+        1.0,
+        0.2407,
+        0.2321
+      ],
+      "bytes": 280428
+    },
+    {
+      "name": "FreightDock",
+      "source": "Freight Dock.glb",
+      "resource": "Maps/Riftyard/Models/FreightDock",
+      "material": "RF_Model_FreightDock",
+      "tris": 4500,
+      "verts": 9717,
+      "size": [
+        1.0,
+        0.5148,
+        0.9393
+      ],
+      "bytes": 361516
+    },
+    {
+      "name": "GuardTower",
+      "source": "Guard Tower.glb",
+      "resource": "Maps/Riftyard/Models/GuardTower",
+      "material": "RF_Model_GuardTower",
+      "tris": 2999,
+      "verts": 8786,
+      "size": [
+        0.5787,
+        1.0,
+        0.5698
+      ],
+      "bytes": 284748
+    },
+    {
+      "name": "Checkpoint",
+      "source": "Industrial Checkpoint.glb",
+      "resource": "Maps/Riftyard/Models/Checkpoint",
+      "material": "RF_Model_Checkpoint",
+      "tris": 3000,
+      "verts": 10757,
+      "size": [
+        0.9715,
+        0.7067,
+        1.0
+      ],
+      "bytes": 307500
+    },
+    {
+      "name": "ControlTower",
+      "source": "Industrial Control Tower.glb",
+      "resource": "Maps/Riftyard/Models/ControlTower",
+      "material": "RF_Model_ControlTower",
+      "tris": 3000,
+      "verts": 8360,
+      "size": [
+        0.4794,
+        1.0,
+        0.4856
+      ],
+      "bytes": 282988
+    },
+    {
+      "name": "Scrapyard",
+      "source": "Industrial Scrapyard.glb",
+      "resource": "Maps/Riftyard/Models/Scrapyard",
+      "material": "RF_Model_Scrapyard",
+      "tris": 5500,
+      "verts": 11996,
+      "size": [
+        1.0,
+        0.5017,
+        0.9684
+      ],
+      "bytes": 440204
+    },
+    {
+      "name": "Warehouse",
+      "source": "Industrial Warehouse.glb",
+      "resource": "Maps/Riftyard/Models/Warehouse",
+      "material": "RF_Model_Warehouse",
+      "tris": 3000,
+      "verts": 9909,
+      "size": [
+        1.0,
+        0.386,
+        0.9437
+      ],
+      "bytes": 293356
+    },
+    {
+      "name": "Workshop",
+      "source": "Maintenance Workshop.glb",
+      "resource": "Maps/Riftyard/Models/Workshop",
+      "material": "RF_Model_Workshop",
+      "tris": 5500,
+      "verts": 12591,
+      "size": [
+        1.0,
+        0.5481,
+        0.8668
+      ],
+      "bytes": 443292
+    },
+    {
+      "name": "PowerStation",
+      "source": "Power Generator Station.glb",
+      "resource": "Maps/Riftyard/Models/PowerStation",
+      "material": "RF_Model_PowerStation",
+      "tris": 3499,
+      "verts": 10927,
+      "size": [
+        1.0,
+        0.5944,
+        0.8097
+      ],
+      "bytes": 338284
+    },
+    {
+      "name": "Compactor",
+      "source": "Underground Compactor Facility.glb",
+      "resource": "Maps/Riftyard/Models/Compactor",
+      "material": "RF_Model_Compactor",
+      "tris": 4500,
+      "verts": 16452,
+      "size": [
+        1.0,
+        0.4864,
+        0.8882
+      ],
+      "bytes": 453212
+    },
+    {
+      "name": "RiftCrystal",
+      "source": "Rift Energy Crystal.glb",
+      "resource": "Maps/Riftyard/Models/RiftCrystal",
+      "material": "RF_Model_RiftCrystal",
+      "tris": 2500,
+      "verts": 7360,
+      "size": [
+        0.8396,
+        1.0,
+        0.7833
+      ],
+      "bytes": 242588
+    },
+    {
+      "name": "ArmoredContainer",
+      "source": "Reinforced Shipping Container (2).glb",
+      "resource": "Maps/Riftyard/Models/ArmoredContainer",
+      "material": "RF_Model_ArmoredContainer",
+      "tris": 3000,
+      "verts": 9443,
+      "size": [
+        0.4844,
+        0.4845,
+        1.0
+      ],
+      "bytes": 283404
+    },
+    {
+      "name": "StraightCatwalk",
+      "source": "Straight Metal Catwalk.glb",
+      "resource": "Maps/Riftyard/Models/StraightCatwalk",
+      "material": "RF_Model_StraightCatwalk",
+      "tris": 3000,
+      "verts": 18620,
+      "size": [
+        1.0,
+        0.2119,
+        0.3213
+      ],
+      "bytes": 411900
+    },
+    {
+      "name": "ElevatedCatwalk",
+      "source": "Elevated Metal Catwalk.glb",
+      "resource": "Maps/Riftyard/Models/ElevatedCatwalk",
+      "material": "RF_Model_ElevatedCatwalk",
+      "tris": 3500,
+      "verts": 28981,
+      "size": [
+        1.0,
+        0.3355,
+        0.3582
+      ],
+      "bytes": 546780
+    },
+    {
+      "name": "MaintPlatform",
+      "source": "Elevated Maintenance platform.glb",
+      "resource": "Maps/Riftyard/Models/MaintPlatform",
+      "material": "RF_Model_MaintPlatform",
+      "tris": 5000,
+      "verts": 10823,
+      "size": [
+        1.0,
+        0.6473,
+        0.9859
+      ],
+      "bytes": 417212
+    },
+    {
+      "name": "GiantMagnetCrane",
+      "source": "Giant Magnet Crane.glb",
+      "resource": "Maps/Riftyard/Models/GiantMagnetCrane",
+      "material": "RF_Model_GiantMagnetCrane",
+      "tris": 5499,
+      "verts": 18609,
+      "size": [
+        1.0,
+        0.6691,
+        0.3935
+      ],
+      "bytes": 544332
+    },
+    {
+      "name": "IndustrialRamp",
+      "source": "Industrial Ramp.glb",
+      "resource": "Maps/Riftyard/Models/IndustrialRamp",
+      "material": "RF_Model_IndustrialRamp",
+      "tris": 2200,
+      "verts": 7690,
+      "size": [
+        0.4146,
+        0.2329,
+        1.0
+      ],
+      "bytes": 226124
+    },
+    {
+      "name": "MetalPlatform",
+      "source": "Metal Platform.glb",
+      "resource": "Maps/Riftyard/Models/MetalPlatform",
+      "material": "RF_Model_MetalPlatform",
+      "tris": 2200,
+      "verts": 5123,
+      "size": [
+        0.9967,
+        0.1531,
+        1.0
+      ],
+      "bytes": 182892
+    }
+  ],
+  "totalTris": 88197
+}

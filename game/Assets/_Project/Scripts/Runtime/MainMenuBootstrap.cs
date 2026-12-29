@@ -491,6 +491,7 @@ namespace ChaosDoom.Runtime
                 GameObject yard = Instantiate(prefab, _backdrop.transform);
                 yard.name = "Riftyard";
                 yard.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                RiftyardProps.Build(yard, includeCollisionProxies: false);
                 MatchBootstrap.RecolorMap(yard);
             }
 
