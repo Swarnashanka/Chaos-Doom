@@ -192,12 +192,55 @@ namespace ChaosDoom.Tests
             Assert.IsFalse(grid.IsOutOfBounds(2f, 2f), "The rig centre is inside the deck.");
             Assert.IsTrue(grid.IsOutOfBounds(33f, 33f), "Bounding-square corner lies off the chamfered deck.");
 
-            // Elevated catwalk wheel and crane plinth are solid boxes.
+            // The diagonal rim cell is painted as deck and lies inside the
+            // playable polygon, so visible deck never deals out-of-bounds damage.
+            Assert.AreEqual(0f, grid.HeightAt(34.6f, 14.6f), 0.01f,
+                "The visible diagonal rim cell must be supported as deck.");
+            Assert.IsFalse(grid.IsOutOfBounds(34.6f, 14.6f),
+                "Supported deck near the chamfer must stay inside the playable polygon.");
+            for (int row = 0; row < grid.Rows; row++)
+            {
+                for (int column = 0; column < grid.Columns; column++)
+                {
+                    float x = grid.OriginX + (column + 0.5f) * grid.CellSize;
+                    float z = grid.OriginZ + (row + 0.5f) * grid.CellSize;
+                    if (!grid.IsOutOfBounds(x, z)) continue;
+                    Assert.LessOrEqual(grid.HeightAt(x, z), -8f,
+                        $"Out-of-bounds cell ({x:0.0},{z:0.0}) raised a standable surface.");
+                }
+            }
+
+            // Pit ramps are walkable in both directions at the real slope: the
+            // heightfield look-ahead lets the 0.45 m body climb cell to cell.
+            foreach (float sign in new[] { -1f, 1f })
+            {
+                float z = sign * 0.25f;
+                float feet = grid.HeightAt(sign * 2.75f, z);
+                Assert.AreEqual(-4.45f, feet, 0.06f, "Ramp foot starts on the pit floor edge.");
+                for (float distance = 2.75f; distance <= 9.25f; distance += 0.5f)
+                {
+                    float x = sign * distance;
+                    Assert.IsFalse(
+                        grid.IsBlocked(x, z, CombatantState.BodyRadius, feet,
+                            feet + CombatantState.StepHeight, CombatantState.BodyHeight),
+                        $"Pit ramp blocked at ({x:0.00},{z:0.00}) with feet at {feet:0.00}.");
+                    feet = grid.SupportHeightAt(x, z, feet, CombatantState.StepHeight);
+                }
+                Assert.AreEqual(0f, feet, 0.06f, "The ramp reaches the deck on both sides.");
+            }
+
+            // Elevated catwalk wheel and crane plinth use octagonal prisms and
+            // connected deck/rail colliders.
             Assert.GreaterOrEqual(grid.BoxCount, 45, "Catwalks, crane, hanging containers and sector roofs should be baked as boxes.");
+            Assert.GreaterOrEqual(grid.PrismCount, 20, "Crane solids and the 16 diagonal rail segments should be convex prisms.");
             Assert.IsTrue(grid.IsBlocked(
                 1.5f, 1.5f, CombatantState.BodyRadius, -4.7f,
                 -4.7f + CombatantState.StepHeight, CombatantState.BodyHeight),
                 "The crane plinth in the pit should stop a combatant on the pit floor.");
+            Assert.IsFalse(grid.IsBlocked(
+                2.0f, 2.0f, CombatantState.BodyRadius, -4.7f,
+                -4.7f + CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The plinth corner outside its octagon must not use the old square AABB.");
             Assert.IsTrue(grid.IsBlocked(
                 10f, 1.5f, CombatantState.BodyRadius, 8.2f,
                 8.2f + CombatantState.StepHeight, CombatantState.BodyHeight),
@@ -208,6 +251,28 @@ namespace ChaosDoom.Tests
                 "The elevated catwalk spoke should not block movement at ground level underneath it.");
             Assert.AreEqual(8.2f, grid.SupportHeightAt(10f, 0f, 8.2f, 0.2f), 0.02f,
                 "The catwalk spoke top at 8.2 m is a landing surface.");
+            Assert.AreEqual(8.2f, grid.SupportHeightAt(24.25f, 0f, 8.2f, 0.2f), 0.02f,
+                "The spoke must overlap the outer catwalk span with no fall gap.");
+            Assert.IsFalse(grid.IsBlocked(
+                24.48f, 0f, CombatantState.BodyRadius, 8.2f,
+                8.2f + CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The outer catwalk inner rail must leave the spoke mouth open.");
+            Assert.IsFalse(grid.IsBlocked(
+                2.8f, 2.8f, CombatantState.BodyRadius, 8.2f,
+                8.2f + CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The turntable corner outside its octagon must not use the old square AABB.");
+            Assert.IsFalse(grid.IsBlocked(
+                26f, 1.0f, CombatantState.BodyRadius, 8.2f,
+                8.2f + CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The outer catwalk span deck should be clear near the spoke mouth.");
+            Assert.IsTrue(grid.IsBlocked(
+                -30.75f, -18.25f, CombatantState.BodyRadius, 0f,
+                CombatantState.StepHeight, CombatantState.BodyHeight),
+                "A diagonal perimeter rail should block along its real diagonal face.");
+            Assert.IsFalse(grid.IsBlocked(
+                -28.25f, -16.25f, CombatantState.BodyRadius, 0f,
+                CombatantState.StepHeight, CombatantState.BodyHeight),
+                "The empty corner of a diagonal rail's AABB must not be solid.");
 
             // Third-person camera sits close to the hero (GDD 4.1 boom ~4.2 m).
             CombatantState player = bootstrap.Simulation.Find(0);

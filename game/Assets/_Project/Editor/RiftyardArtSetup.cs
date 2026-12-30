@@ -23,6 +23,7 @@ namespace ChaosDoom.Editor
     {
         private const string TextureDirectory = "Assets/_Project/Art/Maps/Riftyard/Textures";
         private const string MaterialDirectory = "Assets/_Project/Resources/Maps/Riftyard";
+        private const string ModelDirectory = "Assets/_Project/Resources/Maps/Riftyard/Models";
 
         private readonly struct TextureSpec
         {
@@ -90,11 +91,49 @@ namespace ChaosDoom.Editor
         public static void Configure()
         {
             ConfigureTextures();
+            ConfigureModelImport();
             BuildMaterials();
             ConfigureStripping();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[Chaos Doom] Riftyard art configured (textures, materials, skybox, fog variants).");
+        }
+
+        /// <summary>
+        /// The prop collision baker rasterizes the imported model meshes into
+        /// the world grid at runtime, so their vertex data must be readable in
+        /// player builds (the meshes are tiny: 88k tris total).
+        /// </summary>
+        private static void ConfigureModelImport()
+        {
+            int updated = 0;
+            foreach (string model in ModelNames)
+            {
+                string path = ModelDirectory + "/" + model + ".fbx";
+                if (AssetImporter.GetAtPath(path) is not ModelImporter importer)
+                {
+                    Debug.LogWarning("[Chaos Doom] Missing Riftyard model: " + path);
+                    continue;
+                }
+                if (Assign(importer.isReadable, true, v => importer.isReadable = v))
+                {
+                    importer.SaveAndReimport();
+                    updated++;
+                }
+            }
+            // The blockout FBX also stays readable so runtime grid construction
+            // can extract exact convex hulls for octagonal solids and yawed
+            // diagonal rails instead of falling back to oversized AABBs.
+            const string blockoutPath = "Assets/_Project/Resources/Riftyard_Blockout.fbx";
+            if (AssetImporter.GetAtPath(blockoutPath) is ModelImporter blockoutImporter)
+            {
+                if (Assign(blockoutImporter.isReadable, true, v => blockoutImporter.isReadable = v))
+                {
+                    blockoutImporter.SaveAndReimport();
+                    updated++;
+                }
+            }
+            Debug.Log($"[Chaos Doom] Riftyard model importers updated: {updated}");
         }
 
         // ------------------------------------------------------------------

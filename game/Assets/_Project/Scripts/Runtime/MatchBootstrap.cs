@@ -184,8 +184,15 @@ namespace ChaosDoom.Runtime
         private const float ArenaWidth = 70f;
         private const float ArenaDepth = 70f;
         private const float ArenaApothem = 35f;
-        private const float ArenaVertexOffset = 14.4975f; // 35 * tan(22.5 deg)
+        // The rendered deck octagon has vertices at (+-35, +-14.4975), i.e.
+        // diagonal faces x+z = 49.4975. The playable polygon is expanded to
+        // (+-35, +-15) / (+-15, +-35) (diagonal x+z = 50) so every painted
+        // deck cell (including the cell whose footprint is cut by the visual
+        // rim) is fully inside the playable area.
+        private const float ArenaVertexOffset = 15f;
+        private const float ArenaVisualDiagonal = 35f * 1.41421356f;
         private const float WaterTopY = -8.75f;
+        private const float CatwalkSpokeOpeningHalfWidth = 1.6f;
 
         private WorldGrid? _worldGrid;
 
@@ -1896,8 +1903,8 @@ namespace ChaosDoom.Runtime
                 Mathf.RoundToInt(ArenaWidth / GridCellSize),
                 Mathf.RoundToInt(ArenaDepth / GridCellSize));
 
-            // Octagonal deck boundary (same vertex order as the blockout's
-            // oct_xy(35): vertices at (+-35, +-14.4975) and (+-14.4975, +-35)).
+            // Playable deck boundary, expanded by half a grid cell on the
+            // diagonal faces so every supported deck cell is inside the zone.
             grid.SetPlayablePolygon(
                 ArenaApothem, ArenaVertexOffset,
                 ArenaVertexOffset, ArenaApothem,
@@ -1921,8 +1928,15 @@ namespace ChaosDoom.Runtime
 
                 if (IsSolidBoxMapObject(objectName))
                 {
+                    if (TryAddCatwalkSplitRail(grid, renderer, objectName, bounds)) continue;
+                    if (IsPrismSolidMapObject(objectName) && TryAddMeshHullPrism(grid, renderer)) continue;
                     grid.AddSolidBox(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.min.y, bounds.max.y);
                     continue;
+                }
+
+                if (objectName.StartsWith("RF_DiagRail_", StringComparison.Ordinal))
+                {
+                    if (TryAddMeshHullPrism(grid, renderer)) continue;
                 }
 
                 if (IsSolidMapObject(objectName))
@@ -1930,6 +1944,11 @@ namespace ChaosDoom.Runtime
                     grid.RaiseRect(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.max.y);
                 }
             }
+
+            // The user-exported arena models are rasterized from their actual
+            // triangles: low plinths and ramps stay walkable, walls become
+            // solid cells and roofs/crane jibs become overhead boxes.
+            RiftyardProps.ApplyModelCollision(grid, yard);
 
             return grid;
         }
@@ -1947,6 +1966,7 @@ namespace ChaosDoom.Runtime
         private static void PaintArenaTerrain(WorldGrid grid)
         {
             float rampSlope = (0f - PitFloorY) / (PitRampOuterX - PitRampInnerX);
+            float halfCell = grid.CellSize * 0.5f;
             for (int column = 0; column < grid.Columns; column++)
             {
                 float cx = grid.OriginX + (column + 0.5f) * grid.CellSize;
@@ -1956,13 +1976,31 @@ namespace ChaosDoom.Runtime
                     float cz = grid.OriginZ + (row + 0.5f) * grid.CellSize;
                     float az = Mathf.Abs(cz);
 
-                    // Distance to the centre measured against the octagon's
-                    // axial and diagonal faces: max(|x|, |z|, (|x|+|z|)/sqrt2).
-                    float octDist = Mathf.Max(ax, Mathf.Max(az, (ax + az) * 0.70710678f));
+                    // A cell belongs to the deck if its footprint intersects the
+                    // visible octagon (conservative minimum-corner test), so no
+                    // rendered deck triangle is left without a platform. The
+                    // playable polygon covers these cells completely.
+                    float minAbsX = Mathf.Max(0f, ax - halfCell);
+                    float minAbsZ = Mathf.Max(0f, az - halfCell);
+                    bool deckCell = minAbsX <= ArenaApothem && minAbsZ <= ArenaApothem &&
+                                    minAbsX + minAbsZ <= ArenaVisualDiagonal + 0.001f;
+
+                    // The pit floor is painted only when the whole cell lies
+                    // inside the pit opening; rim cells stay at deck height so
+                    // the visible deck lip never falls through to the pit.
+                    float maxAbsX = ax + halfCell;
+                    float maxAbsZ = az + halfCell;
+                    float maxOctDist = Mathf.Max(maxAbsX,
+                        Mathf.Max(maxAbsZ, (maxAbsX + maxAbsZ) * 0.70710678f));
+
                     float height;
-                    if (octDist <= ArenaApothem - 0.01f)
+                    if (maxOctDist <= PitApothem + 0.001f)
                     {
-                        height = octDist <= PitApothem - 0.01f ? PitFloorY : 0f;
+                        height = PitFloorY;
+                    }
+                    else if (deckCell)
+                    {
+                        height = 0f;
                     }
                     else
                     {
@@ -1970,7 +2008,7 @@ namespace ChaosDoom.Runtime
                         height = WaterTopY;
                     }
 
-                    // Pit ramps raise the heightfield back to deck level (±X).
+                    // Pit ramps raise the heightfield back to deck level along +/-X.
                     if (az <= PitRampHalfWidth && ax >= PitRampInnerX && ax <= PitRampOuterX)
                     {
                         float ramp = PitFloorY + (ax - PitRampInnerX) * rampSlope;
@@ -1996,6 +2034,150 @@ namespace ChaosDoom.Runtime
         private static bool IsSolidBoxMapObject(string objectName)
         {
             return objectName.StartsWith("RF_SolidBox_", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Blockout solids with an octagonal / non-rectangular plan footprint.
+        /// Their collision is extracted from the readable mesh hull so it
+        /// matches the visible prism instead of an oversized AABB.
+        /// </summary>
+        private static bool IsPrismSolidMapObject(string objectName)
+        {
+            switch (objectName)
+            {
+                case "RF_SolidBox_CranePlinth":
+                case "RF_SolidBox_CraneMast":
+                case "RF_SolidBox_CraneMastUpper":
+                case "RF_SolidBox_CraneServiceDeck":
+                case "RF_SolidBox_CraneTurntable":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The inner rails of the four outer catwalk spans must leave an
+        /// opening where the spoke bridges meet them. The blockout mesh is one
+        /// rendered object per rail (hidden under the catwalk models), so its
+        /// full-span renderer bounds are split into two collision boxes around
+        /// the spoke mouth here.
+        /// </summary>
+        private static bool TryAddCatwalkSplitRail(WorldGrid grid, Renderer renderer, string objectName, Bounds bounds)
+        {
+            if (!objectName.StartsWith("RF_SolidBox_CatwalkRail_", StringComparison.Ordinal) ||
+                !objectName.EndsWith("_Inner", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            float gap = CatwalkSpokeOpeningHalfWidth;
+            if (bounds.size.x >= bounds.size.z)
+            {
+                if (bounds.min.x < -gap)
+                {
+                    grid.AddSolidBox(bounds.min.x, bounds.min.z, -gap, bounds.max.z, bounds.min.y, bounds.max.y);
+                }
+                if (bounds.max.x > gap)
+                {
+                    grid.AddSolidBox(gap, bounds.min.z, bounds.max.x, bounds.max.z, bounds.min.y, bounds.max.y);
+                }
+            }
+            else
+            {
+                if (bounds.min.z < -gap)
+                {
+                    grid.AddSolidBox(bounds.min.x, bounds.min.z, bounds.max.x, -gap, bounds.min.y, bounds.max.y);
+                }
+                if (bounds.max.z > gap)
+                {
+                    grid.AddSolidBox(bounds.min.x, gap, bounds.max.x, bounds.max.z, bounds.min.y, bounds.max.y);
+                }
+            }
+            return true;
+        }
+
+        private static bool TryAddMeshHullPrism(WorldGrid grid, Renderer renderer)
+        {
+            MeshFilter? filter = renderer.GetComponent<MeshFilter>();
+            Mesh? mesh = filter is not null ? filter.sharedMesh : null;
+            if (mesh is null || !mesh.isReadable) return false;
+            Vector3[] vertices = mesh.vertices;
+            if (vertices.Length < 3 || vertices.Length > 4096) return false;
+
+            Matrix4x4 matrix = renderer.transform.localToWorldMatrix;
+            var points = new List<Vector2>(vertices.Length);
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 world = matrix.MultiplyPoint3x4(vertices[i]);
+                points.Add(new Vector2(world.x, world.z));
+            }
+
+            List<Vector2> hull = ComputeConvexHull(points);
+            if (hull.Count < 3) return false;
+            var xz = new float[hull.Count * 2];
+            for (int i = 0; i < hull.Count; i++)
+            {
+                xz[i * 2] = hull[i].x;
+                xz[i * 2 + 1] = hull[i].y;
+            }
+
+            Bounds bounds = renderer.bounds;
+            grid.AddSolidPrism(bounds.min.y, bounds.max.y, xz);
+            return true;
+        }
+
+        private static List<Vector2> ComputeConvexHull(List<Vector2> points)
+        {
+            points.Sort((a, b) =>
+            {
+                int cmp = a.x.CompareTo(b.x);
+                return cmp != 0 ? cmp : a.y.CompareTo(b.y);
+            });
+
+            const float epsilon = 1e-5f;
+            var unique = new List<Vector2>(points.Count);
+            for (int i = 0; i < points.Count; i++)
+            {
+                Vector2 p = points[i];
+                if (unique.Count == 0 ||
+                    (p - unique[unique.Count - 1]).sqrMagnitude > epsilon * epsilon)
+                {
+                    unique.Add(p);
+                }
+            }
+            if (unique.Count <= 2) return unique;
+
+            var hull = new List<Vector2>(unique.Count * 2);
+            for (int i = 0; i < unique.Count; i++)
+            {
+                Vector2 p = unique[i];
+                while (hull.Count >= 2 &&
+                       CrossXz(hull[hull.Count - 2], hull[hull.Count - 1], p) <= 1e-7f)
+                {
+                    hull.RemoveAt(hull.Count - 1);
+                }
+                hull.Add(p);
+            }
+
+            int lowerCount = hull.Count;
+            for (int i = unique.Count - 2; i >= 0; i--)
+            {
+                Vector2 p = unique[i];
+                while (hull.Count > lowerCount &&
+                       CrossXz(hull[hull.Count - 2], hull[hull.Count - 1], p) <= 1e-7f)
+                {
+                    hull.RemoveAt(hull.Count - 1);
+                }
+                hull.Add(p);
+            }
+            hull.RemoveAt(hull.Count - 1);
+            return hull;
+        }
+
+        private static float CrossXz(Vector2 a, Vector2 b, Vector2 c)
+        {
+            return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         }
 
         private void RebuildViews()
@@ -2684,7 +2866,7 @@ namespace ChaosDoom.Runtime
         private static string? ExtractModelKey(string text)
         {
             // Handles material/object names like RF_Model_TramStation[_Suffix]
-            // and hidden collision proxies RF_SolidColumn_Model_TramStation.
+            // and legacy proxy names RF_SolidColumn_Model_TramStation.
             const string proxyMarker = "RF_SolidColumn_Model_";
             int start = text.IndexOf(proxyMarker, StringComparison.OrdinalIgnoreCase);
             int markerLength = proxyMarker.Length;

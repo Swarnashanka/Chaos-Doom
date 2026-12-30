@@ -225,7 +225,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (380 tests at time of writing)
+# Run the rules and content tests (382 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -552,11 +552,16 @@ seeds) into `ArtSource/Riftyard_Blockout.blend`, UV-exports to
 bounds including water/ruins) and writes `ArtSource/maps/riftyard_layout.json`
 (colliders, ramps, spawns, pickups) used by tests and tools. Collider naming is
 data-driven: `RF_SolidColumn_*` and `RF_Container_*` raise heightfield cells,
-`RF_SolidBox_*` become 3D solid boxes (walkable catwalks, rails, crane plinth
-and mast, hanging containers, station canopy, gantry), everything else is
-visual-only. Collision and pickups live in `MatchBootstrap.BuildWorldGrid`
-(including the octagonal playable polygon that clips the bounding-square
-corners out of bounds) and `MatchRoster`.
+`RF_SolidBox_*` become 3D solid boxes (walkable catwalks, rails, hanging
+containers, station canopy, gantry), and the octagonal crane solids plus
+`RF_DiagRail_*` become convex vertical prisms extracted from their readable
+mesh hulls so their collision matches the visible octagon/diagonal instead of an
+oversized AABB. Catwalk spoke rails leave openings at the outer-span mouths and
+the inner rails are split around the spoke openings. The deck heightfield paints
+every cell whose footprint touches the visible octagon, and the playable polygon
+is expanded by half a cell on the diagonal faces so supported deck never deals
+out-of-bounds damage. Collision and pickups live in
+`MatchBootstrap.BuildWorldGrid` and `MatchRoster`.
 
 Its flat blockout colours were replaced by a realistic PBR art set: CC0
 photographic surface maps from ambientCG (1K JPG sets, baked to 1024 px albedo,
@@ -589,14 +594,19 @@ runtime downloads are needed — everything is baked into `Resources/Maps/Riftya
   model manifest (22 models, 88,197 tris in total; the 140k-tri maintenance
   platform was reduced to 5k). `RiftyardProps.Build` places them at runtime
   (also for the menu backdrop): it retires the replaced blockout sector dressing,
-  hides the old outer catwalk decks under the 12 catwalk modules, keeps the
-  central pit/catwalk/crane gameplay collision, and adds hidden
-  `RF_SolidColumn_Model_*` footprint proxies for every placed set piece so
-  collision follows the rendered models. `MatchBootstrap.RecolorMap` resolves both
-  `RF_Model_*` and `RF_SolidColumn_Model_*` names to the baked `M_Model_*`
-  materials; sector fronts start at |x| = 31.35 m so the TDM spawn pads keep
-  their full third-person camera boom, and the pit landmarks stay clear of the
-  ramps and pit-floor gameplay probes.
+  hides the old outer catwalk decks under the 12 catwalk modules, and
+  rasterizes the actual triangles of every colliding set piece into the world
+  grid (`RiftyardProps.ApplyModelCollision`): low ground-connected geometry
+  becomes walkable heightfield (plinths, courtyards, the industrial ramp) and
+  higher roofs/jibs become greedy-merged overhead boxes, so collision follows
+  the rendered mesh instead of a full-model bounding box. Catwalk spokes overlap
+  the outer spans by 0.2 m and the split inner rails leave the spoke mouths
+  open. Sector models are fitted into the 3.6 m outer band at |x| = 33.1 m
+  (with radial depth compressed) so the TDM spawn pads keep their full
+  third-person camera boom while no platform protrudes past the deck edge; the
+  pit rift crystal and compactor are sized to stay clear of the ramps and
+  pit-floor gameplay probes. `MatchBootstrap.RecolorMap` resolves `RF_Model_*`
+  names to the baked `M_Model_*` materials.
 - **Environment textures:** the CC0 ambientCG sets above (1K JPG downloads) were
   baked to 1024 px albedo/normal JPGs and 512 px PNG masks (R metallic,
   G occlusion, A smoothness) under `Assets/_Project/Art/Maps/Riftyard/Textures/`

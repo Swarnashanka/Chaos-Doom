@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ChaosDoom.Runtime;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace ChaosDoom.Tests
@@ -88,6 +89,9 @@ namespace ChaosDoom.Tests
         {
             var prefab = Resources.Load<GameObject>("Riftyard_Blockout");
             Assert.IsNotNull(prefab);
+            var blockoutImporter = AssetImporter.GetAtPath("Assets/_Project/Resources/Riftyard_Blockout.fbx") as ModelImporter;
+            Assert.IsNotNull(blockoutImporter);
+            Assert.IsTrue(blockoutImporter.isReadable, "blockout mesh must be readable for exact prism collision hulls");
             MeshRenderer[] renderers = prefab.GetComponentsInChildren<MeshRenderer>(true);
             Assert.AreEqual(853, renderers.Length);
 
@@ -120,6 +124,9 @@ namespace ChaosDoom.Tests
                 GameObject prefab = Resources.Load<GameObject>(RiftyardProps.ModelResourceRoot + model);
                 Assert.IsNotNull(prefab, "Missing model prefab " + model);
                 Assert.Greater(prefab.GetComponentsInChildren<MeshRenderer>(true).Length, 0, model + " renderers");
+                var importer = AssetImporter.GetAtPath("Assets/_Project/Resources/Maps/Riftyard/Models/" + model + ".fbx") as ModelImporter;
+                Assert.IsNotNull(importer, model + " importer");
+                Assert.IsTrue(importer.isReadable, model + " mesh must be readable for triangle collision");
 
                 Material mat = RiftyardArt.LoadMaterial("Model_" + model);
                 Assert.IsNotNull(mat, "Missing M_Model_" + model);
@@ -145,15 +152,11 @@ namespace ChaosDoom.Tests
                 Assert.IsNotNull(root);
 
                 var placed = new HashSet<string>();
-                int proxies = 0;
+                int modelWrappers = 0;
                 foreach (Transform child in root)
                 {
-                    if (child.name.StartsWith("RF_SolidColumn_Model_", StringComparison.Ordinal))
-                    {
-                        proxies++;
-                        continue;
-                    }
-
+                    if (!child.name.StartsWith("RF_Model_", StringComparison.Ordinal)) continue;
+                    modelWrappers++;
                     string rest = child.name.Substring("RF_Model_".Length);
                     int separator = rest.IndexOf('_');
                     Assert.Greater(separator, 0, "Unexpected model wrapper " + child.name);
@@ -164,8 +167,8 @@ namespace ChaosDoom.Tests
                 {
                     Assert.IsTrue(placed.Contains(model), "Placed model " + model);
                 }
+                Assert.GreaterOrEqual(modelWrappers, 31, "placed core props plus catwalk modules");
 
-                Assert.GreaterOrEqual(proxies, 19, "solid collision proxies for the placed set pieces");
                 Assert.AreEqual(0, yard.GetComponentsInChildren<Renderer>(true)
                     .Count(r => r.gameObject.name.StartsWith("RF_Replaced", StringComparison.Ordinal)),
                     "replaced blockout dressing still present");
@@ -173,6 +176,27 @@ namespace ChaosDoom.Tests
                     .Where(r => r.gameObject.name.StartsWith("RF_SolidBox_CatwalkOuter_", StringComparison.Ordinal))
                     .All(r => !r.enabled), "old outer catwalk deck still visible under the model modules");
 
+                // Model collision is baked from the actual triangle geometry,
+                // not full bounding boxes: every colliding prop contributes
+                // walkable ground/columns and the low industrial ramp slope is
+                // climbable onto the south sector deck.
+                var grid = new ChaosDoom.Core.Simulation.WorldGrid(-35f, -35f, 0.5f, 140, 140);
+                for (int c = 0; c < grid.Columns; c++)
+                    for (int r = 0; r < grid.Rows; r++)
+                        grid.SetHeightAt(grid.OriginX + (c + 0.5f) * grid.CellSize,
+                            grid.OriginZ + (r + 0.5f) * grid.CellSize, 0f);
+                RiftyardProps.ApplyModelCollision(grid, yard);
+
+                Assert.Greater(grid.BoxCount, 40, "model overhead geometry becomes solid boxes");
+                float rampLow = grid.HeightAt(-12.25f, 29.25f);
+                float rampMid = grid.HeightAt(-15.0f, 29.25f);
+                float rampHigh = grid.HeightAt(-17.25f, 29.25f);
+                Assert.Greater(rampHigh, rampMid, "industrial ramp climbs toward its high end");
+                Assert.Greater(rampMid, rampLow, "industrial ramp starts near the deck");
+                Assert.Less(rampLow, 0.45f, "ramp foot is walkable from the south deck");
+
+                // The pit models sit on the -4.7 m floor and stay low enough that
+                // the two ramp lanes over the pit remain walkable.
                 Bounds ModelBounds(string model)
                 {
                     Transform wrapper = root.Cast<Transform>().First(t => t.name.StartsWith("RF_Model_" + model + "_", StringComparison.Ordinal));
@@ -182,8 +206,6 @@ namespace ChaosDoom.Tests
                     return bounds;
                 }
 
-                // The pit landmarks sit on the -4.7 m pit floor and stay low enough
-                // that the two ramp lanes over the pit remain walkable.
                 Bounds crystal = ModelBounds("RiftCrystal");
                 Assert.AreEqual(-4.7f, crystal.min.y, 0.05f, "rift crystal base on pit floor");
                 Assert.Less(crystal.max.y, 2.2f, "rift crystal height");

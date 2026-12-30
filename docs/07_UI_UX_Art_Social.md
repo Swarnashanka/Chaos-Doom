@@ -513,9 +513,12 @@ and dressed with realistic PBR art rather than flat colours, baked entirely into
   Platform, Metal Platform, Catwalk Bridge), pit landmarks (Rift Crystal,
   Compactor) and the Magnetic Crane rotor on the mast, rebuilds the four outer
   catwalk spans with 12 Elevated/Straight Catwalk modules, retires the replaced
-  blockout dressing and registers hidden `RF_SolidColumn_Model_*` collision
-  proxies so collision follows the rendered models. The original blockout prefab
-  stays untouched as the collision/layout authoring source.
+  blockout dressing, and rasterizes each model's real triangles into the world
+  grid (walkable low heightfield plus merged overhead boxes) so collision
+  follows the rendered mesh rather than a bounding box. The original blockout
+  prefab stays untouched as the collision/layout authoring source, and its
+  readable meshes also supply convex prism hulls for the octagonal crane solids
+  and diagonal rails.
 - **Look:** 15 environment materials (including `M_DeckDark`) plus the 22 model
   materials, world-space box-projected UVs at fixed per-material tile sizes, a
   custom storm skybox with a layered cloud deck and a spiral cyan rift vortex to
@@ -527,7 +530,7 @@ and dressed with realistic PBR art rather than flat colours, baked entirely into
   built-in Standard pipeline are unavailable.
 - **Sources and wiring:** `game/ArtSource/maps/` (`riftyard_blockout_build.py`,
   `riftyard_textures.py`, `riftyard_uv_export.py`, `riftyard_models.json`);
-  `Scripts/Runtime/RiftyardProps.cs` (model placement and collision proxies);
+  `Scripts/Runtime/RiftyardProps.cs` (model placement and triangle-rasterized collision);
   `Editor/RiftyardArtSetup.cs` (menu **Chaos Doom → Riftyard Art → Configure
   Textures and Materials**).
 

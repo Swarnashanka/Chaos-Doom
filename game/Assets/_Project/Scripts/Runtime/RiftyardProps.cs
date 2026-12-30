@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
+using ChaosDoom.Core.Simulation;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,10 +11,12 @@ namespace ChaosDoom.Runtime
     /// Places the optimized versions of the exported Riftyard object models
     /// (Riftyard New + Riftyard Old) around the advanced arena.  The blockout
     /// FBX keeps its collision authoring: replaced sector dressing is retired
-    /// before <see cref="MatchBootstrap.BuildWorldGrid"/> runs, the new model
-    /// footprints become <c>RF_SolidColumn_</c> heightfield proxies, and the
-    /// four outer catwalk spans keep their blockout colliders while the visible
-    /// deck is rebuilt from the catwalk models.
+    /// before <see cref="MatchBootstrap.BuildWorldGrid"/> runs, the four outer
+    /// catwalk spans keep their blockout colliders while the visible deck is
+    /// rebuilt from the catwalk models, and <see cref="ApplyModelCollision"/>
+    /// rasterizes each placed model's actual triangles into the world grid so
+    /// walkable plinths, courtyards, doorways and ramps stay playable instead of
+    /// turning the whole model bounding box into an invisible wall.
     ///
     /// <para>Note on coordinates: the imported <c>Riftyard_Blockout</c> prefab
     /// sits 180 degrees around Y from the authoring numbers in
@@ -118,33 +122,39 @@ namespace ChaosDoom.Runtime
             // North Tram Station (Unity -Z).  The station model is 0.42 x 0.33 x 1
             // (wide along Z), so it is turned 90 degrees to fill the 24 m sector
             // deck while staying behind the sign at z=-28.6.
-            new Placement("TramStation", 0.0f, 0.0f, -32.0f, 270f, 15.0f),
+            new Placement("TramStation", 0.0f, 0.0f, -31.8f, 270f, 15.0f),
             new Placement("GuardTower", -10.8f, 0.0f, -31.9f, 0f, 6.2f),
             new Placement("ControlTower", 10.6f, 0.0f, -31.9f, 0f, 6.4f),
 
             // South Freight Dock (Unity +Z).  The dock platform sits over the
             // berth with two stacked containers and a loading ramp flanking it.
-            new Placement("FreightDock", 0.0f, 0.0f, 32.8f, 180f, 8.6f),
+            // Its radial depth is compressed so the visible dock ends inside
+            // the deck edge instead of hanging over out-of-bounds water.
+            new Placement("FreightDock", 0.0f, 0.0f, 31.7f, 180f,
+                new Vector3(8.6f, 8.6f, 6.769f)),
             new Placement("ContainerStack", -8.8f, 0.0f, 32.5f, 0f, 6.0f),
             new Placement("ArmoredContainer", 9.2f, 0.0f, 32.6f, 90f, 5.8f),
             new Placement("IndustrialRamp", -15.0f, 0.0f, 29.6f, 90f, 6.0f),
 
             // West Industrial Scrapyard (Unity +X).  The sector models fill the
-            // outer band of the deck from x=31.35 m out to the rail so the TDM
-            // spawn pads at x=+-27 keep their full third-person camera boom
-            // clear behind the player.
-            // The cranes sit side-on (long axis along Z) so their tall jibs fit
-            // inside the deck band.  All six fronts start at |x| = 31.35 m so
-            // the TDM spawn pads at x=+-27 keep their full 4.2 m third-person
-            // camera boom clear behind the player.
-            new Placement("Scrapyard", 34.35f, 0.0f, 0.0f, 270f, 6.2f),
-            new Placement("Warehouse", 34.34f, 0.0f, -9.8f, 270f, 6.3f),
+            // outer band of the deck from x=31.3 m to x=34.9 m so the TDM
+            // spawn pads at x=+-27 keep their full 4.2 m third-person camera
+            // boom clear behind the player while no rendered platform protrudes
+            // past the deck edge.  The radial (local Z) axis is squeezed to fit
+            // that 3.6 m band; height and tangential footprint stay full size.
+            new Placement("Scrapyard", 33.1f, 0.0f, 0.0f, 270f,
+                new Vector3(6.2f, 6.2f, 3.72f)),
+            new Placement("Warehouse", 33.1f, 0.0f, -9.8f, 270f,
+                new Vector3(6.3f, 6.3f, 3.818f)),
             new Placement("GiantMagnetCrane", 32.8f, 0.0f, 9.9f, 90f, 7.4f),
 
-            // East Maintenance Yard (Unity -X).
-            new Placement("Workshop", -34.21f, 0.0f, 0.0f, 90f, 6.6f),
-            new Placement("PowerStation", -33.95f, 0.0f, -9.8f, 90f, 6.6f),
-            new Placement("LoadingCrane", -33.41f, 0.0f, 9.9f, 90f, 7.2f),
+            // East Maintenance Yard (Unity -X), same 3.6 m radial band.
+            new Placement("Workshop", -33.1f, 0.0f, 0.0f, 90f,
+                new Vector3(6.6f, 6.6f, 4.154f)),
+            new Placement("PowerStation", -33.1f, 0.0f, -9.8f, 90f,
+                new Vector3(6.6f, 6.6f, 4.605f)),
+            new Placement("LoadingCrane", -33.1f, 0.0f, 9.9f, 90f,
+                new Vector3(7.2f, 7.2f, 6.291f)),
 
             // Four corner landmarks on the chamfered outer corners, outside
             // the circular ring lane.  Kept axis-aligned so the box collision
@@ -156,10 +166,11 @@ namespace ChaosDoom.Runtime
 
             // Compactor pit: the rift crystal rises out of the north half of
             // the pit, the compactor facility sits in the south half.  Both
-            // footprints stay clear of the two ramps (|z| <= 2.6) and of the
-            // pit-floor test probes at (-3.25, 3.25) and (0.25, -8.25).
-            new Placement("RiftCrystal", 0.0f, -4.7f, -5.35f, 0f, 6.4f),
-            new Placement("Compactor", 0.0f, -4.7f, 5.5f, 0f, 5.8f),
+            // footprints are sized so their cell-snapped collision keeps a
+            // body-radius clearance from the two ramps (|z| <= 2.6), the pit
+            // floor probes at (-3.25, 3.25) and (0.25, -8.25), and each other.
+            new Placement("RiftCrystal", 0.0f, -4.7f, -5.25f, 0f, 5.72f),
+            new Placement("Compactor", 0.0f, -4.7f, 5.5f, 0f, 4.8f),
 
             // Magnetic rotor capping the central crane mast (old upper mast is
             // 18.2..24.8 m; the rotor matches that height).  No ground column:
@@ -313,45 +324,342 @@ namespace ChaosDoom.Runtime
                 renderers[i].reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
             }
 
-            if (includeCollisionProxies && placement.Collide && renderers.Length > 0)
-            {
-                Bounds bounds = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
-                AddCollisionProxy(parent, placement.Model, bounds);
-            }
-
             index++;
         }
 
-        private static void AddCollisionProxy(Transform parent, string model, Bounds bounds)
+        // ------------------------------------------------------------------
+        // Mesh-accurate collision for the placed models
+        // ------------------------------------------------------------------
+
+        private struct VerticalSpan
         {
-            // A hidden cube registered as RF_SolidColumn_* becomes a solid
-            // heightfield footprint in MatchBootstrap.BuildWorldGrid.  The
-            // rendered model is the only visible surface for that footprint.
-            GameObject proxy = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            proxy.name = "RF_SolidColumn_Model_" + model;
-            Collider collider = proxy.GetComponent<Collider>();
-            if (collider is not null)
-            {
-                if (Application.isPlaying) UnityEngine.Object.Destroy(collider);
-                else UnityEngine.Object.DestroyImmediate(collider);
-            }
-            proxy.transform.SetParent(parent, false);
-            proxy.transform.localPosition = bounds.center;
+            public float MinY;
+            public float MaxY;
+        }
 
-            Vector3 size = bounds.size;
-            if (size.x < 0.01f) size.x = 0.01f;
-            if (size.z < 0.01f) size.z = 0.01f;
-            if (size.y < 0.01f) size.y = 0.01f;
-            proxy.transform.localScale = size;
+        private const float CollisionEpsilon = 1e-3f;
+        private const float SpanMergeGap = 0.12f;
+        // Geometry whose underside is below this height above the model base
+        // becomes a solid heightfield column; higher geometry (roofs, crane
+        // jibs, gantries) is stored as overhead solid boxes so players can walk
+        // and fight underneath it and land on top with the jetpack.
+        private const float LowClearanceLimit = 2.05f;
+        private const float OverheadSurfaceThickness = 0.12f;
 
-            Renderer proxyRenderer = proxy.GetComponent<Renderer>();
-            if (proxyRenderer is not null)
+        private static readonly Vector3[] TriangleBuffer = new Vector3[3];
+        private static readonly Vector3[] ClipBufferA = new Vector3[8];
+        private static readonly Vector3[] ClipBufferB = new Vector3[8];
+
+        /// <summary>
+        /// Rasterizes the rendered triangles of every colliding core set piece
+        /// into the match world grid.  Each grid cell gets the top of its
+        /// ground-connected geometry as its heightfield value (so low base
+        /// slabs and ramps are walkable while building walls stay solid), and
+        /// higher geometry becomes merged overhead solid boxes.
+        /// </summary>
+        public static void ApplyModelCollision(WorldGrid grid, GameObject? yard)
+        {
+            if (grid is null || yard is null) return;
+            Transform? root = yard.transform.Find("RF_UserModels");
+            if (root is null) return;
+
+            for (int i = 0; i < root.childCount; i++)
             {
-                proxyRenderer.enabled = false;
-                proxyRenderer.shadowCastingMode = ShadowCastingMode.Off;
-                proxyRenderer.receiveShadows = false;
+                Transform wrapper = root.GetChild(i);
+                if (!TryGetCoreCollisionPlacement(wrapper.name, out float baseY)) continue;
+                RasterizeModelCollision(grid, wrapper, baseY);
             }
+        }
+
+        private static bool TryGetCoreCollisionPlacement(string wrapperName, out float baseY)
+        {
+            for (int i = 0; i < CorePlacements.Length; i++)
+            {
+                Placement placement = CorePlacements[i];
+                if (!placement.Collide) continue;
+                if (wrapperName.StartsWith("RF_Model_" + placement.Model + "_", StringComparison.Ordinal))
+                {
+                    baseY = placement.Position.y;
+                    return true;
+                }
+            }
+
+            baseY = 0f;
+            return false;
+        }
+
+        private static void RasterizeModelCollision(WorldGrid grid, Transform wrapper, float baseY)
+        {
+            var spans = new Dictionary<int, List<VerticalSpan>>();
+            MeshFilter[] filters = wrapper.GetComponentsInChildren<MeshFilter>(true);
+            for (int f = 0; f < filters.Length; f++)
+            {
+                MeshFilter filter = filters[f];
+                if (filter is null || filter.sharedMesh is null) continue;
+                Mesh mesh = filter.sharedMesh;
+                Vector3[] vertices = mesh.vertices;
+                if (vertices.Length == 0) continue;
+                int[] triangles = mesh.triangles;
+                if (triangles.Length < 3) continue;
+
+                Matrix4x4 matrix = filter.transform.localToWorldMatrix;
+                var world = new Vector3[vertices.Length];
+                for (int v = 0; v < vertices.Length; v++) world[v] = matrix.MultiplyPoint3x4(vertices[v]);
+
+                for (int t = 0; t + 2 < triangles.Length; t += 3)
+                {
+                    RasterizeTriangle(grid, spans,
+                        world[triangles[t]], world[triangles[t + 1]], world[triangles[t + 2]]);
+                }
+            }
+
+            if (spans.Count == 0) return;
+
+            float lowLimit = baseY + LowClearanceLimit;
+            var overhead = new Dictionary<int, Vector2>();
+            foreach (KeyValuePair<int, List<VerticalSpan>> pair in spans)
+            {
+                int key = pair.Key;
+                int column = key % grid.Columns;
+                int row = key / grid.Columns;
+                float cx = grid.OriginX + (column + 0.5f) * grid.CellSize;
+                float cz = grid.OriginZ + (row + 0.5f) * grid.CellSize;
+
+                List<VerticalSpan> list = pair.Value;
+                list.Sort(CompareSpans);
+
+                bool hasLow = false;
+                float lowTop = float.NegativeInfinity;
+                float overMin = float.PositiveInfinity;
+                float overMax = float.NegativeInfinity;
+
+                VerticalSpan current = list[0];
+                for (int s = 0; s < list.Count; s++)
+                {
+                    VerticalSpan next = list[s];
+                    if (s > 0 && next.MinY <= current.MaxY + SpanMergeGap)
+                    {
+                        if (next.MaxY > current.MaxY) current.MaxY = next.MaxY;
+                    }
+                    else
+                    {
+                        AccumulateSpan(current, lowLimit, ref hasLow, ref lowTop, ref overMin, ref overMax);
+                        current = next;
+                    }
+                }
+                AccumulateSpan(current, lowLimit, ref hasLow, ref lowTop, ref overMin, ref overMax);
+
+                if (hasLow && lowTop > grid.HeightAt(cx, cz) + 0.005f)
+                {
+                    grid.SetHeightAt(cx, cz, lowTop);
+                }
+
+                if (overMax >= overMin)
+                {
+                    if (overMax - overMin < OverheadSurfaceThickness)
+                    {
+                        overMin = overMax - OverheadSurfaceThickness;
+                    }
+                    overhead[key] = new Vector2(overMin, overMax);
+                }
+            }
+
+            if (overhead.Count > 0) AddMergedOverheadBoxes(grid, overhead);
+        }
+
+        private static int CompareSpans(VerticalSpan a, VerticalSpan b) => a.MinY.CompareTo(b.MinY);
+
+        private static void AccumulateSpan(
+            VerticalSpan span,
+            float lowLimit,
+            ref bool hasLow,
+            ref float lowTop,
+            ref float overMin,
+            ref float overMax)
+        {
+            if (span.MinY <= lowLimit)
+            {
+                hasLow = true;
+                if (span.MaxY > lowTop) lowTop = span.MaxY;
+            }
+            else
+            {
+                if (span.MinY < overMin) overMin = span.MinY;
+                if (span.MaxY > overMax) overMax = span.MaxY;
+            }
+        }
+
+        private static void RasterizeTriangle(WorldGrid grid, Dictionary<int, List<VerticalSpan>> spans, Vector3 a, Vector3 b, Vector3 c)
+        {
+            float minX = Mathf.Min(a.x, Mathf.Min(b.x, c.x));
+            float maxX = Mathf.Max(a.x, Mathf.Max(b.x, c.x));
+            float minZ = Mathf.Min(a.z, Mathf.Min(b.z, c.z));
+            float maxZ = Mathf.Max(a.z, Mathf.Max(b.z, c.z));
+
+            float gridMaxX = grid.OriginX + grid.Columns * grid.CellSize;
+            float gridMaxZ = grid.OriginZ + grid.Rows * grid.CellSize;
+            if (maxX < grid.OriginX - CollisionEpsilon || minX > gridMaxX + CollisionEpsilon ||
+                maxZ < grid.OriginZ - CollisionEpsilon || minZ > gridMaxZ + CollisionEpsilon)
+            {
+                return;
+            }
+
+            float cs = grid.CellSize;
+            int firstColumn = Mathf.Max(0, Mathf.FloorToInt((minX - CollisionEpsilon - grid.OriginX) / cs));
+            int lastColumn = Mathf.Min(grid.Columns - 1, Mathf.FloorToInt((maxX + CollisionEpsilon - grid.OriginX) / cs));
+            int firstRow = Mathf.Max(0, Mathf.FloorToInt((minZ - CollisionEpsilon - grid.OriginZ) / cs));
+            int lastRow = Mathf.Min(grid.Rows - 1, Mathf.FloorToInt((maxZ + CollisionEpsilon - grid.OriginZ) / cs));
+
+            // Move the source triangle into the scratch buffer once.
+            Vector3[] source = TriangleBuffer;
+            source[0] = a;
+            source[1] = b;
+            source[2] = c;
+
+            for (int row = firstRow; row <= lastRow; row++)
+            {
+                float z0 = grid.OriginZ + row * cs;
+                float z1 = z0 + cs;
+                for (int column = firstColumn; column <= lastColumn; column++)
+                {
+                    float x0 = grid.OriginX + column * cs;
+                    float x1 = x0 + cs;
+
+                    // Clip the triangle to the vertical cell prism.  Doing it
+                    // in 3D keeps the Y extent (slope height) exact per cell.
+                    int count = ClipPlane(source, 3, ClipBufferA, 0, x0, true);
+                    if (count < 3) continue;
+                    count = ClipPlane(ClipBufferA, count, ClipBufferB, 0, x1, false);
+                    if (count < 3) continue;
+                    count = ClipPlane(ClipBufferB, count, ClipBufferA, 2, z0, true);
+                    if (count < 3) continue;
+                    count = ClipPlane(ClipBufferA, count, ClipBufferB, 2, z1, false);
+                    if (count < 3) continue;
+
+                    float minY = float.PositiveInfinity;
+                    float maxY = float.NegativeInfinity;
+                    for (int p = 0; p < count; p++)
+                    {
+                        float y = ClipBufferB[p].y;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+
+                    if (float.IsNaN(minY) || float.IsNaN(maxY)) continue;
+
+                    int key = row * grid.Columns + column;
+                    if (!spans.TryGetValue(key, out List<VerticalSpan> list))
+                    {
+                        list = new List<VerticalSpan>(4);
+                        spans[key] = list;
+                    }
+                    list.Add(new VerticalSpan { MinY = minY, MaxY = maxY });
+                }
+            }
+        }
+
+        private static int ClipPlane(Vector3[] source, int count, Vector3[] destination, int axis, float bound, bool keepGreater)
+        {
+            int written = 0;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p0 = source[i];
+                Vector3 p1 = source[(i + 1) % count];
+                float v0 = axis == 0 ? p0.x : p0.z;
+                float v1 = axis == 0 ? p1.x : p1.z;
+                bool in0 = keepGreater ? v0 >= bound - 1e-5f : v0 <= bound + 1e-5f;
+                bool in1 = keepGreater ? v1 >= bound - 1e-5f : v1 <= bound + 1e-5f;
+
+                if (in0)
+                {
+                    if (written < destination.Length) destination[written++] = p0;
+                }
+
+                if (in0 != in1)
+                {
+                    float denominator = v1 - v0;
+                    if (Mathf.Abs(denominator) > 1e-8f)
+                    {
+                        float t = (bound - v0) / denominator;
+                        Vector3 point = Vector3.Lerp(p0, p1, t);
+                        if (axis == 0) point.x = bound; else point.z = bound;
+                        if (written < destination.Length) destination[written++] = point;
+                    }
+                }
+            }
+            return written;
+        }
+
+        private static void AddMergedOverheadBoxes(WorldGrid grid, Dictionary<int, Vector2> overhead)
+        {
+            var used = new HashSet<int>();
+            var keys = new List<int>(overhead.Keys);
+            keys.Sort(RowMajor);
+
+            for (int k = 0; k < keys.Count; k++)
+            {
+                int seed = keys[k];
+                if (used.Contains(seed)) continue;
+
+                int column = seed % grid.Columns;
+                int row = seed / grid.Columns;
+
+                // Greedy maximal rectangle: extend along +X, then along +Z.
+                int width = 1;
+                while (true)
+                {
+                    int next = row * grid.Columns + column + width;
+                    if (column + width >= grid.Columns || used.Contains(next) || !overhead.ContainsKey(next)) break;
+                    width++;
+                }
+
+                int height = 1;
+                while (row + height < grid.Rows)
+                {
+                    bool rowComplete = true;
+                    int baseKey = (row + height) * grid.Columns + column;
+                    for (int c = 0; c < width; c++)
+                    {
+                        int candidate = baseKey + c;
+                        if (used.Contains(candidate) || !overhead.ContainsKey(candidate))
+                        {
+                            rowComplete = false;
+                            break;
+                        }
+                    }
+                    if (!rowComplete) break;
+                    height++;
+                }
+
+                float minY = float.PositiveInfinity;
+                float maxY = float.NegativeInfinity;
+                for (int r = 0; r < height; r++)
+                {
+                    int baseKey = (row + r) * grid.Columns + column;
+                    for (int c = 0; c < width; c++)
+                    {
+                        int cell = baseKey + c;
+                        used.Add(cell);
+                        Vector2 span = overhead[cell];
+                        if (span.x < minY) minY = span.x;
+                        if (span.y > maxY) maxY = span.y;
+                    }
+                }
+
+                float cs = grid.CellSize;
+                float minX = grid.OriginX + column * cs;
+                float maxX = minX + width * cs;
+                float minZ = grid.OriginZ + row * cs;
+                float maxZ = minZ + height * cs;
+                grid.AddSolidBox(minX, minZ, maxX, maxZ, minY, maxY);
+            }
+        }
+
+        private static int RowMajor(int a, int b)
+        {
+            // Both keys are row * Columns + column, but Columns is not
+            // available here; ordering only needs to be deterministic.
+            return a.CompareTo(b);
         }
     }
 }

@@ -49,6 +49,29 @@ namespace ChaosDoom.Core.Simulation
             }
         }
 
+        /// <summary>Convex vertical prism: a convex XZ footprint extruded between two heights.</summary>
+        private sealed class SolidPrism
+        {
+            public readonly float[] Xz;
+            public readonly float MinX;
+            public readonly float MaxX;
+            public readonly float MinZ;
+            public readonly float MaxZ;
+            public readonly float MinY;
+            public readonly float MaxY;
+
+            public SolidPrism(float[] xz, float minX, float maxX, float minZ, float maxZ, float minY, float maxY)
+            {
+                Xz = xz;
+                MinX = minX;
+                MaxX = maxX;
+                MinZ = minZ;
+                MaxZ = maxZ;
+                MinY = minY;
+                MaxY = maxY;
+            }
+        }
+
         public float OriginX { get; }
         public float OriginZ { get; }
         public float CellSize { get; }
@@ -58,9 +81,11 @@ namespace ChaosDoom.Core.Simulation
 
         private readonly float[] _heights;
         private readonly List<SolidBox> _boxes = new();
+        private readonly List<SolidPrism> _prisms = new();
         private float[]? _playablePolygon;
 
         public int BoxCount => _boxes.Count;
+        public int PrismCount => _prisms.Count;
 
         /// <summary>True when a custom playable polygon (x,z pairs) clips the rectangle.</summary>
         public bool HasPlayablePolygon => _playablePolygon is not null;
@@ -176,6 +201,51 @@ namespace ChaosDoom.Core.Simulation
         }
 
         /// <summary>
+        /// Registers a vertical convex prism with a vertical extent. Used for
+        /// rendered solids whose plan footprint is not axis aligned (octagonal
+        /// crane hub, turntable, plinth and diagonal perimeter rails) so the
+        /// collision matches the visible shape instead of an oversized AABB.
+        /// </summary>
+        public void AddSolidPrism(float minY, float maxY, float[] xzVertices)
+        {
+            if (xzVertices is null) throw new ArgumentNullException(nameof(xzVertices));
+            if (xzVertices.Length < 6 || xzVertices.Length % 2 != 0)
+            {
+                throw new ArgumentException("A prism footprint needs at least three x,z vertex pairs.", nameof(xzVertices));
+            }
+            if (maxY < minY) (minY, maxY) = (maxY, minY);
+            if (maxY - minY <= 0f) return;
+
+            // Drop a duplicated closing vertex if one was supplied.
+            int count = xzVertices.Length;
+            if (MathF.Abs(xzVertices[0] - xzVertices[count - 2]) < 1e-5f &&
+                MathF.Abs(xzVertices[1] - xzVertices[count - 1]) < 1e-5f)
+            {
+                count -= 2;
+            }
+            if (count < 6)
+            {
+                throw new ArgumentException("A prism footprint needs at least three distinct x,z vertex pairs.", nameof(xzVertices));
+            }
+
+            var xz = new float[count];
+            Array.Copy(xzVertices, xz, count);
+            float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+            float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+            for (int i = 0; i < count; i += 2)
+            {
+                float x = xz[i];
+                float z = xz[i + 1];
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (z < minZ) minZ = z;
+                if (z > maxZ) maxZ = z;
+            }
+            if (maxX - minX <= 0f || maxZ - minZ <= 0f) return;
+            _prisms.Add(new SolidPrism(xz, minX, maxX, minZ, maxZ, minY, maxY));
+        }
+
+        /// <summary>
         /// Clips the playable area to a convex or concave polygon given as
         /// interleaved x,z vertices (at least three points, counter-clockwise or
         /// clockwise). Used by arenas whose deck is not rectangular, such as the
@@ -252,10 +322,24 @@ namespace ChaosDoom.Core.Simulation
             float maxTopHeight,
             float bodyHeight = CombatantHeight)
         {
-            if (IsHeightfieldBlocked(x, z, radius, maxTopHeight)) return true;
+            // Reject stepping into a cell whose surface is above the reachable
+            // step height. For the other cells overlapped by the body circle,
+            // allow the same step relative to the target cell's surface so a
+            // coarse heightfield ramp (whose next cell is up to two ramp steps
+            // higher) does not wedge a body radius against the slope.
+            float stepHeight = MathF.Max(0f, maxTopHeight - feetY);
+            float heightLimit = maxTopHeight;
+            if (TryCell(x, z, out int targetColumn, out int targetRow))
+            {
+                float targetBase = _heights[targetRow * Columns + targetColumn];
+                if (targetBase > maxTopHeight) return true;
+                float reachableLimit = targetBase + stepHeight;
+                if (reachableLimit > heightLimit) heightLimit = reachableLimit;
+            }
+            if (IsHeightfieldBlocked(x, z, radius, heightLimit)) return true;
 
             float r = MathF.Max(0f, radius);
-            if (r <= 0f || _boxes.Count == 0) return false;
+            if (r <= 0f) return false;
 
             float radiusSquared = r * r;
             float headY = feetY + MathF.Max(0f, bodyHeight);
@@ -271,6 +355,15 @@ namespace ChaosDoom.Core.Simulation
                 float dx = x - nearestX;
                 float dz = z - nearestZ;
                 if (dx * dx + dz * dz < radiusSquared) return true;
+            }
+
+            for (int i = 0; i < _prisms.Count; i++)
+            {
+                SolidPrism prism = _prisms[i];
+                if (prism.MaxY <= maxTopHeight) continue;   // step-able
+                if (prism.MaxY <= feetY + 0.02f) continue;  // at or below the feet
+                if (prism.MinY >= headY) continue;          // above the head
+                if (CircleOverlapsPrism(x, z, r, radiusSquared, prism)) return true;
             }
 
             return false;
@@ -293,6 +386,14 @@ namespace ChaosDoom.Core.Simulation
                 if (box.MaxY <= limit && box.MaxY > support) support = box.MaxY;
             }
 
+            for (int i = 0; i < _prisms.Count; i++)
+            {
+                SolidPrism prism = _prisms[i];
+                if (x < prism.MinX || x > prism.MaxX || z < prism.MinZ || z > prism.MaxZ) continue;
+                if (prism.MaxY > limit || prism.MaxY <= support) continue;
+                if (PointInPrism(x, z, prism)) support = prism.MaxY;
+            }
+
             return support;
         }
 
@@ -305,7 +406,7 @@ namespace ChaosDoom.Core.Simulation
         {
             float ceiling = float.PositiveInfinity;
             float r = MathF.Max(0f, radius);
-            if (r <= 0f || _boxes.Count == 0) return ceiling;
+            if (r <= 0f) return ceiling;
 
             float radiusSquared = r * r;
             float minBottom = feetY + 0.01f;
@@ -319,6 +420,13 @@ namespace ChaosDoom.Core.Simulation
                 float dx = x - nearestX;
                 float dz = z - nearestZ;
                 if (dx * dx + dz * dz < radiusSquared) ceiling = box.MinY;
+            }
+
+            for (int i = 0; i < _prisms.Count; i++)
+            {
+                SolidPrism prism = _prisms[i];
+                if (prism.MinY <= minBottom || prism.MinY >= ceiling) continue;
+                if (CircleOverlapsPrism(x, z, r, radiusSquared, prism)) ceiling = prism.MinY;
             }
 
             return ceiling;
@@ -339,7 +447,58 @@ namespace ChaosDoom.Core.Simulation
                 if (y >= box.MinY && y <= box.MaxY) return true;
             }
 
+            for (int i = 0; i < _prisms.Count; i++)
+            {
+                SolidPrism prism = _prisms[i];
+                if (y < prism.MinY || y > prism.MaxY) continue;
+                if (x < prism.MinX || x > prism.MaxX || z < prism.MinZ || z > prism.MaxZ) continue;
+                if (PointInPrism(x, z, prism)) return true;
+            }
+
             return false;
+        }
+
+        private static bool PointInPrism(float x, float z, SolidPrism prism)
+        {
+            if (PointInPolygon(x, z, prism.Xz)) return true;
+            return DistanceSquaredToPolygon(x, z, prism.Xz) <= 1e-8f;
+        }
+
+        private static bool CircleOverlapsPrism(
+            float x,
+            float z,
+            float radius,
+            float radiusSquared,
+            SolidPrism prism)
+        {
+            if (x + radius < prism.MinX || x - radius > prism.MaxX ||
+                z + radius < prism.MinZ || z - radius > prism.MaxZ) return false;
+            if (PointInPolygon(x, z, prism.Xz)) return true;
+            return DistanceSquaredToPolygon(x, z, prism.Xz) < radiusSquared;
+        }
+
+        private static float DistanceSquaredToPolygon(float x, float z, float[] xz)
+        {
+            float best = float.PositiveInfinity;
+            int count = xz.Length / 2;
+            for (int i = 0, j = count - 1; i < count; j = i++)
+            {
+                float ax = xz[j * 2];
+                float az = xz[j * 2 + 1];
+                float bx = xz[i * 2];
+                float bz = xz[i * 2 + 1];
+                float vx = bx - ax;
+                float vz = bz - az;
+                float lengthSquared = vx * vx + vz * vz;
+                float t = lengthSquared > 1e-12f
+                    ? Math.Clamp(((x - ax) * vx + (z - az) * vz) / lengthSquared, 0f, 1f)
+                    : 0f;
+                float dx = x - (ax + vx * t);
+                float dz = z - (az + vz * t);
+                float distanceSquared = dx * dx + dz * dz;
+                if (distanceSquared < best) best = distanceSquared;
+            }
+            return best;
         }
 
         private bool IsHeightfieldBlocked(float x, float z, float radius, float maxStepHeight)

@@ -189,6 +189,26 @@ def add_box(name, cx, cz, y0, y1, sx, sz, mat, yaw_deg=0.0):
     return add_mesh(name, verts, cube_faces(), mat)
 
 
+def add_box_pair(name, boxes, mat):
+    """Single mesh object made of several disjoint axis-aligned boxes.
+
+    Keeps the blockout renderer count stable while letting a rail mesh leave
+    a clean gap (used for the inner catwalk rails around the spoke mouths).
+    Each box is (cx, cz, y0, y1, sx, sz).
+    """
+    verts = []
+    faces = []
+    for (cx, cz, y0, y1, sx, sz) in boxes:
+        base = len(verts)
+        hx, hz = sx * 0.5, sz * 0.5
+        for yy in (y0, y1):
+            for (lx, lz) in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz)):
+                verts.append((cx + lx, yy, cz + lz))
+        for face in cube_faces():
+            faces.append(tuple(base + i for i in face))
+    return add_mesh(name, verts, faces, mat)
+
+
 def add_obb(name, center, size, mat, yaw_deg=0.0, pitch_deg=0.0, roll_deg=0.0):
     """Oriented box: local X length, Y height, Z width, then pitch -> yaw -> roll."""
     cy, sy = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
@@ -423,10 +443,12 @@ def build_base():
                      cx=vx, cz=vz, segments=10)
         add_box(f"RF_MooringBeacon_{k}", vx, vz, -3.4, -2.7, 0.35, 0.35, "RF_PitRed")
 
-    # Outer corner bollards at the eight octagon vertices (solid columns).
+    # Outer corner bollards set 1.5 m radially inside the eight octagon
+    # vertices (solid columns) so their raised collision cells stay fully
+    # inside the playable deck instead of straddling the out-of-bounds line.
     for k in range(8):
         va = math.radians(22.5 + 45.0 * k)
-        vr = ARENA_HALF / math.cos(math.radians(22.5))
+        vr = ARENA_HALF / math.cos(math.radians(22.5)) - 1.5
         vx, vz = vr * math.cos(va), vr * math.sin(va)
         add_oct_prism(f"RF_SolidColumn_CornerBollard_{k}", 0.55, 0.0, 1.35,
                       "RF_Hazard", cx=vx, cz=vz)
@@ -448,8 +470,9 @@ def build_base():
                 add_box(f"RF_OuterRailCap_{side}{i}", (a + b) * 0.5,
                         sign * (ARENA_HALF - 0.28), 1.0, 1.1, (b - a) + 0.2, 0.30, "RF_Hazard")
 
-    # Decorative diagonal perimeter rails (visual only: colliders on diagonal
-    # edges would be huge axis-aligned boxes).  Two segments per side leave a gap.
+    # Diagonal perimeter rails. Runtime collision extracts a convex prism from
+    # each rail mesh so it follows the diagonal instead of using a huge AABB.
+    # Two segments per side leave a gap.
     for k in range(8):
         phi = math.radians(45.0 * (k + 1))
         ux, uz = math.cos(phi), math.sin(phi)
@@ -850,24 +873,30 @@ def build_crane_and_catwalks():
     add_box("RF_CraneCabBeacon", 4.75, 3.25, CATWALK_Y + 2.52, CATWALK_Y + 2.85, 0.28, 0.28, "RF_PitRed")
 
     # Upper catwalk wheel: four spoke bridges, four outer segments and rails.
+    # Spokes reach 24.6 m so they overlap the outer segments (which start at
+    # 24.4 m) and close the collision gap at the wheel rim.
     width = 3.2
     half = width * 0.5
+    spoke_outer = 24.6
+    spoke_len = spoke_outer - 7.0
+    spoke_rail_len = spoke_outer - 7.1
+    spoke_glow_len = spoke_outer - 7.4
     for name, mirror in (("E", 1.0), ("W", -1.0)):
-        cx = mirror * (7.0 + 24.2) * 0.5
+        cx = mirror * (7.0 + spoke_outer) * 0.5
         add_box(f"RF_SolidBox_CatwalkSpoke_{name}", cx, 0.0,
-                CATWALK_Y - 0.35, CATWALK_Y, 24.2 - 7.0, width, "RF_Steel")
-        add_box(f"RF_CatwalkSpokeGlow_{name}", cx, 0.0, CATWALK_Y, CATWALK_Y + 0.05, 17.0, 0.20, "RF_RiftCyan")
+                CATWALK_Y - 0.35, CATWALK_Y, spoke_len, width, "RF_Steel")
+        add_box(f"RF_CatwalkSpokeGlow_{name}", cx, 0.0, CATWALK_Y, CATWALK_Y + 0.05, spoke_glow_len, 0.20, "RF_RiftCyan")
         for sgn in (-1.0, 1.0):
             add_box(f"RF_SolidBox_CatwalkSpokeRail_{name}_{'N' if sgn > 0 else 'S'}",
-                    cx, sgn * (half - 0.08), CATWALK_Y, CATWALK_Y + 0.95, 17.0, 0.16, "RF_Rust")
+                    cx, sgn * (half - 0.08), CATWALK_Y, CATWALK_Y + 0.95, spoke_rail_len, 0.16, "RF_Rust")
     for name, mirror in (("N", 1.0), ("S", -1.0)):
-        cz = mirror * (7.0 + 24.2) * 0.5
+        cz = mirror * (7.0 + spoke_outer) * 0.5
         add_box(f"RF_SolidBox_CatwalkSpoke_{name}", 0.0, cz,
-                CATWALK_Y - 0.35, CATWALK_Y, width, 24.2 - 7.0, "RF_Steel")
-        add_box(f"RF_CatwalkSpokeGlow_{name}", 0.0, cz, CATWALK_Y, CATWALK_Y + 0.05, 0.20, 17.0, "RF_RiftCyan")
+                CATWALK_Y - 0.35, CATWALK_Y, width, spoke_len, "RF_Steel")
+        add_box(f"RF_CatwalkSpokeGlow_{name}", 0.0, cz, CATWALK_Y, CATWALK_Y + 0.05, 0.20, spoke_glow_len, "RF_RiftCyan")
         for sgn in (-1.0, 1.0):
             add_box(f"RF_SolidBox_CatwalkSpokeRail_{name}_{'E' if sgn > 0 else 'W'}",
-                    sgn * (half - 0.08), cz, CATWALK_Y, CATWALK_Y + 0.95, 0.16, 17.0, "RF_Rust")
+                    sgn * (half - 0.08), cz, CATWALK_Y, CATWALK_Y + 0.95, 0.16, spoke_rail_len, "RF_Rust")
 
     seg_len = 30.0
     for name, cz, along_x in (("N", CATWALK_SPAN_Z, True), ("S", -CATWALK_SPAN_Z, True),
@@ -880,8 +909,18 @@ def build_crane_and_catwalks():
             # outer rail continuous, inner rail split around the spoke opening
             for sgn in (-1.0, 1.0):
                 zz = cz + sgn * (half - 0.08)
-                add_box(f"RF_SolidBox_CatwalkRail_{name}_{'Outer' if sgn * cz > 0 else 'Inner'}",
-                        0.0, zz, CATWALK_Y, CATWALK_Y + 0.95, seg_len, 0.16, "RF_Rust")
+                rail_name = f"RF_SolidBox_CatwalkRail_{name}_{'Outer' if sgn * cz > 0 else 'Inner'}"
+                if sgn * cz > 0:
+                    add_box(rail_name, 0.0, zz, CATWALK_Y, CATWALK_Y + 0.95,
+                            seg_len, 0.16, "RF_Rust")
+                else:
+                    gap = 1.6
+                    rail_len = seg_len * 0.5 - gap
+                    rail_ctr = gap + rail_len * 0.5
+                    add_box_pair(rail_name, [
+                        (-rail_ctr, zz, CATWALK_Y, CATWALK_Y + 0.95, rail_len, 0.16),
+                        (rail_ctr, zz, CATWALK_Y, CATWALK_Y + 0.95, rail_len, 0.16),
+                    ], "RF_Rust")
             # support posts at segment ends (outside ring lane)
             for i, xx in enumerate((-13.4, 13.4)):
                 add_box(f"RF_SolidColumn_CatwalkPost_{name}{i}", xx, cz, 0.0, CATWALK_Y - 0.35,
@@ -894,8 +933,18 @@ def build_crane_and_catwalks():
             add_box(f"RF_CatwalkGlow_{name}", cz, 0.0, CATWALK_Y, CATWALK_Y + 0.05, 0.2, seg_len - 0.5, "RF_RiftCyan")
             for sgn in (-1.0, 1.0):
                 xx = cz + sgn * (half - 0.08)
-                add_box(f"RF_SolidBox_CatwalkRail_{name}_{'Outer' if sgn * cz > 0 else 'Inner'}",
-                        xx, 0.0, CATWALK_Y, CATWALK_Y + 0.95, 0.16, seg_len, "RF_Rust")
+                rail_name = f"RF_SolidBox_CatwalkRail_{name}_{'Outer' if sgn * cz > 0 else 'Inner'}"
+                if sgn * cz > 0:
+                    add_box(rail_name, xx, 0.0, CATWALK_Y, CATWALK_Y + 0.95,
+                            0.16, seg_len, "RF_Rust")
+                else:
+                    gap = 1.6
+                    rail_len = seg_len * 0.5 - gap
+                    rail_ctr = gap + rail_len * 0.5
+                    add_box_pair(rail_name, [
+                        (xx, -rail_ctr, CATWALK_Y, CATWALK_Y + 0.95, 0.16, rail_len),
+                        (xx, rail_ctr, CATWALK_Y, CATWALK_Y + 0.95, 0.16, rail_len),
+                    ], "RF_Rust")
             for i, zz in enumerate((-13.4, 13.4)):
                 add_box(f"RF_SolidColumn_CatwalkPost_{name}{i}", cz, zz, 0.0, CATWALK_Y - 0.35,
                         0.5, 0.5, "RF_Rust")

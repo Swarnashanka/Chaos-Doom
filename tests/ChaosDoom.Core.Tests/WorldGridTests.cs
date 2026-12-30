@@ -321,6 +321,55 @@ public sealed class WorldGridTests
     }
 
     [Fact]
+    public void SolidPrism_MatchesConvexFootprintAndSupportsTop()
+    {
+        var grid = new WorldGrid(0f, 0f, 1f, 10, 10);
+        // A diamond whose AABB is the 0..8 square but whose interior is
+        // |x - 4| + |z - 4| <= 4, extruded between y=1 and y=2.5.
+        grid.AddSolidPrism(1f, 2.5f, new[] { 4f, 0f, 8f, 4f, 4f, 8f, 0f, 4f });
+        Assert.Equal(1, grid.PrismCount);
+        Assert.Equal(0, grid.BoxCount);
+
+        Assert.True(grid.IsSolidAt(4f, 1.5f, 4f));
+        Assert.False(grid.IsSolidAt(0.5f, 1.5f, 0.5f), "AABB corner is outside the prism.");
+        Assert.Equal(2.5f, grid.SupportHeightAt(4f, 4f, 0f, 3f), 3);
+        Assert.Equal(0f, grid.SupportHeightAt(0.5f, 0.5f, 0f, 3f), 3);
+        Assert.Equal(1f, grid.CeilingHeightAt(4f, 4f, 0.2f, 0f), 3);
+
+        // The body is stopped at the diamond face but not at the AABB corner.
+        Assert.True(grid.IsBlocked(4f, 4f, 0.2f, 0f, 0.5f));
+        Assert.False(grid.IsBlocked(0.5f, 0.5f, 0.2f, 0f, 0.5f));
+        Assert.False(grid.IsBlocked(4f, 4f, 0.2f, 2.5f, 3f));
+
+        // A duplicated closing vertex is accepted.
+        grid.AddSolidPrism(1f, 2f, new[] { 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f });
+        Assert.Equal(2, grid.PrismCount);
+    }
+
+    [Fact]
+    public void IsBlocked_AllowsNextRampStepRelativeToTargetCellButStillBlocksWalls()
+    {
+        var grid = new WorldGrid(0f, 0f, 0.5f, 8, 8);
+        grid.SetHeightAt(0.75f, 0.25f, 0.4f);
+        grid.SetHeightAt(1.25f, 0.25f, 0.8f);
+
+        // Feet at 0 can reach the 0.4 m target cell (maxTop 0.45). The next
+        // cell is 0.8 m, above the absolute 0.45 limit, but within one step of
+        // the target surface, so the 0.45 m body circle does not wedge there.
+        Assert.False(grid.IsBlocked(0.75f, 0.25f, 0.45f, 0f, 0.45f, 1.8f));
+
+        // A real wall more than one step above the target still blocks.
+        grid.SetHeightAt(1.25f, 0.25f, 1.5f);
+        Assert.True(grid.IsBlocked(0.75f, 0.25f, 0.45f, 0f, 0.45f, 1.8f));
+
+        // Solid boxes keep the normal absolute maxTopHeight rule even when
+        // their top is below the relaxed heightfield step limit.
+        grid.SetHeightAt(1.25f, 0.25f, 0.8f);
+        grid.AddSolidBox(0.7f, 0.2f, 0.8f, 0.3f, 0f, 0.7f);
+        Assert.True(grid.IsBlocked(0.75f, 0.25f, 0.45f, 0f, 0.45f, 1.8f));
+    }
+
+    [Fact]
     public void Movement_LandsOnFloatingSolidBox()
     {
         WorldGrid grid = Arena();
