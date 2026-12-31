@@ -4,7 +4,7 @@
 **Source documents:** `POST_MVP_AUDIT.md`, `LAN_NETWORKING_ARCHITECTURE.md`, `DEPENDENCY_EVALUATION.md`, `VISUAL_TECHNICAL_PLAN.md`  
 **Baseline:** `main` at `e22b9e8`; this pass implements **P0-1** (LAN/network session lifecycle hardening) and **P0-2** (networked touch controls + interim mobile HUD).
 **Budget:** $0, free/open-source tools only, no paid infrastructure for offline/hotspot LAN.  
-**Verification caveat:** Unity licensing became available during this pass. Final runs: EditMode **42/42 passed**; PlayMode **13 passed, 0 failed, 3 skipped** (3 pre-existing `[Explicit]` Fusion cloud tests); core tests **382/382 passed**. Android APK/WebGL rebuilds, on-device touch/HUD, hotspot LAN, load, and performance remain **UNVERIFIED** and must be recorded in `VALIDATION_REPORT.md`.
+**Verification caveat:** Unity licensing became available during this pass. Final runs: EditMode **42/42 passed**; PlayMode **15 passed, 0 failed, 3 skipped** (3 pre-existing `[Explicit]` Fusion cloud tests); core tests **382/382 passed**. Verification pass also rebuilt the **Android APK, WebGL (`docs/play`), and Windows standalone** successfully, smoke-tested WebGL menu+offline match in headless Chrome, verified a **two-process Windows LAN** host/client over the Wi-Fi interface with UDP broadcast discovery + manual IP, and added/passed loopback **UDP discovery** + **16-player FFA soak/disconnect/rejoin** PlayMode tests. Still **UNVERIFIED**: physical Android device touch/HUD, Android hotspot/multicast-lock/firewall, Android 16-player load, on-device performance, iOS, store signing/AAB — must be recorded in `VALIDATION_REPORT.md`.
 
 **Skills:** Use the installed `router` skill first for every task, then the specific skills named per task. Installed set is pinned in `skills-lock.json`; do not install Godot/Unreal skills into this Unity project.
 
@@ -36,7 +36,7 @@
   - No `FusionMatchSession` remains after `ExitToMenu`; `MainMenuBootstrap` reconstructs menu.
   - No duplicate shutdown errors; idempotent if called from OnDestroy after explicit shutdown.
 - **Test requirements:** New PlayMode tests (`LanSession_ShutdownDisposesTransportAndAllowsRehost`, `NetworkBoot_StopNetworked_StopsLanSession`, `NetworkedMatch_ExitToMenuStopsSession`); compile check via Unity or Roslyn; core suite stays green; loopback replication regression.
-- **Status:** **DONE + verified.** Core `dotnet test` 382/382; Roslyn compile check 0 errors/0 warnings; Unity EditMode 42/42; Unity PlayMode 13 passed / 0 failed / 3 skipped, including the 3 new teardown tests. Physical-device LAN play remains UNVERIFIED (P0-3).
+- **Status:** **DONE + verified.** Core `dotnet test` 382/382; Roslyn compile check 0 errors/0 warnings; Unity EditMode 42/42; Unity PlayMode 15 passed / 0 failed / 3 skipped (18 total), including the 3 teardown tests. Rebuilt Windows standalone host+client also connected over a real LAN IP and the session teardown works in PlayMode. Physical-device LAN play remains UNVERIFIED (P0-3).
 - **Performance risks:** Teardown only (no steady-state cost); ensure `Destroy` of session/root doesn't leave view objects or AudioSources; `ShutdownRunnerAsync` catches exceptions; avoid blocking main thread on socket close (Dispose cancels CTS/closes sockets).
 
 ---
@@ -45,7 +45,7 @@
 
 - **Objective:** Make hotspot LAN genuinely playable on Android phones/tablets without keyboard/mouse: movement stick, drag-aim, fire/jump/jetpack/reload/swap/melee/abilities/ultimate/air-slam/grenade drive `InputCommand`; display readable health/fuel/ammo/score HUD and leave control.
 - **Priority:** P0 (previously network mode was unplayable on touch-only devices).
-- **Status:** **Code + PlayMode test added and passing.** Roslyn compile check 0 errors/0 warnings; core tests 382/382; Unity PlayMode 13 passed / 0 failed / 3 skipped, including `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`. Physical-device touch/HUD layout and LAN play remain **UNVERIFIED**. Interim compact mobile HUD is in; full offline HUD parity / result / rematch remains P0-5.
+- **Status:** **Code + PlayMode test added and passing.** Roslyn compile check 0 errors/0 warnings; core tests 382/382; Unity PlayMode 15 passed / 0 failed / 3 skipped (18 total), including `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`; Android APK rebuilt with LAN permissions verified in the APK. Physical-device touch/HUD layout and LAN play remain **UNVERIFIED** (no device/emulator available). Interim compact mobile HUD is in; full offline HUD parity / result / rematch remains P0-5.
 - **Dependencies:** P0-1; `TouchControls.cs`; `FusionMatchSession` input/view/OnGUI; `MatchBootstrap` offline input path (reference behavior); network session snapshots contain health/shield/ammo/ult/cooldowns/weapon slot.
 - **Relevant files:**
   - `game/Assets/_Project/Scripts/Runtime/TouchControls.cs`
@@ -63,7 +63,8 @@
 ## P0-3 — Physical Android hotspot LAN validation & robustness
 
 - **Objective:** Prove and harden LAN host/client on real Android devices over a phone hotspot with no internet: multicast discovery, manual IP fallback, 8–16 players, joins/leaves mid-match, host/client app background/foreground, socket errors, port conflicts, Android permissions and battery/thermal behavior.
-- **Priority:** P0 (all LAN device behavior currently UNVERIFIED).
+- **Priority:** P0 (Android-hotspot behavior remains UNVERIFIED; automated loopback/desktop parts verified in the verification pass).
+- **Status:** **Partially verified.** Completed: APK rebuilt with LAN permissions; PlayMode UDP discovery request/response test; 16-player FFA loopback soak/disconnect→bot/rejoin-slot-reclaim test; Windows standalone two-process host+client over Wi-Fi LAN IP with broadcast discovery + manual IP; `FusionNetworkBootstrap` `BeforeSceneLoad` ordering fix. Remaining **UNVERIFIED** until physical Android devices are available: hotspot/multicast-lock discovery, two-phone join/match, Android firewall/permissions, background/foreground, battery/thermal, phone-hotspot 16-player soak.
 - **Dependencies:** P0-1, P0-2; Android APK build (`BuildScript.BuildAndroid`), manifest permissions (`AndroidLanManifest`), `LanTransport`, `LanDiscoveryClient`, `MainMenuBootstrap` LAN page; device(s) or emulator.
 - **Relevant files:**
   - `game/Assets/_Project/Scripts/Networking/LanTransport.cs`
@@ -115,6 +116,7 @@
 
 - **Objective:** Produce a release-grade Android package: verify compiler/stripping/minification, ARM64 (and required ABI), minSdk 26 / targetSdk 36, App Bundle option, signing configuration (kept out of repo secrets), icon/splash/versioning, privacy/manifest review, and reduce APK size from ~106.7 MiB where safe.
 - **Priority:** P1 (store/device distribution readiness).
+- **Status:** **Partially verified** — Android APK rebuilt successful (111,882,633 bytes), targetSdk 36 / `arm64-v8a`, manifest permissions checked in the APK; device install/launch, AAB, signing, minification/stripping and size reduction remain unverified (P1-1).
 - **Dependencies:** P0-2/3; `BuildScript.BuildAndroid`, `ProjectSettings`, Android SDK/NDK, runnable Unity license.
 - **Relevant files:** `game/Assets/_Project/Editor/BuildScript.cs`, `game/ProjectSettings/ProjectSettings.asset`, `docs/play` WebGL build, `tools/android/Install-UnityAndroidModule.ps1`.
 - **Relevant agent skills:** `router`, `unity-build-pipeline`, `unity-build-size`, `performance-optimization`.

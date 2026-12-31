@@ -155,6 +155,7 @@ namespace ChaosDoom.Networking
         public bool IsLanSession => _lanMode;
         public string LanLocalAddress => _lanLocalAddress;
         public int LanPort => _lanPort;
+        public int ConnectedPlayers => ConnectedPlayerCount;
         public TouchControls? Touch => _touch;
 
         public void Initialize(NetworkBootRequest request)

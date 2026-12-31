@@ -1,6 +1,6 @@
 # LAN / Hotspot Networking Architecture
 
-**Status:** Documents the existing implementation with the lifecycle hardening added in the 2026-12-31 pass. Device-level behavior remains `UNVERIFIED` until tested on Android hardware.  
+**Status:** Documents the existing implementation with the lifecycle hardening added in the 2026-12-31 pass and the follow-up build/runtime verification pass (Unity PlayMode 7/7 LAN tests, rebuilt Windows two-process LAN + broadcast discovery, 16-player loopback soak). Android-hardware hotspot/touch/perf behavior remains `UNVERIFIED`.
 **Primary files**
 - `packages/com.chaosdoom.core/Runtime/Networking/LanProtocol.cs`
 - `packages/com.chaosdoom.core/Runtime/Replication/MatchProtocol.cs`, `SnapshotBroadcaster.cs`, `SnapshotReceiver.cs`, `InputCommandCodec.cs`
@@ -149,7 +149,8 @@ Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `Ke
 - Host + up to 15 LAN peers (peer IDs 1..15) = 16 total endpoints; host occupies one slot as local player, so max remotes = `min(15, slotCapacity - 1)`.
 - `NetworkConfigData.DefaultMaxPlayers = 16` in `network.json`; clamped in `FusionMatchSession.Initialize`.
 - Host advertises `Math.Max(1, _playerCombatant.Count)` active players in discovery.
-- **UNVERIFIED:** actual 16-player CPU/bandwidth behavior on Android; TCP per-peer snapshot copy and serialization cost at 20 Hz; phone hotspot capacity and Wi-Fi stability.
+- **VERIFIED on loopback/desktop:** Unity PlayMode 16-player FFA soak (`LanFfa_SixteenPlayersSoakDisconnectAndRejoin`, 3.02 s: 94 host ticks ≈31 Hz, 61 snapshots, 915 packets, 1440 remote inputs, 0 rejected, disconnect→bot takeover, rejoin reclaimed freed slot); headless `MatchSim` netcode reference 34.0 kbit/s per client (8 combatants). Windows standalone host+client two-process run replicated snapshots/inputs over the Wi-Fi interface.
+- **UNVERIFIED:** actual 16-player CPU/bandwidth/GC behavior on Android; TCP per-peer snapshot copy and serialization cost at 20 Hz on phone; phone hotspot capacity and Wi-Fi stability.
 
 ---
 
@@ -166,7 +167,11 @@ Now:
 - Network HUD `LEAVE MATCH` invokes `MatchBootstrap.ExitToMenu()` (or `Shutdown()` if no match bootstrap exists), so the active `MainMenuBootstrap` sees its match object gone and rebuilds the menu.
 - `OnDestroy` also disposes the LAN transport if the object is destroyed directly (e.g., tests/app quit), and `StartSessionAsync` checks `_shutdownRequested` after `await StartGame` to avoid resurrecting a session shut down during connection.
 
-**Verification status:** verified in Unity PlayMode on 2026-12-31 (after license client recovery) — `LanSession_ShutdownDisposesTransportAndAllowsRehost`, `NetworkBoot_StopNetworked_StopsLanSession`, and `NetworkedMatch_ExitToMenuStopsSession` all pass, along with loopback replication and the network touch-input mapping test (`LanLoopbackPlayModeTests` 5/5). Roslyn compile check also passed (0 errors/0 warnings). Physical-device LAN behavior remains **UNVERIFIED**.
+**Verification status:** verified in Unity PlayMode on 2026-12-31 — `LanLoopbackPlayModeTests` **7/7 passed**: loopback replication, shutdown/rehost, `NetworkBoot.StopNetworked`, `NetworkedMatch_ExitToMenuStopsSession`, network touch-input mapping, discovery probe reply (`LanHost_RepliesToDiscoveryProbeOnLoopback`), and 16-player FFA soak/disconnect/rejoin. Full Unity suites: EditMode 42/42, PlayMode 15 passed / 0 failed / 3 skipped (`[Explicit]` cloud tests).
+
+Also verified on desktop: a rebuilt Windows standalone host + client (separate processes) connected via manual IP over the machine's Wi-Fi interface (`192.168.8.148`), replicated inputs/snapshots (`players 2`, 202 snapshot packets, client 4 keyframes / 197 deltas), and answered a UDP broadcast discovery probe with a valid `CDLA` advertisement. This run exposed a startup ordering bug: `FusionNetworkBootstrap.Register` at `AfterSceneLoad` could run after `MatchBootstrap.Boot` checked `NetworkBoot.StartNetworked`, causing command-line/`network.json` LAN auto-start to fall back to offline. Fixed by registering at `BeforeSceneLoad`; Windows player rebuilt and re-tested.
+
+Physical-device hotspot LAN, Android multicast lock, and two-phone play remain **UNVERIFIED** (no Android device or emulator available in this environment).
 
 ---
 
@@ -183,8 +188,8 @@ Now:
 
 ## 8. Open risks / UNVERIFIED checklist
 
-- [ ] Android physical device host + client on hotspot: discovery with multicast lock, manual IP fallback, firewall behavior.
-- [ ] 8–16 player load on phone hotspot: frame time, CPU, GC, bandwidth, TCP buffering, reconnect/disconnect stability.
+- [ ] Android physical device host + client on hotspot: discovery with multicast lock, manual IP fallback, firewall behavior. (Desktop two-process LAN + broadcast discovery verified; Android hardware not yet.)
+- [ ] 8–16 player load on phone hotspot: frame time, CPU, GC, bandwidth, TCP buffering, reconnect/disconnect stability. (Loopback 16-player FFA soak/disconnect/rejoin passes; phone hotspot not yet.)
 - [ ] Touch controls and compact HUD in network mode on physical Android devices (input mapping passes Unity PlayMode; physical touch/HUD layout unverified).
 - [ ] Full offline-HUD parity, match-over screen and rematch flow in network mode (roadmap P0-5).
 - [ ] Client prediction/reconciliation and remote entity interpolation (not implemented).

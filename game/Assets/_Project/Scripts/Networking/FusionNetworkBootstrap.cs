@@ -11,7 +11,9 @@ namespace ChaosDoom.Networking
     /// </summary>
     internal static class FusionNetworkBootstrap
     {
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        // Runs before the scene loads so MatchBootstrap's command-line/network.json
+        // auto-start path sees the network delegates on the very first frame.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Register()
         {
             NetworkBoot.StartNetworked = StartSession;

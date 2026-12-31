@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -247,6 +248,205 @@ namespace ChaosDoom.Tests
             yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator LanHost_RepliesToDiscoveryProbeOnLoopback()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN Discovery Host");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            try
+            {
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+                using var probe = new UdpClient(AddressFamily.InterNetwork);
+                probe.Client.ReceiveTimeout = 3000;
+                byte[] request = ChaosDoom.Core.Networking.LanDiscoveryProtocol.EncodeRequest();
+                probe.Send(request, request.Length, "127.0.0.1", discoveryPort);
+
+                var remote = new IPEndPoint(IPAddress.Any, 0);
+                byte[] response = probe.Receive(ref remote);
+                Assert.IsTrue(
+                    ChaosDoom.Core.Networking.LanDiscoveryProtocol.TryDecodeResponse(
+                        response,
+                        out ChaosDoom.Core.Networking.LanAdvertisement advertisement),
+                    "Host discovery response should decode.");
+                Assert.AreEqual("mode.tdm", advertisement.GameMode);
+                Assert.AreEqual(tcpPort, advertisement.TcpPort);
+                Assert.AreEqual(4, advertisement.MaxPlayers);
+                Assert.AreEqual(1, advertisement.PlayerCount);
+                Assert.AreEqual($"chaos-lan-test-{tcpPort}", advertisement.SessionName);
+            }
+            finally
+            {
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanFfa_SixteenPlayersSoakDisconnectAndRejoin()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var objects = new List<GameObject>();
+            var clients = new List<FusionMatchSession>();
+            var hostObject = new GameObject("LAN FFA 16 Host");
+            objects.Add(hostObject);
+            var host = hostObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                host.Initialize(CreateRequest(
+                    "lanhost", tcpPort, discoveryPort, ffaMode: true, maxPlayers: 16));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+                Assert.AreEqual(1, host.ConnectedPlayers);
+
+                const int clientCount = 15;
+                for (int i = 0; i < clientCount; i++)
+                {
+                    var go = new GameObject($"LAN FFA Client {i + 1}");
+                    var client = go.AddComponent<FusionMatchSession>();
+                    objects.Add(go);
+                    clients.Add(client);
+                    client.Initialize(CreateRequest(
+                        "lanclient", tcpPort, discoveryPort, ffaMode: true, maxPlayers: 16));
+                }
+
+                float deadline = Time.realtimeSinceStartup + 25f;
+                while ((host.ConnectedPlayers < 16 ||
+                        clients.Exists(client => client.LocalCombatantId < 0)) &&
+                       Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(16, host.ConnectedPlayers, "All 16 FFA players should be connected.");
+                var assigned = new HashSet<int> { host.LocalCombatantId };
+                foreach (FusionMatchSession client in clients)
+                {
+                    Assert.IsTrue(client.IsConnected, $"A client failed to connect: {client.Status}");
+                    Assert.GreaterOrEqual(client.LocalCombatantId, 0, "A client never received a Welcome.");
+                    Assert.IsTrue(
+                        assigned.Add(client.LocalCombatantId),
+                        $"Combatant {client.LocalCombatantId} was assigned to two players.");
+                }
+
+                int startTick = host.Simulation!.TickCount;
+                int startFrame = Time.frameCount;
+                int startSnapshots = host.SnapshotsCaptured;
+                int startPackets = host.SnapshotPacketsSent;
+                long startBytes = host.BytesSent;
+                int startInputs = host.RemoteInputsReceived;
+                float startedAt = Time.realtimeSinceStartup;
+
+                while (Time.realtimeSinceStartup - startedAt < 3f)
+                {
+                    yield return null;
+                }
+
+                float elapsed = Time.realtimeSinceStartup - startedAt;
+                int ticks = host.Simulation.TickCount - startTick;
+                int frames = Time.frameCount - startFrame;
+                int snapshots = host.SnapshotsCaptured - startSnapshots;
+                int packets = host.SnapshotPacketsSent - startPackets;
+                long bytes = host.BytesSent - startBytes;
+                int inputs = host.RemoteInputsReceived - startInputs;
+
+                Debug.Log(
+                    $"[LanLoadTest] 16-player FFA soak {elapsed:0.00}s: " +
+                    $"hostTicks={ticks} frames={frames} snapshots={snapshots} " +
+                    $"packets={packets} bytes={bytes} remoteInputs={inputs} " +
+                    $"rejected={host.RejectedInputs}");
+
+                Assert.Greater(ticks, 10, "Host simulation should keep ticking under 16-player load.");
+                Assert.Greater(snapshots, 5, "Host should keep capturing snapshots under load.");
+                Assert.Greater(packets, 50, "Host should broadcast snapshots to connected peers.");
+                Assert.Greater(inputs, 0, "Host should receive remote inputs from LAN clients.");
+                Assert.AreEqual(0, host.RejectedInputs, "Valid client inputs must not be rejected.");
+
+                foreach (FusionMatchSession client in clients)
+                {
+                    Assert.IsNotNull(client.LatestSnapshot, "Every client should receive snapshots.");
+                    Assert.Greater(client.Receiver.KeyframesApplied, 0, "Client missed the keyframe.");
+                    Assert.Greater(client.Receiver.DeltasApplied, 0, "Client missed delta snapshots.");
+                    Assert.IsNotNull(
+                        client.LatestSnapshot.Find(client.LocalCombatantId),
+                        "Client snapshot should contain its own combatant.");
+                }
+
+                // Disconnect one client. The host should drop the peer, free the
+                // slot, and let a bot control that combatant so the match keeps
+                // advancing.
+                FusionMatchSession leaving = clients[0];
+                int freedCombatant = leaving.LocalCombatantId;
+                clients.RemoveAt(0);
+                leaving.Shutdown();
+
+                deadline = Time.realtimeSinceStartup + 10f;
+                while (host.ConnectedPlayers > 15 && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(15, host.ConnectedPlayers, "Disconnected player should be removed.");
+                int tickAfterLeave = host.Simulation.TickCount;
+                float botCheckStarted = Time.realtimeSinceStartup;
+                while (host.Simulation.TickCount <= tickAfterLeave &&
+                       Time.realtimeSinceStartup - botCheckStarted < 3f)
+                {
+                    yield return null;
+                }
+
+                Assert.Greater(
+                    host.Simulation.TickCount,
+                    tickAfterLeave,
+                    "Simulation should continue with bot takeover after a disconnect.");
+
+                // A new client should be able to reclaim the freed slot.
+                var rejoinObject = new GameObject("LAN FFA Rejoin Client");
+                var rejoin = rejoinObject.AddComponent<FusionMatchSession>();
+                objects.Add(rejoinObject);
+                clients.Add(rejoin);
+                rejoin.Initialize(CreateRequest(
+                    "lanclient", tcpPort, discoveryPort, ffaMode: true, maxPlayers: 16));
+
+                deadline = Time.realtimeSinceStartup + 10f;
+                while ((host.ConnectedPlayers < 16 || rejoin.LocalCombatantId < 0) &&
+                       Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(16, host.ConnectedPlayers, "Rejoining client should restore 16 players.");
+                Assert.GreaterOrEqual(rejoin.LocalCombatantId, 0, "Rejoining client never got a combatant.");
+                Assert.AreEqual(
+                    freedCombatant,
+                    rejoin.LocalCombatantId,
+                    "Rejoining client should reclaim the freed combatant slot.");
+
+                deadline = Time.realtimeSinceStartup + 5f;
+                while (rejoin.LatestSnapshot is null && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                }
+
+                Assert.IsNotNull(rejoin.LatestSnapshot, "Rejoining client never received a snapshot.");
+            }
+            finally
+            {
+                foreach (GameObject go in objects)
+                {
+                    if (go != null) Object.Destroy(go);
+                }
+            }
+
+            yield return null;
+            yield return null;
+        }
+
         private static void SetPrivateField(object target, string name, object value)
         {
             FieldInfo field = target.GetType().GetField(
@@ -266,16 +466,21 @@ namespace ChaosDoom.Tests
             button.GetType().GetField("Pressed")!.SetValue(button, pressed);
         }
 
-        private static NetworkBootRequest CreateRequest(string mode, int tcpPort, int discoveryPort)
+        private static NetworkBootRequest CreateRequest(
+            string mode,
+            int tcpPort,
+            int discoveryPort,
+            bool ffaMode = false,
+            int maxPlayers = 4)
         {
             NetworkConfigData config = ContentCatalog.LoadNetwork();
             config.Mode = mode;
             config.SessionName = "chaos-lan-test-" + tcpPort;
-            config.MaxPlayers = 4;
+            config.MaxPlayers = maxPlayers;
             config.LanHost = mode == "lanclient" ? "127.0.0.1" : string.Empty;
             config.LanPort = tcpPort;
             config.LanDiscoveryPort = discoveryPort;
-            config.GameMode = "mode.tdm";
+            config.GameMode = ffaMode ? "mode.ffa" : "mode.tdm";
             config.DurationSeconds = 300f;
             config.ScoreLimit = 0;
             config.Hero = "hero.rook";
