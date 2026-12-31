@@ -75,6 +75,115 @@ namespace ChaosDoom.Tests
             yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator LanSession_ShutdownDisposesTransportAndAllowsRehost()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+
+            var hostObject = new GameObject("LAN Shutdown Host");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+            Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+            host.Shutdown();
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(host == null, "Shutdown should destroy the session object.");
+            Assert.IsNull(
+                Object.FindAnyObjectByType<FusionMatchSession>(),
+                "No session should remain after shutdown.");
+
+            var replacementObject = new GameObject("LAN Replacement Host");
+            var replacement = replacementObject.AddComponent<FusionMatchSession>();
+            try
+            {
+                replacement.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(
+                    replacement.IsConnected,
+                    $"The same port should be reusable after shutdown: {replacement.Status}");
+            }
+            finally
+            {
+                Object.Destroy(replacementObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator NetworkBoot_StopNetworked_StopsLanSession()
+        {
+            Assert.IsNotNull(NetworkBoot.StopNetworked, "The Fusion bootstrap must register teardown.");
+
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN NetworkBoot Host");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+            Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+            NetworkBoot.StopNetworked!.Invoke();
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(host == null, "NetworkBoot stop should destroy the session object.");
+            Assert.IsNull(
+                Object.FindAnyObjectByType<FusionMatchSession>(),
+                "No session should remain after NetworkBoot stop.");
+        }
+
+        [UnityTest]
+        public IEnumerator NetworkedMatch_ExitToMenuStopsSession()
+        {
+            foreach (MatchBootstrap existing in
+                     Object.FindObjectsByType<MatchBootstrap>(FindObjectsSortMode.None))
+            {
+                Object.Destroy(existing.gameObject);
+            }
+            yield return null;
+            yield return null;
+
+            MatchLaunchSettings.RequestLaunch(
+                "lanhost",
+                "mode.tdm",
+                "hero.rook",
+                300f,
+                scoreLimit: 0,
+                maxPlayers: 8,
+                sessionName: "chaos-lan-exit-test");
+
+            var matchObject = new GameObject("Networked Match Exit Test");
+            var match = matchObject.AddComponent<MatchBootstrap>();
+
+            float deadline = Time.realtimeSinceStartup + 10f;
+            FusionMatchSession? session = null;
+            while ((session = Object.FindAnyObjectByType<FusionMatchSession>()) is null &&
+                   Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.IsNotNull(session, "The LAN host session did not start.");
+            while (!session!.IsConnected && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.IsTrue(session.IsConnected, $"The LAN host did not connect: {session.Status}");
+
+            match.ExitToMenu();
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(match == null, "ExitToMenu should destroy the match object.");
+            Assert.IsNull(
+                Object.FindAnyObjectByType<FusionMatchSession>(),
+                "ExitToMenu should also stop the networked session.");
+            MatchLaunchSettings.ClearPending();
+        }
+
         private static NetworkBootRequest CreateRequest(string mode, int tcpPort, int discoveryPort)
         {
             NetworkConfigData config = ContentCatalog.LoadNetwork();

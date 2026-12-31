@@ -28,6 +28,13 @@ namespace ChaosDoom.Runtime
     {
         public static Func<NetworkBootRequest, bool>? StartNetworked { get; set; }
 
+        /// <summary>
+        /// Tears down the active networked session, if any. The Fusion adapter
+        /// fills this at runtime so <c>ChaosDoom.Runtime</c> can stop a LAN or
+        /// online match without referencing the netcode assembly.
+        /// </summary>
+        public static Action? StopNetworked { get; set; }
+
         public static bool IsAvailable => StartNetworked is not null;
     }
 }

@@ -524,13 +524,23 @@ namespace ChaosDoom.Runtime
         /// <summary>
         /// Destroys this match object so the front-end menu can rebuild its
         /// backdrop. Everything the match spawned is parented under this root.
+        /// A networked session is stopped explicitly first because it lives on
+        /// its own root object outside the match hierarchy.
         /// </summary>
-        private void ExitToMenu()
+        public void ExitToMenu()
         {
             SetCursorLocked(false);
             if (_touch is not null) _touch.ResetInput();
+            StopNetworkedSession();
             StopMatchAudio();
             Destroy(gameObject);
+        }
+
+        private void StopNetworkedSession()
+        {
+            if (!_networkSessionActive) return;
+            _networkSessionActive = false;
+            NetworkBoot.StopNetworked?.Invoke();
         }
 
         private bool TouchMode => _touch is not null && _touch.UiVisible;
@@ -3899,6 +3909,7 @@ namespace ChaosDoom.Runtime
 
         private void OnDestroy()
         {
+            StopNetworkedSession();
             StopMatchAudio();
             if (_weaponPreviewCamera is not null)
             {

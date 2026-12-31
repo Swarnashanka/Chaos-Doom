@@ -94,6 +94,7 @@ namespace ChaosDoom.Networking
         private MatchSnapshot? _latestSnapshot;
         private bool _initialized;
         private bool _connected;
+        private bool _shutdownRequested;
         private bool _dedicated;
         private bool _lanMode;
         private bool _ffaMode;
@@ -396,6 +397,15 @@ namespace ChaosDoom.Networking
                     PlayerCount = maxPlayers
                 });
 
+                if (_shutdownRequested)
+                {
+                    if (_runner is not null && _runner.IsRunning)
+                    {
+                        _ = ShutdownRunnerAsync(_runner);
+                    }
+                    return;
+                }
+
                 if (!result.Ok)
                 {
                     _status = $"Fusion {role} failed: {result.ShutdownReason}";
@@ -433,10 +443,55 @@ namespace ChaosDoom.Networking
             _camera = Camera.main;
         }
 
+        /// <summary>
+        /// Stops the active transport or Fusion runner and destroys this session
+        /// object. Safe to call more than once, for example when the match
+        /// bootstrap leaves for the front-end menu.
+        /// </summary>
+        public void Shutdown()
+        {
+            if (_shutdownRequested) return;
+            _shutdownRequested = true;
+            _initialized = false;
+            _connected = false;
+            _status = "session closed";
+
+            LanTransport? transport = _lanTransport;
+            _lanTransport = null;
+            transport?.Dispose();
+
+            if (_runner is not null && _runner.IsRunning)
+            {
+                _ = ShutdownRunnerAsync(_runner);
+            }
+
+            if (gameObject != null)
+            {
+                enabled = false;
+                Destroy(gameObject);
+            }
+        }
+
+        private static async Task ShutdownRunnerAsync(NetworkRunner runner)
+        {
+            try
+            {
+                await runner.Shutdown();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[ChaosDoom] Network runner shutdown failed: {exception.Message}");
+            }
+        }
+
         private void OnDestroy()
         {
-            _lanTransport?.Dispose();
+            _shutdownRequested = true;
+            _initialized = false;
+            _connected = false;
+            LanTransport? transport = _lanTransport;
             _lanTransport = null;
+            transport?.Dispose();
         }
 
         private void Update()
@@ -1554,7 +1609,8 @@ namespace ChaosDoom.Networking
             EnsureStyles();
 
             float width = 460f;
-            GUI.Box(new Rect(12f, 12f, width, _lanMode ? 264f : 240f), GUIContent.none);
+            float leaveButtonY = _lanMode ? 266f : 244f;
+            GUI.Box(new Rect(12f, 12f, width, leaveButtonY + 56f), GUIContent.none);
             string roleLabel = _lanMode
                 ? (role == MatchNetworkRole.Host ? "LAN HOST" : "LAN CLIENT")
                 : role.ToString().ToUpperInvariant();
@@ -1697,6 +1753,23 @@ namespace ChaosDoom.Networking
                     : $"Hotspot LAN client: {_lanHost}:{_lanPort}";
                 GUI.Label(new Rect(24f, 238f, width - 24f, 20f), endpoint, _small!);
             }
+
+            if (GUI.Button(new Rect(24f, leaveButtonY, width - 48f, 44f), "LEAVE MATCH"))
+            {
+                RequestLeaveMatch();
+            }
+        }
+
+        private void RequestLeaveMatch()
+        {
+            MatchBootstrap? match = UnityEngine.Object.FindAnyObjectByType<MatchBootstrap>();
+            if (match != null)
+            {
+                match.ExitToMenu();
+                return;
+            }
+
+            Shutdown();
         }
 
         private void EnsureStyles()

@@ -1,0 +1,259 @@
+# Chaos Doom — Post-MVP Production Roadmap
+
+**Date:** 2026-12-31  
+**Source documents:** `POST_MVP_AUDIT.md`, `LAN_NETWORKING_ARCHITECTURE.md`, `DEPENDENCY_EVALUATION.md`, `VISUAL_TECHNICAL_PLAN.md`  
+**Baseline:** `main` at `e22b9e8`; this pass implements **P0-1** (LAN/network session lifecycle hardening).  
+**Budget:** $0, free/open-source tools only, no paid infrastructure for offline/hotspot LAN.  
+**Verification caveat:** Unity test/build execution is currently blocked on this machine by an Editor license failure (return code 198); core tests run with .NET and Unity scripts can be Roslyn-compiled against Unity/Fusion reference assemblies. Device validation remains required and must be recorded in `VALIDATION_REPORT.md`.
+
+**Skills:** Use the installed `router` skill first for every task, then the specific skills named per task. Installed set is pinned in `skills-lock.json`; do not install Godot/Unreal skills into this Unity project.
+
+---
+
+## Priority legend
+
+- **P0** — blocks a usable/polished offline + hotspot-LAN Android release.
+- **P1** — required for release quality/performance/store readiness.
+- **P2** — cleanup/future maintainability.
+
+---
+
+## P0-1 — Network session teardown & return-to-menu (DONE in this pass)
+
+- **Objective:** A networked LAN/online match must stop cleanly when leaving to menu/destroying the match and release its TCP/UDP sockets, multicast lock and Fusion runner; the next match must start a fresh session instead of reusing a stale one.
+- **Priority:** P0 (lifecycle/leak defect blocking repeated LAN sessions).
+- **Dependencies:** Existing `FusionMatchSession`, `FusionNetworkBootstrap`, `NetworkBoot`, `MatchBootstrap`, LAN loopback PlayMode tests.
+- **Relevant files:**
+  - `game/Assets/_Project/Scripts/Runtime/NetworkBoot.cs`
+  - `game/Assets/_Project/Scripts/Networking/FusionNetworkBootstrap.cs`
+  - `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs`
+  - `game/Assets/_Project/Scripts/Runtime/MatchBootstrap.cs`
+  - `game/Assets/_Project/Tests/PlayMode/LanLoopbackPlayModeTests.cs`
+- **Relevant agent skills:** `router`, `unity-csharp-scripting`, `game-ui-ux` (network HUD leave affordance), `game-loop`/`web-game-playtest` only if playtesting builds, `performance-optimization` (teardown allocation/leak check).
+- **Implementation approach:** Add `NetworkBoot.StopNetworked` delegate registered by `FusionNetworkBootstrap`; add idempotent `FusionMatchSession.Shutdown()` disposing transport, shutting down runner and destroying its root object; call cleanup from `MatchBootstrap.ExitToMenu`/`OnDestroy`; expose `ExitToMenu` for a `LEAVE MATCH` button on network HUD; add PlayMode tests for shutdown/port reuse, bridge stop, and networked match exit.
+- **Acceptance criteria:**
+  - Calling `Shutdown`/`NetworkBoot.StopNetworked`/`MatchBootstrap.ExitToMenu` destroys the session object, sets connected false, frees TCP/UDP ports for immediate rehost.
+  - No `FusionMatchSession` remains after `ExitToMenu`; `MainMenuBootstrap` reconstructs menu.
+  - No duplicate shutdown errors; idempotent if called from OnDestroy after explicit shutdown.
+- **Test requirements:** New PlayMode tests (`LanSession_ShutdownDisposesTransportAndAllowsRehost`, `NetworkBoot_StopNetworked_StopsLanSession`, `NetworkedMatch_ExitToMenuStopsSession`); compile check via Unity or Roslyn; core suite stays green; loopback replication regression.
+- **Status:** **Code + tests added, Roslyn compile check passed (0 errors/0 warnings). Unity PlayMode run UNVERIFIED (license failure).** Core `dotnet test` 382/382 passing.
+- **Performance risks:** Teardown only (no steady-state cost); ensure `Destroy` of session/root doesn't leave view objects or AudioSources; `ShutdownRunnerAsync` catches exceptions; avoid blocking main thread on socket close (Dispose cancels CTS/closes sockets).
+
+---
+
+## P0-2 — Wire TouchControls and player HUD into networked LAN mode
+
+- **Objective:** Make hotspot LAN genuinely playable on Android phones/tablets without keyboard/mouse: movement stick, drag-aim, fire/jump/jetpack/reload/swap/melee/abilities/ultimate/air-slam/grenade drive `InputCommand`; display readable health/fuel/ammo/score HUD and leave control.
+- **Priority:** P0 (current network mode is unplayable on touch-only devices).
+- **Dependencies:** P0-1; `TouchControls.cs`; `FusionMatchSession` input/view/OnGUI; `MatchBootstrap` offline input path (reference behavior); network session snapshots contain health/shield/ammo/ult/cooldowns/weapon slot.
+- **Relevant files:**
+  - `game/Assets/_Project/Scripts/Runtime/TouchControls.cs`
+  - `game/Assets/_Project/Scripts/Runtime/MatchBootstrap.cs` (offline input mapping/HUD reference)
+  - `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs` (input sampling, camera, OnGUI)
+  - `game/Assets/_Project/Tests/PlayMode/LanLoopbackPlayModeTests.cs`, `MatchBootstrapPlayModeTests.cs`
+- **Relevant agent skills:** `router`, `unity-input-system` (only if migrating from legacy Input), `input-systems`, `game-ui-ux`, `unity-csharp-scripting`, `game-feel`, `camera-systems`.
+- **Implementation approach:** Reuse a single `TouchControls` instance in networked mode (either shared via `MatchBootstrap`/service or owned by `FusionMatchSession`), map touch outputs to `FusionMatchSession.ReadLocalInput` with same action latch semantics as offline; share HUD drawing where practical; keep debug diagnostics behind a toggle; ensure touch look sensitivity matches offline; keep desktop keyboard/mouse path.
+- **Acceptance criteria:** On a touch device (or PlayMode simulated touch), local host and client can move, aim, fire, reload, swap, melee, use abilities/ultimate, jetpack, grenade, air slam; HUD shows health/fuel/ammo/score; touch controls don't draw under menu/debug; LEAVE MATCH remains reachable.
+- **Test requirements:** PlayMode input tests for touch-to-InputCommand mapping in network mode; existing offline touch/bootstrap tests stay green; manual Android 2-device test; screenshot evidence for HUD legibility.
+- **Performance risks:** IMGUI allocations per frame, extra overlay draw calls; cache styles/content and avoid per-frame string allocations; ensure touch active only when match active.
+
+---
+
+## P0-3 — Physical Android hotspot LAN validation & robustness
+
+- **Objective:** Prove and harden LAN host/client on real Android devices over a phone hotspot with no internet: multicast discovery, manual IP fallback, 8–16 players, joins/leaves mid-match, host/client app background/foreground, socket errors, port conflicts, Android permissions and battery/thermal behavior.
+- **Priority:** P0 (all LAN device behavior currently UNVERIFIED).
+- **Dependencies:** P0-1, P0-2; Android APK build (`BuildScript.BuildAndroid`), manifest permissions (`AndroidLanManifest`), `LanTransport`, `LanDiscoveryClient`, `MainMenuBootstrap` LAN page; device(s) or emulator.
+- **Relevant files:**
+  - `game/Assets/_Project/Scripts/Networking/LanTransport.cs`
+  - `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs`
+  - `game/Assets/_Project/Scripts/Runtime/MainMenuBootstrap.cs`
+  - `game/Assets/_Project/Editor/AndroidLanManifest.cs`
+  - `docs/VALIDATION_REPORT.md`, `docs/LAN_NETWORKING_ARCHITECTURE.md`
+- **Relevant agent skills:** `router`, `unity-build-pipeline`, `web-game-playtest` (only browser), `performance-optimization`, `game-loop` (playtest/polish cadence), `create-game-assets` not relevant.
+- **Implementation approach:** Build debug-capable APK; run 2-phone host/client hotspot test; capture logcat/host status IP/port; test discovery on/off and manual IP; add loopback/emulator integration test for discovery UDP request/response and 16 simulated client sockets (headless .NET or PlayMode) to exercise slot assignment, rosters, disconnect bot takeover and reconnect/rejoin behavior; fix issues found (timeouts/retries, connection refusal UI, missing host validation before launch, LAN host IP display).
+- **Acceptance criteria:** Host shows reachable IP/port; second phone discovers host via UDP and joins manually; both replicate match and see each other; disconnect turns slot to bot and client sees clear message; 8+ simultaneous clients connect and stay stable in soak; no crashes; failure messages actionable; permissions verified in merged manifest.
+- **Test requirements:** Automated loopback/16-peer headless or PlayMode tests; manual matrix in `VALIDATION_REPORT.md` with device model/Android version/commit; logcat excerpt; soak results. Until executed mark UNVERIFIED.
+- **Performance risks:** 15 simultaneous TCP peers × 20 Hz snapshot copying/GC in `SnapshotBroadcaster`; socket threads and main-thread event queue; Android multicast lock battery cost; network thread allocation pressure. Profile/soak; batch snapshot encoding per tick; avoid per-peer full packet allocations where possible.
+
+---
+
+## P0-4 — Client-side prediction, reconciliation, and remote interpolation
+
+- **Objective:** Give LAN clients responsive local movement/aim with server reconciliation and smooth remote player rendering at 20 Hz snapshots, using deterministic core rules; keep host authoritative.
+- **Priority:** P0 (network feel/latency).
+- **Dependencies:** P0-1, P0-2; `ChaosDoom.Core` `MatchSimulation`/`InputCommand`/snapshot codecs/`InputLog`; `FusionMatchSession` client loop; existing `MatchSim` replay tools/tests.
+- **Relevant files:**
+  - `packages/com.chaosdoom.core/Runtime/Simulation/MatchSimulation.cs` (or new prediction helper)
+  - `packages/com.chaosdoom.core/Runtime/Replication/*` (`SnapshotReceiver`, `InputLog`, `MatchProtocol`)
+  - `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs`
+  - `tests/ChaosDoom.Core.Tests/ReplicationTests.cs`, new prediction tests; `tools/MatchSim`
+- **Relevant agent skills:** `router`, `fps-shooter`, `game-feel`, `physics-tuning`, `unity-csharp-editing`/`unity-csharp-scripting`, `performance-optimization`, `camera-systems`.
+- **Implementation approach:** Keep client predicted local combatant state by re-simulating pending inputs from acknowledged server snapshot; reconcile position/velocity with error smoothing; send input sequence numbers + acknowledge tick (protocol version bump or compatible fields); interpolate/extrapolate remote snapshot entities with small buffer; ensure deterministic replay tests in core (`dotnet test`) prove identical results; keep local body collision in core (not physics engine).
+- **Acceptance criteria:** Local movement responds within one frame of input on LAN; server corrections bounded and visually smoothed; no divergence in deterministic headless replay; remote combatants move smoothly between 20 Hz snapshots; existing host authority/validation tests pass.
+- **Test requirements:** Core unit tests for input acknowledgement/replay/reconciliation; deterministic replay hash test; PlayMode loopback test with injected latency/jitter/packet reordering simulation; device 2-phone comparison.
+- **Performance risks:** Re-subsimulating many pending ticks per snapshot could spike CPU; cap pending queue, optimize simulation, no allocations in tick; interpolation buffers add memory (small for 16 players).
+
+---
+
+## P0-5 — Networked match flow, failure UX, and polish
+
+- **Objective:** Replace debug-only network experience with a shippable flow: unified/lobby HUD with host IP and share instructions, connection status/timeouts, retry/manual-IP errors, disconnect/reconnect messaging, match-over screen with rematch/leave, host graceful close notification, no orphaned session.
+- **Priority:** P0 (release UX/robustness).
+- **Dependencies:** P0-1/2/3/4; `MainMenuBootstrap` LAN page; `FusionMatchSession`; `MatchBootstrap`; `NetworkBoot`.
+- **Relevant files:** `FusionMatchSession.cs`, `FusionNetworkBootstrap.cs`, `MatchBootstrap.cs`, `MainMenuBootstrap.cs`, `NetworkBoot.cs`, `LANMultiplayerMenu.cs`/`MainMenu.cs` (retire or migrate).
+- **Relevant agent skills:** `router`, `game-ui-ux`, `unity-csharp-scripting`, `game-feel`, `game-docs`.
+- **Implementation approach:** Define session state machine (idle/connecting/connected/in-match/ended/disconnected); surface failure from `StartLanHost`/`StartLanClient` back to launcher instead of blindly returning true; add UI states and retry/back; on match over allow rematch via host restart or leave; make `LEAVE MATCH` confirmation optional; ensure network status not hidden by final HUD.
+- **Acceptance criteria:** Invalid IP, host refused, host closes, client drops, and full session all show clear recovery actions without stuck black screen; rematch starts fresh or returns cleanly; no socket leaks; active menu flow has no dead legacy screen required.
+- **Test requirements:** PlayMode tests for launcher failure paths/menu states where feasible; session state unit tests in core/runtime; manual device failure matrix.
+- **Performance risks:** Low; watch IMGUI string allocations/status updates.
+
+---
+
+## P1-1 — Android release build hardening
+
+- **Objective:** Produce a release-grade Android package: verify compiler/stripping/minification, ARM64 (and required ABI), minSdk 26 / targetSdk 36, App Bundle option, signing configuration (kept out of repo secrets), icon/splash/versioning, privacy/manifest review, and reduce APK size from ~106.7 MiB where safe.
+- **Priority:** P1 (store/device distribution readiness).
+- **Dependencies:** P0-2/3; `BuildScript.BuildAndroid`, `ProjectSettings`, Android SDK/NDK, runnable Unity license.
+- **Relevant files:** `game/Assets/_Project/Editor/BuildScript.cs`, `game/ProjectSettings/ProjectSettings.asset`, `docs/play` WebGL build, `tools/android/Install-UnityAndroidModule.ps1`.
+- **Relevant agent skills:** `router`, `unity-build-pipeline`, `unity-build-size`, `performance-optimization`.
+- **Implementation approach:** Enable managed stripping/minification and inspect stripped build; audit large textures/audio; compress audio/ATSC textures; build AAB and APK; test install on clean device; verify startup time, permissions, back button, orientation; fix log size reporting.
+- **Acceptance criteria:** Reproducible build command documented; release build signed outside repo; APK/AAB size target set after measurement; no missing content/stripping errors; installs/launches on min-spec Android; adaptive landscape; no debug logs/cheats exposed in release.
+- **Test requirements:** Unity batch build success; device install/smoke; artifact size/hash recorded; EditMode/PlayMode tests green; content catalog smoke test on device.
+- **Performance risks:** Aggressive stripping may remove reflection/JSON types (test catalogs); size reduction vs startup decompression tradeoff; AAB splits ABI/density.
+
+---
+
+## P1-2 — Visual/performance pass from measurement (see Visual Technical Plan)
+
+- **Objective:** Hit 30 FPS floor/60 FPS target on Android with measured profiler evidence; optimize arena/props/characters/UI/VFX and visual parity offline vs LAN.
+- **Priority:** P1.
+- **Dependencies:** P0-2/4; `POST_MVP_AUDIT`, `VISUAL_TECHNICAL_PLAN`; device profiling capability.
+- **Relevant files:** `RiftyardArt.cs`, `RiftyardProps.cs`, `MatchBootstrap.cs`, `CombatantHuman.cs`, `FusionMatchSession.cs`, `TouchControls.cs`, art assets/pipelines (`ArtSource/scripts`, `Editor/RiftyardArtSetup.cs`, etc.).
+- **Relevant agent skills:** `router`, `performance-optimization`, `game-visuals`, `shader-programming`, `create-game-assets`, `unity-build-size`.
+- **Implementation approach:** Capture baseline profiler/frame debugger; pool VFX/views and remove per-frame allocations; static batch/instancing/LOD/occlusion; ASTC/texture budget; unify hero view factory; set per-preset lighting costs; fix UI safe areas and hot-path allocations; document before/after metrics.
+- **Acceptance criteria:** Profiler evidence at Low/Medium/High on target device; no GC spikes > target budget in steady match; draw calls/triangles/memory tracked; visual parity between offline and network; RiftyardArtTests and related visual tests green.
+- **Test requirements:** Automated asset/rig/art tests stay green; PlayMode visual smoke; manual screenshots/benchmark captures in validation report.
+- **Performance risks:** Batching can increase memory; LOD popping; ASTC import time; over-culling; ensure gameplay-visible elements stay readable.
+
+---
+
+## P1-3 — Core & networking test expansion and hardening
+
+- **Objective:** Expand automated coverage for replication, validation, LAN protocol edge cases, disconnect/rejoin loops, 16-player simulation, deterministic replay, and tooling regression.
+- **Priority:** P1.
+- **Dependencies:** Existing 382 core tests; `LanProtocol.cs`, `MatchProtocol.cs`, `ServerValidation.cs`.
+- **Relevant files:** `tests/ChaosDoom.Core.Tests/*`, `packages/com.chaosdoom.core/Runtime/{Networking,Replication,Security,Simulation}/*`, `tools/MatchSim`, `.github/workflows/ci.yml`.
+- **Relevant agent skills:** `router`, `unity-csharp-scripting`, `performance-optimization`, `game-ai` (bot stability), `procedural-gen` not needed.
+- **Implementation approach:** Add fuzz/boundary tests for framing/discovery/input/snapshot; headless multi-client LAN simulation tests in .NET using `LanTransport` equivalent or socket loopback; stress `SimpleBot` matches for crashes/NaN; ensure CI runs balance report staleness and MatchSim smoke as already configured.
+- **Acceptance criteria:** New tests fail before fixes and pass after; no non-deterministic flakes; CI green; coverage documented; no gameplay rules added to Unity-only code.
+- **Test requirements:** `dotnet test`, `tools/MatchSim --count 100`, `--netcode`; Unity suites when license available.
+- **Performance risks:** Test runtime; avoid slow sockets in default unit test suite; keep stress tests bounded/optional.
+
+---
+
+## P1-4 — Hero/weapon visual completeness and feedback parity
+
+- **Objective:** All 10 catalog heroes have distinct readable visuals/rigs (or consistent shared variants with unique armor/color/ability feedback), weapons mount correctly, offline and LAN views match, and shot/ability feedback is readable on mobile.
+- **Priority:** P1.
+- **Dependencies:** P0-2/4; visual plan §4.3; art source generators.
+- **Relevant files:** `CombatantHuman.cs`, `WeaponGripProfiles.cs`, `MatchBootstrap.cs`, `FusionMatchSession.cs`, `game/ArtSource/scripts/*`, prefabs/resources, `RiftyardArt.cs`.
+- **Relevant agent skills:** `router`, `create-game-assets`, `game-visuals`, `shader-programming`, `game-feel`, `unity-animation`.
+- **Implementation approach:** Reuse rig generators/pipeline for remaining heroes; centralize view factory and attachments; add simple VFX pool; verify readability from third-person mobile camera and LAN interpolation.
+- **Acceptance criteria:** Each hero loads without fallback primitives on offline and network; weapons visible in hands/sidearm swap; no missing material/pink shader; PlayMode preview tests updated for all heroes.
+- **Test requirements:** EditMode rig/asset tests for all heroes; PlayMode bootstrap test rendering each hero; manual visual check screenshots.
+- **Performance risks:** Skinned mesh count/animators for 16 players; LOD/culling and limited animator update; shared materials.
+
+---
+
+## P1-5 — Offline bot quality and difficulty/pacing
+
+- **Objective:** Bots feel like intentional opponents (not aimbots or wall-grinders): better navigation/steering, cover/height use, hero ability usage, difficulty tiers, predictable match pacing; keep deterministic, testable rules in core.
+- **Priority:** P1 (offline bots are a core release pillar).
+- **Dependencies:** `SimpleBot.cs`, `WorldGrid`, `MatchSimulation`, tools/MatchSim balance tools.
+- **Relevant files:** `packages/com.chaosdoom.core/Runtime/Simulation/SimpleBot.cs`, `WorldGrid.cs`, `tools/MatchSim`, `docs/01–05` design docs, `tools/BalanceReport`.
+- **Relevant agent skills:** `router`, `game-ai`, `fps-shooter`, `game-feel`, `physics-tuning`, `procedural-gen` (pathfinding/grid helpers if needed), `audio-design` not needed.
+- **Implementation approach:** Add deterministic steering/path choices around WorldGrid obstacles, objective/cover behavior, difficulty parameter profiles; add core tests for stuck detection, ability/weapon usage, match completion; run MatchSim batches for side bias/pacing.
+- **Acceptance criteria:** MatchSim 100-match run completes without stuck/NaN; win rates within acceptable side-bias tolerance; bots use abilities/pickups/weapons sensibly; difficulty selectable offline; tests deterministic.
+- **Test requirements:** Core tests + MatchSim `--count 100`; balance report regen/stale check; Unity PlayMode bot match smoke.
+- **Performance risks:** Pathfinding per bot per tick; budget/caching (grid small, 16 bots at 30 Hz); avoid allocations in `Decide`.
+
+---
+
+## P1-6 — Optional online backend readiness (Fusion/PlayFab) or explicit deferral
+
+- **Objective:** Decide and document online scope for release: either keep online login/matchmaking background-only and clearly separate from LAN/offline release, or prepare Fusion/PlayFab flow with quotas/privacy; no paid infrastructure required for Release 1.
+- **Priority:** P1 (scope clarity).
+- **Dependencies:** `PlayFabSession.cs`, `FusionMatchSession`, `FusionConnectionPlayModeTests` (Explicit), `network.json`.
+- **Relevant files:** `game/Assets/_Project/Scripts/Runtime/PlayFabSession.cs`, `Networking/*`, `game/Assets/_Project/Data/network.json`, `docs/08_TDD_Technical_Architecture.md`.
+- **Relevant agent skills:** `router`, `unity-csharp-scripting`, `save-systems` (profile persistence if adopting), `game-docs`.
+- **Implementation approach:** Verify offline behavior when PlayFab/Fusion unavailable; ensure login cannot block gameplay; explicitly gate online UI from LAN/offline; document external services in privacy/release notes; remove dead/stale Fusion test menu if unused.
+- **Acceptance criteria:** Offline launch with no network succeeds quickly; no exceptions from background login; online entitlement/terms documented; no secrets in repo; explicit test matrix.
+- **Test requirements:** Offline/no-network PlayMode smoke (existing tests simulate offline); Explicit cloud tests only when App ID/internet available; log verification.
+- **Performance risks:** Background login network calls, retry/backoff, no main-thread stalls.
+
+---
+
+## P1-7 — Save/progression/economy offline integration
+
+- **Objective:** Wire core wallet/progression/ranked rules to visible offline/local profile persistence (unlocks, selected hero, stats, cosmetics settings) with versioned safe local saves; optional cloud sync only when online scope is enabled.
+- **Priority:** P1 (retention/progression; core rules already exist and are tested).
+- **Dependencies:** `ChaosDoom.Core` `Wallet`, `AccountProgression`, `Ranked`, `MatchLaunchSettings` PlayerPrefs; menu UI hooks.
+- **Relevant files:** `packages/com.chaosdoom.core/Runtime/Economy/Wallet.cs`, `Progression/*`, `Matchmaking/MatchQuality.cs`, `game/Assets/_Project/Scripts/Runtime/AppSettings.cs`, `MainMenuBootstrap.cs`, core tests.
+- **Relevant agent skills:** `router`, `save-systems`, `unity-scriptableobjects`, `game-ui-ux`, `unity-csharp-scripting`.
+- **Implementation approach:** Local JSON save with schema version/atomic write/corruption fallback; connect match end results (kills/assists/win) to progression/wallet display; keep all calculations in core and add tests for migration/offline fallback.
+- **Acceptance criteria:** Save survives restart/corruption; offline profile editable/unlocked correctly; no paid currency or pay-to-win; tests for migration/atomic write; UI shows progression/selected loadout.
+- **Test requirements:** Core tests for wallet/progression; PlayMode save/restart test with temp path; manual device storage test.
+- **Performance risks:** Disk I/O on main thread at match end only; avoid per-frame writes.
+
+---
+
+## P2-1 — Retire or migrate stale menu code
+
+- **Objective:** Remove dead `MainMenu.cs`/`LANMultiplayerMenu.cs` uGUI path (not referenced by scenes/prefabs) or migrate it to active normalized roles if needed; reduce confusion and package surface.
+- **Priority:** P2.
+- **Dependencies:** Active `MainMenuBootstrap`/`MatchBootstrap` flow stable.
+- **Relevant files:** `MainMenu.cs`, `LANMultiplayerMenu.cs`, `MainMenuBootstrap.cs`, `AppSettings.cs`, `game/Packages/manifest.json` (uGUI/Cinemachine if unused).
+- **Relevant agent skills:** `router`, `unity-csharp-scripting`, `unity-build-size`.
+- **Implementation approach:** Confirm no scene references via repo scan/test; delete or refactor to use `lanhost`/`lanclient`; migrate any wanted hero/mode/duration controls to active menu; remove unused packages if verified.
+- **Acceptance criteria:** No stale role strings or dead scripts; menu tests pass; build size/import time not worse.
+- **Test requirements:** Menu PlayMode test, full asset reference scan, compile check.
+- **Performance risks:** None; slight build/import size reduction.
+
+---
+
+## P2-2 — Settings, accessibility, controller/rebinding, localization prep
+
+- **Objective:** Ship player-facing settings (graphics/audio/sensitivity/HUD scale/invert look), controller support/rebinding, safe-area/accessibility (contrast, colorblind, text size), localization-ready strings.
+- **Priority:** P2 (post-release polish unless accessibility issues block store review).
+- **Dependencies:** P0-2/5, P1-2/4; `AppSettings`, `TouchControls`, `input-systems` skill.
+- **Relevant files:** `AppSettings.cs`, `TouchControls.cs`, `MainMenuBootstrap.cs`, `MatchBootstrap.cs`, `FusionMatchSession.cs`.
+- **Relevant agent skills:** `router`, `input-systems`, `unity-input-system`, `game-ui-ux`, `game-feel`.
+- **Implementation approach:** Centralize input actions/rebinding with deadzones/buffering in core-friendly mapping; persist settings; UI scale/opacity; controller glyphs; extract user-facing strings later.
+- **Acceptance criteria:** Settings persist; controller and touch work without conflicts; accessible contrast/scaling; no regression to desktop keyboard/mouse.
+- **Test requirements:** PlayMode input mapping tests; device/controller manual check; screenshot checks.
+- **Performance risks:** Input polling allocation/GC; keep cached bindings.
+
+---
+
+## P2-3 — LAN dedicated/headless reuse and advanced networking
+
+- **Objective:** Evaluate headless LAN server role and transport extraction for reuse; add encryption/auth token, host migration/reconnect, optional UDP-lite reliability for poor Wi-Fi; keep zero-cost for LAN.
+- **Priority:** P2 (beyond first release unless LAN issues require).
+- **Dependencies:** P0-4, P0-5, protocol versioning; core transport abstractions.
+- **Relevant files:** `FusionMatchSession.cs`, `LanTransport.cs`, core `Networking/LanProtocol.cs`, `Replication/*`, `tools` headless host.
+- **Relevant agent skills:** `router`, `physics-tuning`, `performance-optimization`, `unity-csharp-scripting`.
+- **Implementation approach:** Extract host session loop from Unity view; add `lanServer` role for batch/dedicated? Add encrypted handshake/token and protocol version negotiation; tests for incompatibility.
+- **Acceptance criteria:** Headless host can serve clients; version mismatch shows clear error; reconnect restores session safely; no dependency on Photon for LAN path.
+- **Test requirements:** Headless multi-process tests; fuzz/protocol mismatch tests; long soak.
+- **Performance risks:** Extra crypto/reliability overhead on mobile; design tunable for local LAN.
+
+---
+
+## Sequencing recommendation
+
+1. Restore Unity Editor license and run new P0-1 PlayMode tests + full EditMode/PlayMode suites.
+2. Execute **P0-2** (touch in LAN) and **P0-3** (device hotspot validation) together on real phones.
+3. Implement **P0-4** prediction/interpolation with deterministic core tests, then **P0-5** network UX, **P1-4** visual parity, **P1-2** measured performance, **P1-1** Android packaging.
+4. Parallelize P1-3 test expansion and P1-5 bot improvements with core-only .NET tests.
+5. Defer P2 items until Release 1 quality gates pass.

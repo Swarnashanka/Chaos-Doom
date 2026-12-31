@@ -15,6 +15,7 @@ namespace ChaosDoom.Networking
         private static void Register()
         {
             NetworkBoot.StartNetworked = StartSession;
+            NetworkBoot.StopNetworked = StopSession;
             LanDiscoveryBridge.Start = LanDiscoveryClient.Start;
             LanDiscoveryBridge.Stop = LanDiscoveryClient.Stop;
             LanDiscoveryBridge.Discovered = LanDiscoveryClient.Discovered;
@@ -27,6 +28,15 @@ namespace ChaosDoom.Networking
             var host = new GameObject("Chaos Doom Network Session");
             host.AddComponent<FusionMatchSession>().Initialize(request);
             return true;
+        }
+
+        private static void StopSession()
+        {
+            foreach (FusionMatchSession session in
+                     Object.FindObjectsByType<FusionMatchSession>(FindObjectsSortMode.None))
+            {
+                if (session != null) session.Shutdown();
+            }
         }
     }
 }
