@@ -4,7 +4,7 @@
 **Source documents:** `POST_MVP_AUDIT.md`, `LAN_NETWORKING_ARCHITECTURE.md`, `DEPENDENCY_EVALUATION.md`, `VISUAL_TECHNICAL_PLAN.md`  
 **Baseline:** `main` at `e22b9e8`; this pass implements **P0-1** (LAN/network session lifecycle hardening) and **P0-2** (networked touch controls + interim mobile HUD).
 **Budget:** $0, free/open-source tools only, no paid infrastructure for offline/hotspot LAN.  
-**Verification caveat:** Unity test/build execution is currently blocked on this machine by an Editor license failure (return code 198); core tests run with .NET and Unity scripts can be Roslyn-compiled against Unity/Fusion reference assemblies. Device validation remains required and must be recorded in `VALIDATION_REPORT.md`.
+**Verification caveat:** Unity licensing became available during this pass. Final runs: EditMode **42/42 passed**; PlayMode **13 passed, 0 failed, 3 skipped** (3 pre-existing `[Explicit]` Fusion cloud tests); core tests **382/382 passed**. Android APK/WebGL rebuilds, on-device touch/HUD, hotspot LAN, load, and performance remain **UNVERIFIED** and must be recorded in `VALIDATION_REPORT.md`.
 
 **Skills:** Use the installed `router` skill first for every task, then the specific skills named per task. Installed set is pinned in `skills-lock.json`; do not install Godot/Unreal skills into this Unity project.
 
@@ -36,7 +36,7 @@
   - No `FusionMatchSession` remains after `ExitToMenu`; `MainMenuBootstrap` reconstructs menu.
   - No duplicate shutdown errors; idempotent if called from OnDestroy after explicit shutdown.
 - **Test requirements:** New PlayMode tests (`LanSession_ShutdownDisposesTransportAndAllowsRehost`, `NetworkBoot_StopNetworked_StopsLanSession`, `NetworkedMatch_ExitToMenuStopsSession`); compile check via Unity or Roslyn; core suite stays green; loopback replication regression.
-- **Status:** **Code + tests added, Roslyn compile check passed (0 errors/0 warnings). Unity PlayMode run UNVERIFIED (license failure).** Core `dotnet test` 382/382 passing.
+- **Status:** **DONE + verified.** Core `dotnet test` 382/382; Roslyn compile check 0 errors/0 warnings; Unity EditMode 42/42; Unity PlayMode 13 passed / 0 failed / 3 skipped, including the 3 new teardown tests. Physical-device LAN play remains UNVERIFIED (P0-3).
 - **Performance risks:** Teardown only (no steady-state cost); ensure `Destroy` of session/root doesn't leave view objects or AudioSources; `ShutdownRunnerAsync` catches exceptions; avoid blocking main thread on socket close (Dispose cancels CTS/closes sockets).
 
 ---
@@ -45,7 +45,7 @@
 
 - **Objective:** Make hotspot LAN genuinely playable on Android phones/tablets without keyboard/mouse: movement stick, drag-aim, fire/jump/jetpack/reload/swap/melee/abilities/ultimate/air-slam/grenade drive `InputCommand`; display readable health/fuel/ammo/score HUD and leave control.
 - **Priority:** P0 (previously network mode was unplayable on touch-only devices).
-- **Status:** **Code + PlayMode test added; Roslyn compile check passed (0 errors/0 warnings); core tests 382/382. Unity PlayMode run and physical-device touch/LAN validation UNVERIFIED (license/device unavailable).** Interim compact mobile HUD is in; full offline HUD parity / result / rematch remains P0-5.
+- **Status:** **Code + PlayMode test added and passing.** Roslyn compile check 0 errors/0 warnings; core tests 382/382; Unity PlayMode 13 passed / 0 failed / 3 skipped, including `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`. Physical-device touch/HUD layout and LAN play remain **UNVERIFIED**. Interim compact mobile HUD is in; full offline HUD parity / result / rematch remains P0-5.
 - **Dependencies:** P0-1; `TouchControls.cs`; `FusionMatchSession` input/view/OnGUI; `MatchBootstrap` offline input path (reference behavior); network session snapshots contain health/shield/ammo/ult/cooldowns/weapon slot.
 - **Relevant files:**
   - `game/Assets/_Project/Scripts/Runtime/TouchControls.cs`
@@ -253,7 +253,7 @@
 
 ## Sequencing recommendation
 
-1. Restore Unity Editor license and run new P0-1/P0-2 PlayMode tests + full EditMode/PlayMode suites.
+1. **DONE:** Unity licensing restored; P0-1/P0-2 PlayMode tests and full EditMode/PlayMode suites pass.
 2. Execute **P0-3** device hotspot validation with the new P0-2 touch HUD on real phones, fixing issues found.
 3. Implement **P0-4** prediction/interpolation with deterministic core tests, then **P0-5** network UX, **P1-4** visual parity, **P1-2** measured performance, **P1-1** Android packaging.
 4. Parallelize P1-3 test expansion and P1-5 bot improvements with core-only .NET tests.

@@ -166,7 +166,7 @@ Now:
 - Network HUD `LEAVE MATCH` invokes `MatchBootstrap.ExitToMenu()` (or `Shutdown()` if no match bootstrap exists), so the active `MainMenuBootstrap` sees its match object gone and rebuilds the menu.
 - `OnDestroy` also disposes the LAN transport if the object is destroyed directly (e.g., tests/app quit), and `StartSessionAsync` checks `_shutdownRequested` after `await StartGame` to avoid resurrecting a session shut down during connection.
 
-**Verification status:** compile-checked with .NET Roslyn against Unity/Fusion reference assemblies; new PlayMode tests added (`LanSession_ShutdownDisposesTransportAndAllowsRehost`, `NetworkBoot_StopNetworked_StopsLanSession`, `NetworkedMatch_ExitToMenuStopsSession`). Unity execution **UNVERIFIED** in this environment because the Editor license check failed (return code 198).
+**Verification status:** verified in Unity PlayMode on 2026-12-31 (after license client recovery) — `LanSession_ShutdownDisposesTransportAndAllowsRehost`, `NetworkBoot_StopNetworked_StopsLanSession`, and `NetworkedMatch_ExitToMenuStopsSession` all pass, along with loopback replication and the network touch-input mapping test (`LanLoopbackPlayModeTests` 5/5). Roslyn compile check also passed (0 errors/0 warnings). Physical-device LAN behavior remains **UNVERIFIED**.
 
 ---
 
@@ -185,7 +185,7 @@ Now:
 
 - [ ] Android physical device host + client on hotspot: discovery with multicast lock, manual IP fallback, firewall behavior.
 - [ ] 8–16 player load on phone hotspot: frame time, CPU, GC, bandwidth, TCP buffering, reconnect/disconnect stability.
-- [ ] Touch controls and compact HUD in network mode on physical Android devices (implemented in code; Unity PlayMode/device verification UNVERIFIED).
+- [ ] Touch controls and compact HUD in network mode on physical Android devices (input mapping passes Unity PlayMode; physical touch/HUD layout unverified).
 - [ ] Full offline-HUD parity, match-over screen and rematch flow in network mode (roadmap P0-5).
 - [ ] Client prediction/reconciliation and remote entity interpolation (not implemented).
 - [ ] Host migration/reconnect-after-drop (not implemented).

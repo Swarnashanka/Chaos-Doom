@@ -423,10 +423,7 @@ namespace ChaosDoom.Tests
             Assert.Greater(match.Simulation.TickCount, before, "Resuming should restart the match clock.");
 
             // Main Menu destroys the match and brings the front-end back.
-            MethodInfo exitToMenu = typeof(MatchBootstrap).GetMethod(
-                "ExitToMenu", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(exitToMenu);
-            exitToMenu!.Invoke(match, null);
+            match.ExitToMenu();
             yield return null;
             yield return null;
 

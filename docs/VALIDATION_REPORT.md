@@ -29,28 +29,31 @@ Passed!  - Failed:     0, Passed:   382, Skipped:     0, Total:   382, Duration:
 ```
 (Re-run after code changes in §2.3 to confirm no core regression — see final result below.)
 
-### 2.2 Unity EditMode / PlayMode test execution — BLOCKED (license) → UNVERIFIED
+### 2.2 Unity EditMode / PlayMode test execution — PASSED (after license recovery)
 
-Attempted command:
+Initial batch run in this pass failed with return code 198 (`No valid Unity Editor license found`). After the installed Unity Hub/license client reconnected, the same Editor accepted entitlement and ran tests.
+
+Commands:
 ```powershell
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -projectPath game -runTests -testPlatform PlayMode -testResults unity-playmode-after.xml -logFile unity-playmode-after.log
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -projectPath game -runTests -testPlatform EditMode -testResults unity-editmode-after.xml -logFile unity-editmode-after.log
 ```
-Result:
-- No test XML was produced (`unity-playmode-after.xml` absent).
-- `unity-playmode-after.log` reports licensing failure:
-  - `Code 10 while verifying Licensing Client signature ...`
-  - `Error: Access token is unavailable; failed to update`
-  - `No valid Unity Editor license found. Please activate your license.`
-  - `Application will exit with return code 198`
-- Therefore Unity compilation, EditMode tests, PlayMode tests, and new Unity test execution are **UNVERIFIED for this pass**. Unity Hub/license activation is required before relying on them.
-- Historical pre-change Unity results in workspace (NOT current validation):
+
+Results (XML written under `game/` because Unity resolves relative paths from `projectPath`; both `unity-*.xml` and `unity-*.log` are gitignored):
+- **EditMode:** `total=42 passed=42 failed=0 skipped=0 result=Passed`.
+- **PlayMode:** first full run `total=16 passed=12 failed=1 skipped=3`; after fixing the test below, final run `total=16 passed=13 failed=0 skipped=3 result=Passed`.
+  - The 3 skipped tests are the pre-existing `[Explicit]` Photon Fusion cloud tests in `FusionConnectionPlayModeTests`.
+  - All 5 `LanLoopbackPlayModeTests` passed: loopback replication, shutdown + same-port rehost, `NetworkBoot.StopNetworked`, networked `MatchBootstrap.ExitToMenu()`, and `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`.
+  - All 8 `MatchBootstrapPlayModeTests` passed after fixing `MainMenu_StartsSoloMatchPausesAndReturnsToMenu`: P0-1 made `MatchBootstrap.ExitToMenu()` public, while that test still looked it up with `BindingFlags.NonPublic` and asserted non-null. The test now calls `match.ExitToMenu()` directly.
+- Historical pre-change Unity results (now superseded by the runs above):
   - `unity-editmode.xml` (2026-12-28): 40 passed, 0 failed, 0 skipped.
-  - `unity-playmode.xml` (2026-12-28): 9 passed, 0 failed, 3 skipped (skipped = 3 Fusion cloud `[Explicit]` tests).
+  - `unity-playmode.xml` (2026-12-28): 9 passed, 0 failed, 3 skipped.
   - `unity-android-build.log` / `unity-webgl-build.log` (2026-12-28): build finished successfully; artifacts timed 2026-12-30.
+- Note: Unity's project test run logged two `MissingReferenceException`s from `ProceduralSfx.StopLoop` during post-test teardown (`AudioSource` already destroyed). They did not fail any test but are a real teardown-noise defect to fix separately.
 
-### 2.3 Compile verification without Unity Editor — PASSED (auxiliary, not a replacement for Unity)
+### 2.3 Compile verification without Unity Editor — PASSED (auxiliary)
 
-Because Unity license was unavailable, a temporary .NET SDK project outside the repo was created at `C:\Users\swarn\AppData\Local\Temp\opencode\UnityCompileCheck\Check.csproj` compiling:
+While Unity licensing was blocked, a temporary .NET SDK project outside the repo was created at `C:\Users\swarn\AppData\Local\Temp\opencode\UnityCompileCheck\Check.csproj` compiling:
 - `game/Assets/_Project/Scripts/Runtime/**/*.cs`
 - `game/Assets/_Project/Scripts/Data/**/*.cs`
 - `game/Assets/_Project/Scripts/Networking/**/*.cs`
@@ -100,13 +103,13 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 ### Review notes (P0-1 + P0-2)
 - `ChaosDoom.Runtime` still does not reference `Fusion.Unity`/`ChaosDoom.Networking` (delegate bridge only).
 - Network touch path mirrors offline semantics: touch look consumed once per frame before simulation ticks; one-shot presses latched once per frame and consumed by the first tick; dead local combatant discards queued touch presses; `TouchControls.Update` runs only while connected and not match-over.
-- Temporary Roslyn compile check was re-run after P0-2 changes: **Build succeeded, 0 Warning(s), 0 Error(s)** including the new PlayMode test.
+- Temporary Roslyn compile check was re-run after P0-2 changes: **Build succeeded, 0 Warning(s), 0 Error(s)** including the new PlayMode test. Unity Editor later compiled and ran the same scripts/tests successfully (see §2.2).
 - `TouchControls` in network sessions is gated by `UiVisible` (mobile platform/forced flag); desktop editors continue to show the scaled debug panel unless `-chaosTouch`/`?touch=1` is used.
 - `FusionMatchSession.Shutdown()` is safe to call multiple times; `OnDestroy` reuses the same cleanup path without destroying recursively.
 - `MatchBootstrap.OnDestroy` can call `StopNetworkedSession` after `ExitToMenu` already did; `_networkSessionActive` is cleared before invoking delegate, so it is a no-op second time.
-- `MatchBootstrap.ExitToMenu` existing test used reflection; public visibility does not break it.
+- `MatchBootstrap.ExitToMenu` became public in P0-1; the existing `MainMenu_StartsSoloMatchPausesAndReturnsToMenu` test was updated because its `BindingFlags.NonPublic` reflection lookup failed. It now calls `match.ExitToMenu()` directly, and the full PlayMode suite passes.
 - `StartSessionAsync` checks `_shutdownRequested` after `await runner.StartGame` to prevent a late async completion re-enabling a closed session.
-- New network HUD button uses IMGUI; it is a minimal unblock control, not the final mobile HUD (P0-2 will replace it with touch controls/full HUD).
+- New network HUD button uses IMGUI; touch-visible builds now get the interim compact mobile HUD + touch overlay, while full offline HUD parity remains P0-5.
 
 ---
 
@@ -114,15 +117,16 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 
 | Item | Status |
 |---|---|
-| Unity EditMode suite after changes | **UNVERIFIED** — blocked by license |
-| Unity PlayMode suite after changes, including 3 teardown + 1 touch-input new tests | **UNVERIFIED** — blocked by license |
-| Unity script import/assembly compile in actual Editor | **UNVERIFIED** — Roslyn compile check passed, Editor not run |
+| Unity EditMode suite after changes | **VERIFIED — 42 passed, 0 failed, 0 skipped** (`game/unity-editmode-after.xml`) |
+| Unity PlayMode suite after changes, including 3 teardown + 1 touch-input new tests | **VERIFIED — 13 passed, 0 failed, 3 skipped** (3 pre-existing `[Explicit]` Fusion cloud tests; `game/unity-playmode-after.xml`) |
+| Unity script import/assembly compile in actual Editor | **VERIFIED** — Unity compiled and ran all EditMode/PlayMode assemblies; log had nullable/obsolete-API warnings, 0 errors |
+| Touch input mapping in network mode (`InputCommand`) | **VERIFIED in PlayMode test** `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`; physical touchscreen/HUD layout still unverified |
 | Android APK rebuild after changes | **UNVERIFIED** — not built this pass |
 | WebGL rebuild after changes | **UNVERIFIED** — not built this pass |
 | Physical Android device offline play | **UNVERIFIED** — no device run |
 | 2+ Android devices hotspot LAN discovery/manual IP/match | **UNVERIFIED** — no device run |
 | 8–16 player LAN load / soak / disconnect / rejoin | **UNVERIFIED** — no test run |
-| Touch controls + compact mobile HUD in network mode | **Implemented in code; UNVERIFIED** — Unity PlayMode/device run pending; full HUD parity remains P0-5 |
+| Touch controls + compact mobile HUD in network mode on device | **Partially verified** — PlayMode input mapping passed; physical-device touch, HUD layout/readability and LAN play remain **UNVERIFIED**; full HUD parity remains P0-5 |
 | Client prediction/reconciliation/interpolation | **UNVERIFIED / not implemented** — P0-4 |
 | iOS build/test | **UNVERIFIED** — not attempted |
 | Store signing/AAB/privacy review | **UNVERIFIED** — P1-1 |
@@ -136,5 +140,9 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 - `dotnet test tests\ChaosDoom.Core.Tests\ChaosDoom.Core.Tests.csproj --nologo --verbosity minimal` → **382 passed, 0 failed, 0 skipped** (re-run after P0-1; P0-2 touched no core files).
 - Final re-run after P0-2 edits → **382 passed, 0 failed, 0 skipped, Duration 201 ms**.
 - Temporary Roslyn check project build → **Build succeeded, 0 Warning(s), 0 Error(s)** (run after P0-1 and re-run after P0-2 + new PlayMode test).
-- Unity PlayMode batch test attempt → **exit code 198, license failure, no test XML**.
+- Unity PlayMode batch run (after license client reconnected) → first run **12 passed, 1 failed, 3 skipped**; failure was the stale reflection lookup for now-public `ExitToMenu` in `MainMenu_StartsSoloMatchPausesAndReturnsToMenu`.
+- Fixed the test to call `match.ExitToMenu()` directly.
+- Unity PlayMode full re-run → **13 passed, 0 failed, 3 skipped (16 total), result=Passed**.
+- Unity EditMode full run → **42 passed, 0 failed, 0 skipped, result=Passed**.
 - `git diff --check` / diff review → performed before commit (see commit).
+- Unity run artifacts: `game/unity-editmode-after.xml`, `game/unity-editmode-after.log`, `game/unity-playmode-after.xml`, `game/unity-playmode-after.log` (all gitignored).
