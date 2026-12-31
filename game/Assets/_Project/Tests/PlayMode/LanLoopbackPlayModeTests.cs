@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using ChaosDoom.Core.Content;
+using ChaosDoom.Core.Simulation;
 using ChaosDoom.Networking;
 using ChaosDoom.Runtime;
 using NUnit.Framework;
@@ -182,6 +184,86 @@ namespace ChaosDoom.Tests
                 Object.FindAnyObjectByType<FusionMatchSession>(),
                 "ExitToMenu should also stop the networked session.");
             MatchLaunchSettings.ClearPending();
+        }
+
+        [UnityTest]
+        public IEnumerator NetworkSession_CreatesTouchControlsAndMapsTouchToInput()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN Touch Host");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            try
+            {
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+                Assert.IsNotNull(host.Touch, "A non-dedicated network session should own touch controls.");
+
+                TouchControls touch = host.Touch!;
+                SetPrivateField(touch, "_stickVector", new Vector2(0.5f, -0.25f));
+                SetTouchButtonField(touch, "_fire", held: true, pressed: false);
+                SetTouchButtonField(touch, "_jump", held: true, pressed: false);
+                SetTouchButtonField(touch, "_jet", held: true, pressed: false);
+                SetTouchButtonField(touch, "_reload", held: false, pressed: true);
+                SetTouchButtonField(touch, "_ability1", held: false, pressed: true);
+                SetTouchButtonField(touch, "_ability2", held: false, pressed: true);
+                SetTouchButtonField(touch, "_ultimate", held: false, pressed: true);
+                SetTouchButtonField(touch, "_swap", held: false, pressed: true);
+                SetTouchButtonField(touch, "_slam", held: false, pressed: true);
+
+                MethodInfo latch = typeof(FusionMatchSession).GetMethod(
+                    "LatchActionPresses", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                MethodInfo read = typeof(FusionMatchSession).GetMethod(
+                    "ReadLocalInput", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                Assert.NotNull(latch);
+                Assert.NotNull(read);
+
+                latch.Invoke(host, null);
+                var input = (InputCommand)read.Invoke(host, new object[] { host.LocalCombatantId })!;
+
+                Assert.AreEqual(0.5f, input.MoveX, 0.001f);
+                Assert.AreEqual(-0.25f, input.MoveZ, 0.001f);
+                Assert.IsTrue(input.Fire);
+                Assert.IsTrue(input.Jump);
+                Assert.IsTrue(input.Jetpack);
+                Assert.IsTrue(input.Reload);
+                Assert.IsTrue(input.Ability1);
+                Assert.IsTrue(input.Ability2);
+                Assert.IsTrue(input.Ultimate);
+                Assert.IsTrue(input.Swap);
+                Assert.IsTrue(input.AirSlam);
+
+                SetTouchButtonField(touch, "_melee", held: true, pressed: false);
+                SetTouchButtonField(touch, "_grenade", held: true, pressed: false);
+                var heldInput = (InputCommand)read.Invoke(host, new object[] { host.LocalCombatantId })!;
+                Assert.IsTrue(heldInput.Melee);
+                Assert.IsTrue(heldInput.Grenade);
+            }
+            finally
+            {
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        private static void SetPrivateField(object target, string name, object value)
+        {
+            FieldInfo field = target.GetType().GetField(
+                name, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(field, $"Missing private field {name}.");
+            field!.SetValue(target, value);
+        }
+
+        private static void SetTouchButtonField(
+            TouchControls touch, string fieldName, bool held, bool pressed)
+        {
+            FieldInfo buttonField = typeof(TouchControls).GetField(
+                fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(buttonField, $"Missing touch button field {fieldName}.");
+            object button = buttonField!.GetValue(touch)!;
+            button.GetType().GetField("Held")!.SetValue(button, held);
+            button.GetType().GetField("Pressed")!.SetValue(button, pressed);
         }
 
         private static NetworkBootRequest CreateRequest(string mode, int tcpPort, int discoveryPort)

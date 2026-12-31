@@ -31,7 +31,7 @@
 - No host migration, no reconnect-to-match, no spectator mode.
 - No encryption or anti-cheat beyond input/shape validation and LAN trust assumptions.
 - Client-side prediction is **not implemented yet** (roadmap P0-4).
-- Touch input in networked mode is **not wired yet** (roadmap P0-2).
+- Networked touch input and a compact mobile HUD are implemented in code (P0-2) but not yet verified on devices or in Unity PlayMode in this environment; full in-match HUD parity/rematch flow remains roadmap P0-5.
 
 ---
 
@@ -128,9 +128,11 @@ Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `Ke
    - If `Receiver.NeedsKeyframe`, requests a keyframe at most once per second.
    - No prediction: local view/camera is driven from `_localCombatantId` in the latest snapshot; camera interpolates/follows rendered snapshot position (`UpdateCamera`), not local input.
 
-5. **View sync**
+5. **View sync and input/HUD**
    - `FusionMatchSession.SyncViews()` reconstructs primitive GameObjects for combatants/weapons/zones/projectiles/pickups from snapshot deltas; dead/removed entities destroyed; weapon flash timers etc. rendered locally.
-   - `OnGUI` draws a debug/status panel (scores/time/players/combatant/status/network counts) and now a `LEAVE MATCH` button. It is **not** the final player HUD.
+   - Non-dedicated sessions create one `TouchControls` in `Initialize`. `Update` calls `TouchControls.Update()` only while connected and not match-over, discards queued one-shots while the local combatant is dead, and `UpdateAim` consumes `TouchControls.ConsumeLook()` (mouse path remains on desktop/non-touch).
+   - `LatchActionPresses` merges keyboard/touch one-shots (reload, abilities, ultimate, melee, grenade, air slam, swap) into pending flags; `ReadLocalInput` merges held touch movement/jump/jetpack/fire/melee/grenade with keyboard/mouse into the authoritative `InputCommand`. `MatchBootstrap.Update` returns early while `_networkSessionActive` so its offline touch loop does not double-process touches; `TouchControls.Dispose()` frees its circle textures on session teardown.
+   - `OnGUI` scales by `TouchControls.UiScale`. Non-touch builds keep the debug/status panel; touch-visible builds draw a compact status panel (role/status/endpoint/LEAVE MATCH), top-right score+clock strip, centre-bottom health/shield/fuel/weapon/ammo/respawn box, and the `TouchControls` overlay only while connected and in-match. This is an interim mobile HUD, not full offline parity (no weapon preview/ability cluster details/score sheet/rematch).
 
 ### 4.2 Validation and authority (VERIFIED)
 
@@ -183,7 +185,8 @@ Now:
 
 - [ ] Android physical device host + client on hotspot: discovery with multicast lock, manual IP fallback, firewall behavior.
 - [ ] 8–16 player load on phone hotspot: frame time, CPU, GC, bandwidth, TCP buffering, reconnect/disconnect stability.
-- [ ] Touch controls and final HUD in network mode (not implemented).
+- [ ] Touch controls and compact HUD in network mode on physical Android devices (implemented in code; Unity PlayMode/device verification UNVERIFIED).
+- [ ] Full offline-HUD parity, match-over screen and rematch flow in network mode (roadmap P0-5).
 - [ ] Client prediction/reconciliation and remote entity interpolation (not implemented).
 - [ ] Host migration/reconnect-after-drop (not implemented).
 - [ ] LAN wire compatibility across app versions (envelope has version 2, but no explicit reject/upgrade handshake path yet).

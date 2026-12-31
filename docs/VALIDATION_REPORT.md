@@ -1,7 +1,7 @@
 # Validation Report
 
 **Date:** 2026-12-31  
-**Scope:** Post-MVP audit + first implementation task **P0-1** (network session teardown / return-to-menu).  
+**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu) and **P0-2** (networked touch controls + interim mobile HUD).
 **Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`.
 
 ---
@@ -75,7 +75,9 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 
 ---
 
-## 3. Code changes in this pass (P0-1)
+## 3. Code changes in this pass
+
+### 3.1 P0-1 — network session teardown / return-to-menu
 
 | File | Change |
 |---|---|
@@ -86,8 +88,20 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 | `game/Assets/_Project/Tests/PlayMode/LanLoopbackPlayModeTests.cs` | Added 3 PlayMode tests: shutdown disposes transport + allows same-port rehost; `NetworkBoot.StopNetworked` destroys LAN session; networked `MatchBootstrap.ExitToMenu()` stops session and match. |
 | `docs/POST_MVP_AUDIT.md`, `docs/LAN_NETWORKING_ARCHITECTURE.md`, `docs/DEPENDENCY_EVALUATION.md`, `docs/VISUAL_TECHNICAL_PLAN.md`, `docs/POST_MVP_PRODUCTION_ROADMAP.md`, `docs/VALIDATION_REPORT.md` | New required post-MVP documentation. |
 
-### Review notes
+### 3.2 P0-2 — networked touch controls + mobile HUD
+
+| File | Change |
+|---|---|
+| `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs` | Non-dedicated sessions create a `TouchControls` (`Input.multiTouchEnabled = true`), expose `Touch`, dispose it on shutdown/destroy, update it while connected/in-match, discard presses while dead, consume touch look in `UpdateAim`, latch touch one-shots alongside keyboard in `LatchActionPresses` (reload, abilities, ultimate, melee, grenade, air slam, swap), merge held touch movement/jump/jetpack/fire/melee/grenade into `ReadLocalInput`, and clear pending presses on death. `OnGUI` scales by `TouchControls.UiScale`; non-touch keeps scaled `DrawDebugPanel`; touch-visible builds draw `DrawTouchHud` (status panel + endpoint + LEAVE MATCH, top-right score/clock, bottom-centre health/shield/fuel/weapon/ammo/respawn box) and `TouchControls.Draw()` only while connected and not match-over. |
+| `game/Assets/_Project/Scripts/Runtime/TouchControls.cs` | Added idempotent `Dispose()` destroying the procedural disc/ring textures. |
+| `game/Assets/_Project/Scripts/Runtime/MatchBootstrap.cs` | `Update()` returns while `_networkSessionActive` so its offline touch loop does not run alongside the session's controls. |
+| `game/Assets/_Project/Tests/PlayMode/LanLoopbackPlayModeTests.cs` | Added `NetworkSession_CreatesTouchControlsAndMapsTouchToInput` (verifies touch controls exist and reflection-driven touch state maps into `InputCommand` movement/jump/jetpack/fire/one-shot/held fields). Added reflection helpers. |
+
+### Review notes (P0-1 + P0-2)
 - `ChaosDoom.Runtime` still does not reference `Fusion.Unity`/`ChaosDoom.Networking` (delegate bridge only).
+- Network touch path mirrors offline semantics: touch look consumed once per frame before simulation ticks; one-shot presses latched once per frame and consumed by the first tick; dead local combatant discards queued touch presses; `TouchControls.Update` runs only while connected and not match-over.
+- Temporary Roslyn compile check was re-run after P0-2 changes: **Build succeeded, 0 Warning(s), 0 Error(s)** including the new PlayMode test.
+- `TouchControls` in network sessions is gated by `UiVisible` (mobile platform/forced flag); desktop editors continue to show the scaled debug panel unless `-chaosTouch`/`?touch=1` is used.
 - `FusionMatchSession.Shutdown()` is safe to call multiple times; `OnDestroy` reuses the same cleanup path without destroying recursively.
 - `MatchBootstrap.OnDestroy` can call `StopNetworkedSession` after `ExitToMenu` already did; `_networkSessionActive` is cleared before invoking delegate, so it is a no-op second time.
 - `MatchBootstrap.ExitToMenu` existing test used reflection; public visibility does not break it.
@@ -101,14 +115,14 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 | Item | Status |
 |---|---|
 | Unity EditMode suite after changes | **UNVERIFIED** — blocked by license |
-| Unity PlayMode suite after changes, including 3 new tests | **UNVERIFIED** — blocked by license |
+| Unity PlayMode suite after changes, including 3 teardown + 1 touch-input new tests | **UNVERIFIED** — blocked by license |
 | Unity script import/assembly compile in actual Editor | **UNVERIFIED** — Roslyn compile check passed, Editor not run |
 | Android APK rebuild after changes | **UNVERIFIED** — not built this pass |
 | WebGL rebuild after changes | **UNVERIFIED** — not built this pass |
 | Physical Android device offline play | **UNVERIFIED** — no device run |
 | 2+ Android devices hotspot LAN discovery/manual IP/match | **UNVERIFIED** — no device run |
 | 8–16 player LAN load / soak / disconnect / rejoin | **UNVERIFIED** — no test run |
-| Touch controls in network mode | **UNVERIFIED / not implemented** — P0-2 |
+| Touch controls + compact mobile HUD in network mode | **Implemented in code; UNVERIFIED** — Unity PlayMode/device run pending; full HUD parity remains P0-5 |
 | Client prediction/reconciliation/interpolation | **UNVERIFIED / not implemented** — P0-4 |
 | iOS build/test | **UNVERIFIED** — not attempted |
 | Store signing/AAB/privacy review | **UNVERIFIED** — P1-1 |
@@ -119,7 +133,8 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 
 ## 5. Final command log
 
-- `dotnet test tests\ChaosDoom.Core.Tests\ChaosDoom.Core.Tests.csproj --nologo --verbosity minimal` → **382 passed, 0 failed, 0 skipped** (final re-run after edits: 382 passed, 0 failed, 0 skipped, Duration 133 ms).
-- Temporary Roslyn check project build → **Build succeeded, 0 Warning(s), 0 Error(s)**.
+- `dotnet test tests\ChaosDoom.Core.Tests\ChaosDoom.Core.Tests.csproj --nologo --verbosity minimal` → **382 passed, 0 failed, 0 skipped** (re-run after P0-1; P0-2 touched no core files).
+- Final re-run after P0-2 edits → **382 passed, 0 failed, 0 skipped, Duration 201 ms**.
+- Temporary Roslyn check project build → **Build succeeded, 0 Warning(s), 0 Error(s)** (run after P0-1 and re-run after P0-2 + new PlayMode test).
 - Unity PlayMode batch test attempt → **exit code 198, license failure, no test XML**.
 - `git diff --check` / diff review → performed before commit (see commit).

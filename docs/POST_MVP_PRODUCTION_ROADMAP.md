@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31  
 **Source documents:** `POST_MVP_AUDIT.md`, `LAN_NETWORKING_ARCHITECTURE.md`, `DEPENDENCY_EVALUATION.md`, `VISUAL_TECHNICAL_PLAN.md`  
-**Baseline:** `main` at `e22b9e8`; this pass implements **P0-1** (LAN/network session lifecycle hardening).  
+**Baseline:** `main` at `e22b9e8`; this pass implements **P0-1** (LAN/network session lifecycle hardening) and **P0-2** (networked touch controls + interim mobile HUD).
 **Budget:** $0, free/open-source tools only, no paid infrastructure for offline/hotspot LAN.  
 **Verification caveat:** Unity test/build execution is currently blocked on this machine by an Editor license failure (return code 198); core tests run with .NET and Unity scripts can be Roslyn-compiled against Unity/Fusion reference assemblies. Device validation remains required and must be recorded in `VALIDATION_REPORT.md`.
 
@@ -44,7 +44,8 @@
 ## P0-2 — Wire TouchControls and player HUD into networked LAN mode
 
 - **Objective:** Make hotspot LAN genuinely playable on Android phones/tablets without keyboard/mouse: movement stick, drag-aim, fire/jump/jetpack/reload/swap/melee/abilities/ultimate/air-slam/grenade drive `InputCommand`; display readable health/fuel/ammo/score HUD and leave control.
-- **Priority:** P0 (current network mode is unplayable on touch-only devices).
+- **Priority:** P0 (previously network mode was unplayable on touch-only devices).
+- **Status:** **Code + PlayMode test added; Roslyn compile check passed (0 errors/0 warnings); core tests 382/382. Unity PlayMode run and physical-device touch/LAN validation UNVERIFIED (license/device unavailable).** Interim compact mobile HUD is in; full offline HUD parity / result / rematch remains P0-5.
 - **Dependencies:** P0-1; `TouchControls.cs`; `FusionMatchSession` input/view/OnGUI; `MatchBootstrap` offline input path (reference behavior); network session snapshots contain health/shield/ammo/ult/cooldowns/weapon slot.
 - **Relevant files:**
   - `game/Assets/_Project/Scripts/Runtime/TouchControls.cs`
@@ -252,8 +253,8 @@
 
 ## Sequencing recommendation
 
-1. Restore Unity Editor license and run new P0-1 PlayMode tests + full EditMode/PlayMode suites.
-2. Execute **P0-2** (touch in LAN) and **P0-3** (device hotspot validation) together on real phones.
+1. Restore Unity Editor license and run new P0-1/P0-2 PlayMode tests + full EditMode/PlayMode suites.
+2. Execute **P0-3** device hotspot validation with the new P0-2 touch HUD on real phones, fixing issues found.
 3. Implement **P0-4** prediction/interpolation with deterministic core tests, then **P0-5** network UX, **P1-4** visual parity, **P1-2** measured performance, **P1-1** Android packaging.
 4. Parallelize P1-3 test expansion and P1-5 bot improvements with core-only .NET tests.
 5. Defer P2 items until Release 1 quality gates pass.

@@ -17,7 +17,7 @@ Chaos Doom is a working prototype with a substantial engine-independent gameplay
 
 It is **not yet a polished Android release**:
 
-1. **VERIFIED — Critical Android LAN gap:** networked matches (`FusionMatchSession`) read keyboard/mouse only. They do not consume `TouchControls` and draw only a debug IMGUI panel. A phone player without a physical keyboard/mouse cannot play a LAN match today.
+1. **VERIFIED (source audit; Unity rerun UNVERIFIED) — Android LAN input/HUD gap addressed in code:** networked matches previously read keyboard/mouse only. The follow-up pass wires `TouchControls` into `FusionMatchSession` (movement, drag-look, fire, jump, jetpack, reload, swap, melee, grenade, air slam, abilities, ultimate), adds a scaled mobile HUD with health/shield/fuel/ammo/score/status/LEAVE MATCH, and suppresses the offline bootstrap's duplicate touch loop while networked. Physical-phone validation and Unity PlayMode execution remain **UNVERIFIED**.
 2. **VERIFIED (source audit) — Networked match lifecycle defect:** a networked match's `FusionMatchSession` lives on a separate root GameObject. Returning to the menu previously destroyed only `MatchBootstrap`, leaving the session alive. This audit pass adds explicit teardown (`FusionMatchSession.Shutdown`, `NetworkBoot.StopNetworked`, `MatchBootstrap.ExitToMenu`/`OnDestroy` cleanup) and a `LEAVE MATCH` button on the network HUD.
 3. **VERIFIED — Client-side prediction is absent:** LAN clients send inputs and render server snapshots at 20 Hz with no prediction/reconciliation. Movement will feel delayed by roughly RTT + snapshot interval; acceptable for a LAN prototype, not for a polished mobile shooter.
 4. **VERIFIED — LAN runtime is only loopback-tested:** the PlayMode test covers two processes on `127.0.0.1`. Hotspot discovery, Android multicast lock, 16-player load, packet loss/reconnect, and real device firewalls are **UNVERIFIED**.
@@ -72,7 +72,7 @@ It is **not yet a polished Android release**:
 | Check | Result | Evidence |
 |---|---|---|
 | `dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj` | **382 passed, 0 failed, 0 skipped** | Run 2026-12-31 in this environment |
-| Roslyn compile check of `Scripts/Runtime`, `Scripts/Data`, `Scripts/Networking` plus `Tests/PlayMode` against Unity 6000.6.12f1/Fusion/PlayFab/NUnit reference DLLs | **Build succeeded, 0 errors, 0 warnings** | Temporary external check project; not a replacement for Unity compilation/import |
+| Roslyn compile check of `Scripts/Runtime`, `Scripts/Data`, `Scripts/Networking` plus `Tests/PlayMode` against Unity 6000.6.12f1/Fusion/PlayFab/NUnit reference DLLs | **Build succeeded, 0 errors, 0 warnings** | Re-run after both P0-1 and P0-2 edits; temporary external check project, not a replacement for Unity compilation/import |
 | Unity EditMode test run | **BLOCKED / UNVERIFIED for this pass** | Unity batch launch failed licensing: `No valid Unity Editor license found ... return code 198` (log `unity-playmode-after.log`) |
 | Unity PlayMode test run | **BLOCKED / UNVERIFIED for this pass** | Same license failure; `unity-playmode-after.xml` was not produced |
 
@@ -100,18 +100,18 @@ Severity: **P0** blocks a usable Android/LAN release; **P1** important before re
 
 | ID | Severity | Finding | Evidence | Status |
 |---|---|---|---|---|
-| A-01 | P0 | Networked LAN/online match has no touch controls; Android phone players cannot move/aim/fire without keyboard/mouse | `FusionMatchSession.UpdateAim/ReadLocalInput` use `Input.GetAxisRaw`/`GetKey`/`GetMouseButton`; `TouchControls` is only read from `MatchBootstrap` offline path; network HUD has no touch overlay | **Open** — roadmap P0-2 |
+| A-01 | P0 | Networked LAN/online match had no touch controls; Android phone players could not move/aim/fire without keyboard/mouse | `FusionMatchSession` now owns a `TouchControls` for non-dedicated sessions, merges its movement/look/buttons into `InputCommand`, scales the network HUD and draws touch controls only while connected and in-match | **Fixed in code (P0-2)**; Unity PlayMode + device run **UNVERIFIED** |
 | A-02 | P0 | Networked session leaked after returning to menu / destroyed match; next launch reused stale session | `FusionNetworkBootstrap` creates separate root GO; old `MatchBootstrap.ExitToMenu` only destroyed its own GO; `NetworkBoot.StartNetworked` returns true if any session exists | **Fixed in code this pass**; Unity PlayMode tests added but not executed (license) — see validation report |
 | A-03 | P0 | No LAN client prediction/reconciliation; clients wait for snapshot round trip and render at 20 Hz | No prediction buffer/replay in `FusionMatchSession`; comment says "next networking milestone"; client sends input and renders received snapshots | **Open** — roadmap P0-4 |
 | A-04 | P0 | Real Android hotspot LAN not validated (discovery, permissions, multi-device, 16 players, disconnect/reconnect) | Only loopback PlayMode test on 127.0.0.1; no device artifacts; multicast lock is `#if UNITY_ANDROID && !UNITY_EDITOR` and untested on hardware | **UNVERIFIED** — roadmap P0-3 |
 | A-05 | P1 | Networked mode visuals diverge from offline (primitive capsule/cylinder/cube views vs rigged hero prefabs; no offline HUD/touch feedback) | `FusionMatchSession.SyncViews` uses `CreatePrimitive`; offline `MatchBootstrap` instantiates `Rook_Rigged` etc. | **Open** — roadmap P1-4 |
-| A-06 | P1 | Networked match has no designed match flow: debug HUD only, no pause, no rematch/match-over screen, no connection-failure recovery UI; this pass adds only a LEAVE MATCH button | `FusionMatchSession.OnGUI`; `MatchBootstrap.OnGUI` returns early when `_networkSessionActive` | **Partially addressed** — roadmap P0-5 |
+| A-06 | P1 | Networked match still lacks designed match flow: desktop debug panel, no pause, no rematch/match-over screen, no connection-failure recovery UI; touch devices now get a compact status/score HUD with LEAVE MATCH | `FusionMatchSession.OnGUI` (`DrawDebugPanel`/`DrawTouchHud`); `MatchBootstrap.OnGUI` returns early when `_networkSessionActive` | **Partially addressed** — roadmap P0-5 |
 | A-07 | P1 | Legacy `MainMenu`/`LANMultiplayerMenu` stale and wrong for direct LAN | `LANMultiplayerMenu.Launch` uses `"host"`/`"client"`; only referenced by `MainMenu.cs`; no scene/prefab references | **Open** — roadmap P2-1 (delete or migrate) |
 | A-08 | P1 | LAN host/client failure modes not surfaced to menu flow; `NetworkBoot.StartNetworked` returns true even if LAN client lacks host/transport failed | `FusionNetworkBootstrap.StartSession` always returns true after `Initialize`; `StartLanClient` can set error status | **Open** — roadmap P0-5 |
 | A-09 | P1 | Android APK is large (~111.9 MB / 106.7 MiB) and unminified; build uses no AAB, `AndroidMinifyRelease: 0`; no device startup/frame-time benchmark | `ProjectSettings.asset`, `BuildScript.cs`, APK file size; no profiler artifacts | **UNVERIFIED/Open** — roadmap P1-1 |
 | A-10 | P1 | Visual/performance risk: dense arena (853 renderers + 22 imported models) with 4 lights, shadows, no documented LOD/occlusion pass or frame-time budget measurement; UI/VFX often allocate at runtime | `RiftyardArt.CreateLighting`, `MatchBootstrap` runtime primitive creation, no profiler evidence | **UNVERIFIED/Open** — roadmap P1-2 |
 | A-11 | P1 | Online Fusion is not release-ready: only explicit cloud tests; no PlayFab/menu integration for matchmaking; LAN uses TCP/plaintext trust model | `FusionConnectionPlayModeTests` all `[Explicit]`; `PlayFabSession` is background login; no auth/matchmaking UI flow | **UNVERIFIED/Open** — roadmap P1-6 |
-| A-12 | P2 | Test gap: no Unity tests for menu role validation, LAN discovery UDP round-trip, 16-peer load, session teardown (new tests added this pass), or touch input in network mode | Existing tests listed §3.2 | **Open** — roadmap tasks |
+| A-12 | P2 | Test gap: no Unity tests for menu role validation, LAN discovery UDP round-trip, or 16-peer load; session teardown and network touch-input mapping tests were added this pass but cannot run until Unity licensing is restored | Existing tests listed §3.2; 4 teardown + 1 touch-input PlayMode tests added | **Partially addressed** — roadmap tasks |
 | A-13 | P2 | Build log reports Android size as "1067 MB" while the actual APK is 111.9 MB; minor reporting inconsistency | `unity-android-build.log` line vs file size | **Open** — low priority |
 | A-14 | P2 | Static `AppFlow`/`MatchLaunchSettings` state and PlayerPrefs are shared across menus/tests; tests must restore quality/settings | `MatchBootstrapPlayModeTests` manually captures/restores quality; not a release blocker | **Open** — test hygiene |
 
@@ -133,7 +133,7 @@ Severity: **P0** blocks a usable Android/LAN release; **P1** important before re
 
 - Offline TDM 4v4 or FFA with bots, 60–600 s duration, two weapons per hero, abilities, jetpack, rift fist, grenades, air slam, pickups, score sheet, pause/resume/restart, touch or keyboard/mouse controls, graphics presets, procedural/imported audio, Riftyard arena.
 - Offline solo flow via main menu (Play), hero/mode/duration selections persisted in PlayerPrefs.
-- Hotspot LAN host/join flow exists in `MainMenuBootstrap` with discovery list and manual IP fallback.
+- Hotspot LAN host/join flow exists in `MainMenuBootstrap` with discovery list and manual IP fallback. Networked matches now have touch controls and an interim mobile HUD in code (P0-2); phone/LAN device play remains **UNVERIFIED**.
 - Loopback LAN replication test passes in Unity (historical, 2026-12-28).
 - No physical Android device test, no multi-device hotspot test, no iOS build/test, no store-ready signing/AAB flow has been verified.
 
@@ -141,11 +141,10 @@ Severity: **P0** blocks a usable Android/LAN release; **P1** important before re
 
 ## 7. Recommended immediate sequence
 
-1. **Finish P0-1 (this pass):** network teardown/return-to-menu; run newly added PlayMode tests once Unity license is restored.
-2. **P0-2:** wire `TouchControls` into networked mode (blocking for Android LAN play).
-3. **P0-3:** two-phone Android hotspot validation + discovery/manual-IP test, then 16-player loopback/emulator soak.
-4. **P0-4:** client prediction/reconciliation and remote interpolation; keep simulation rules in core with replay tests.
-5. **P0-5 / P1-4:** parity HUD/visuals and network error/rematch flow, replace placeholder primitive views with hero prefabs for all 10 heroes.
-6. **P1-1 / P1-2:** Android build-size/minification/signing and measured performance pass before store submission.
+1. **P0-1 / P0-2 (code done this pass):** network teardown/return-to-menu and networked touch controls + mobile HUD; run newly added PlayMode tests once Unity license is restored.
+2. **P0-3:** two-phone Android hotspot validation + discovery/manual-IP test, then 16-player loopback/emulator soak.
+3. **P0-4:** client prediction/reconciliation and remote interpolation; keep simulation rules in core with replay tests.
+4. **P0-5 / P1-4:** parity HUD/visuals and network error/rematch flow, replace placeholder primitive views with hero prefabs for all 10 heroes.
+5. **P1-1 / P1-2:** Android build-size/minification/signing and measured performance pass before store submission.
 
 All assumptions and unverified items above must stay marked `UNVERIFIED` until device/CI evidence exists.

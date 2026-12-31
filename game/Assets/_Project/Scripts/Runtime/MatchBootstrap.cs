@@ -547,6 +547,10 @@ namespace ChaosDoom.Runtime
 
         private void Update()
         {
+            // The networked session owns its own input and HUD; this bootstrap
+            // only hosts the scene/camera and waits to be torn down.
+            if (_networkSessionActive) return;
+
             if (_pendingExitToMenu)
             {
                 _pendingExitToMenu = false;

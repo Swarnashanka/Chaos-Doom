@@ -587,5 +587,25 @@ namespace ChaosDoom.Runtime
                 texture, ScaleMode.StretchToFill, true);
             GUI.color = previous;
         }
+
+        /// <summary>
+        /// Destroys the procedural circle textures created on first draw.
+        /// Safe to call more than once; used when a networked session is torn
+        /// down so repeated matches do not leak textures.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_disc is not null)
+            {
+                UnityEngine.Object.Destroy(_disc);
+                _disc = null;
+            }
+            if (_ring is not null)
+            {
+                UnityEngine.Object.Destroy(_ring);
+                _ring = null;
+            }
+            _labelStyle = null;
+        }
     }
 }

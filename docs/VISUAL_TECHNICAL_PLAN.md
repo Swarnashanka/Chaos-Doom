@@ -32,7 +32,7 @@
 
 - Active menu: IMGUI (`MainMenuBootstrap`) with custom `ChaosDoomBrand` palette/textures, key art, logo, loading screen, graphics preset page, hotspot LAN page (discovery list + manual IP), all generated in logical 720-height space using `TouchControls.UiScale`.
 - In-match HUD: IMGUI `MatchBootstrap` with center-bottom health/fuel bars, transparent 3D weapon preview via RenderTexture + dedicated camera, toggled score sheet, touch controls overlay (`TouchControls`), pause/result overlays.
-- Network HUD: debug/status IMGUI panel in `FusionMatchSession` (scores, counts, stats, status, now LEAVE MATCH). No touch controls. **UNVERIFIED** as a shippable mobile HUD.
+- Network HUD: `FusionMatchSession` now scales by `TouchControls.UiScale`; non-touch keeps the debug/status IMGUI panel, touch-visible builds draw a compact status/score/health/shield/fuel/ammo HUD with LEAVE MATCH plus the shared `TouchControls` overlay during live play. Still lacks offline parity (weapon preview, ability/cooldown cluster, score sheet, match-over/rematch) and is **UNVERIFIED** on device.
 - Audio: `ProceduralSfx` synthesizes fallback clips and loads imported Earshot clips; 29 WAV + 3 OGG assets; spatial/feedback hooks driven by simulation events (`MatchBootstrap.TickFeedback`). Audio settings UI not evidenced for release polish.
 
 ### 1.4 Asset budget snapshot (VERIFIED file sizes on disk)
@@ -85,7 +85,7 @@ Android APK artifact: **111,879,553 bytes (~106.7 MiB)** (2026-12-30). WebGL pla
 ### 4.1 P0 — Networked mode visual & input parity (blocks Android LAN release)
 
 1. **Shared human view factory:** extract hero prefab loading/mounting from `MatchBootstrap` into a reusable `CombatantViewFactory` used by both offline and `FusionMatchSession`; fall back to primitives only for uncatalogued heroes. Include weapon preview HUD parity or a clear network HUD.
-2. **Networked touch controls + HUD:** reuse `TouchControls` in network mode (P0-2): feed move/look/actions into `FusionMatchSession` input sampling; draw the same logical HUD (health/fuel/ammo/score) rather than the debug panel; keep a compact network status/leave control.
+2. **Networked touch controls + HUD (implemented in code this pass, verification pending):** `TouchControls` is owned by `FusionMatchSession`, drives `InputCommand`, and a scaled compact status/score/health/shield/fuel/ammo HUD + LEAVE MATCH is drawn on touch-visible builds. Remaining work: device verification, full offline HUD parity, and debug-panel removal.
 3. **Snapshot-driven feedback:** drive muzzle flashes, tracers, hits, ability effects, pickups and weapon swap state from snapshot deltas/events. Pool primitive/particle VFX per scene; no `Instantiate`/`Destroy` per shot/event in steady state.
 4. **Interpolation:** render remote combatants at interpolated snapshot timestamps (or at least smooth lerp between 20 Hz snapshots) so 20 Hz snapshot rate does not visually judder; local client prediction handles local avatar (P0-4).
 

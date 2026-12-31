@@ -71,6 +71,10 @@ namespace ChaosDoom.Networking
         private bool _pendingSwap;
         private bool _pendingGrenade;
         private bool _pendingAirSlam;
+        private bool _pendingReload;
+        private bool _pendingAbility1;
+        private bool _pendingAbility2;
+        private bool _pendingUltimate;
 
         private sealed class ViewWeaponState
         {
@@ -126,8 +130,12 @@ namespace ChaosDoom.Networking
         private long _bytesSent;
 
         private Camera? _camera;
+        private TouchControls? _touch;
         private GUIStyle? _label;
         private GUIStyle? _small;
+        private GUIStyle? _hudStatus;
+        private GUIStyle? _hudSmall;
+        private GUIStyle? _hudScore;
         private string _status = "idle";
 
         public NetworkRunner? Runner => _runner;
@@ -147,6 +155,7 @@ namespace ChaosDoom.Networking
         public bool IsLanSession => _lanMode;
         public string LanLocalAddress => _lanLocalAddress;
         public int LanPort => _lanPort;
+        public TouchControls? Touch => _touch;
 
         public void Initialize(NetworkBootRequest request)
         {
@@ -160,6 +169,15 @@ namespace ChaosDoom.Networking
             _dedicated = string.Equals(requestedMode, "server", StringComparison.OrdinalIgnoreCase);
             role = ParseRole(requestedMode);
             if (role == MatchNetworkRole.Offline) role = MatchNetworkRole.Host;
+
+            // Hotspot LAN is played on phones/tablets without a keyboard, so
+            // non-dedicated sessions own a TouchControls instance alongside the
+            // keyboard/mouse path. Dedicated servers never create UI or input.
+            if (!_dedicated)
+            {
+                Input.multiTouchEnabled = true;
+                _touch = new TouchControls();
+            }
 
             sessionName = string.IsNullOrWhiteSpace(request.Config.SessionName)
                 ? "chaos-doom-dev"
@@ -460,6 +478,9 @@ namespace ChaosDoom.Networking
             _lanTransport = null;
             transport?.Dispose();
 
+            _touch?.Dispose();
+            _touch = null;
+
             if (_runner is not null && _runner.IsRunning)
             {
                 _ = ShutdownRunnerAsync(_runner);
@@ -492,6 +513,9 @@ namespace ChaosDoom.Networking
             LanTransport? transport = _lanTransport;
             _lanTransport = null;
             transport?.Dispose();
+
+            _touch?.Dispose();
+            _touch = null;
         }
 
         private void Update()
@@ -506,12 +530,32 @@ namespace ChaosDoom.Networking
                 Cursor.visible = true;
             }
 
-            if (!_connected) return;
+            if (!_connected)
+            {
+                _touch?.ResetInput();
+                return;
+            }
             if (!_lanMode && _runner is null) return;
 
             if (!_dedicated)
             {
-                LatchActionPresses();
+                if (IsMatchOver())
+                {
+                    _touch?.ResetInput();
+                }
+                else
+                {
+                    _touch?.Update();
+                    if (LocalCombatantAlive())
+                    {
+                        LatchActionPresses();
+                    }
+                    else
+                    {
+                        _touch?.DiscardPresses();
+                        ClearPendingPresses();
+                    }
+                }
             }
 
             float deltaTime = Mathf.Min(Time.deltaTime, 0.25f);
@@ -565,14 +609,61 @@ namespace ChaosDoom.Networking
             }
         }
 
+        private bool IsMatchOver()
+        {
+            if (role == MatchNetworkRole.Host && _simulation is not null) return _simulation.IsOver;
+            return _latestSnapshot?.IsOver ?? false;
+        }
+
+        private bool LocalCombatantAlive()
+        {
+            if (_localCombatantId < 0) return false;
+            if (role == MatchNetworkRole.Host && _simulation is not null)
+            {
+                CombatantState? state = _simulation.Find(_localCombatantId);
+                return state is not null && state.IsAlive;
+            }
+
+            if (_latestSnapshot is not null)
+            {
+                CombatantSnapshot? state = _latestSnapshot.Find(_localCombatantId);
+                return state is not null && state.IsAlive;
+            }
+
+            return false;
+        }
+
+        private void ClearPendingPresses()
+        {
+            _pendingReload = false;
+            _pendingAbility1 = false;
+            _pendingAbility2 = false;
+            _pendingUltimate = false;
+            _pendingSwap = false;
+            _pendingMelee = false;
+            _pendingGrenade = false;
+            _pendingAirSlam = false;
+        }
+
         private void UpdateAim()
         {
             if (!playerControlled) return;
 
+            float touchYaw = 0f;
+            float touchPitch = 0f;
+            if (_touch is not null) _touch.ConsumeLook(out touchYaw, out touchPitch);
+
+            if (_touch is not null && _touch.UiVisible)
+            {
+                _yaw = InputCommand.NormalizeYaw(_yaw + touchYaw);
+                _pitch = Mathf.Clamp(_pitch + touchPitch, -80f, 80f);
+                return;
+            }
+
             float mouseX = Input.GetAxisRaw("Mouse X") * mouseSensitivity;
             float mouseY = Input.GetAxisRaw("Mouse Y") * mouseSensitivity;
-            _yaw = InputCommand.NormalizeYaw(_yaw + mouseX);
-            _pitch = Mathf.Clamp(_pitch - mouseY, -80f, 80f);
+            _yaw = InputCommand.NormalizeYaw(_yaw + mouseX + touchYaw);
+            _pitch = Mathf.Clamp(_pitch - mouseY + touchPitch, -80f, 80f);
         }
 
         private void TickServer(float deltaTime)
@@ -695,10 +786,26 @@ namespace ChaosDoom.Networking
         /// </summary>
         private void LatchActionPresses()
         {
+            if (Input.GetKeyDown(KeyCode.R)) _pendingReload = true;
+            if (Input.GetKeyDown(KeyCode.Q)) _pendingAbility1 = true;
+            if (Input.GetKeyDown(KeyCode.E)) _pendingAbility2 = true;
+            if (Input.GetKeyDown(KeyCode.F)) _pendingUltimate = true;
             if (Input.GetKeyDown(KeyCode.V)) _pendingMelee = true;
             if (Input.GetKeyDown(KeyCode.G)) _pendingGrenade = true;
             if (Input.GetKeyDown(KeyCode.C)) _pendingAirSlam = true;
             if (Input.GetKeyDown(KeyCode.Tab)) _pendingSwap = true;
+
+            if (_touch is not null)
+            {
+                _pendingReload |= _touch.ConsumeReload();
+                _pendingAbility1 |= _touch.ConsumeAbility1();
+                _pendingAbility2 |= _touch.ConsumeAbility2();
+                _pendingUltimate |= _touch.ConsumeUltimate();
+                _pendingMelee |= _touch.ConsumeMelee();
+                _pendingGrenade |= _touch.ConsumeGrenade();
+                _pendingAirSlam |= _touch.ConsumeAirSlam();
+                _pendingSwap |= _touch.ConsumeSwap();
+            }
 
             WeaponSlot slot = LocalActiveSlot();
             if (Input.GetKeyDown(KeyCode.Alpha1) && slot != WeaponSlot.Primary) _pendingSwap = true;
@@ -725,29 +832,38 @@ namespace ChaosDoom.Networking
         {
             // Melee and grenade are held inputs (hold V for the heavy wind-up,
             // hold G to cook); the latched press guarantees a tap reaches at
-            // least one tick even when a frame runs several ticks.
-            bool melee = _pendingMelee | Input.GetKey(KeyCode.V);
-            bool grenade = _pendingGrenade | Input.GetKey(KeyCode.G);
+            // least one tick even when a frame runs several ticks. The same
+            // latches cover the one-shot touch buttons.
+            bool reload = _pendingReload;
+            bool ability1 = _pendingAbility1;
+            bool ability2 = _pendingAbility2;
+            bool ultimate = _pendingUltimate;
+            bool melee = _pendingMelee | Input.GetKey(KeyCode.V) | (_touch?.MeleeHeld ?? false);
+            bool grenade = _pendingGrenade | Input.GetKey(KeyCode.G) | (_touch?.GrenadeHeld ?? false);
             bool airSlam = _pendingAirSlam;
             bool swap = _pendingSwap;
-            _pendingMelee = false;
-            _pendingGrenade = false;
-            _pendingAirSlam = false;
-            _pendingSwap = false;
+            ClearPendingPresses();
+
+            float moveX = Mathf.Clamp(Input.GetAxisRaw("Horizontal") + (_touch?.MoveX ?? 0f), -1f, 1f);
+            float moveZ = Mathf.Clamp(Input.GetAxisRaw("Vertical") + (_touch?.MoveY ?? 0f), -1f, 1f);
+            bool touchMode = _touch is not null && _touch.UiVisible;
+            bool jump = Input.GetKey(KeyCode.Space) | (_touch?.JumpHeld ?? false);
+            bool jetpack = Input.GetKey(KeyCode.LeftShift) | (_touch?.JetHeld ?? false);
+            bool fire = (!touchMode && Input.GetMouseButton(0)) | (_touch?.FireHeld ?? false);
 
             return new InputCommand(
                 combatantId,
-                Input.GetAxisRaw("Horizontal"),
-                Input.GetAxisRaw("Vertical"),
+                moveX,
+                moveZ,
                 _yaw,
                 _pitch,
-                jump: Input.GetKey(KeyCode.Space),
-                jetpack: Input.GetKey(KeyCode.LeftShift),
-                fire: Input.GetMouseButton(0),
-                reload: Input.GetKey(KeyCode.R),
-                ability1: Input.GetKey(KeyCode.Q),
-                ability2: Input.GetKey(KeyCode.E),
-                ultimate: Input.GetKey(KeyCode.F),
+                jump: jump,
+                jetpack: jetpack,
+                fire: fire,
+                reload: reload,
+                ability1: ability1,
+                ability2: ability2,
+                ultimate: ultimate,
                 melee: melee,
                 swap: swap,
                 airSlam: airSlam,
@@ -1608,6 +1724,186 @@ namespace ChaosDoom.Networking
             if (!_initialized || _dedicated) return;
             EnsureStyles();
 
+            float ui = TouchControls.UiScale;
+            Matrix4x4 previousMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
+            float viewW = Screen.width / ui;
+            float viewH = Screen.height / ui;
+
+            bool touchUi = _touch is not null && _touch.UiVisible;
+            if (touchUi)
+            {
+                DrawTouchHud(viewW, viewH);
+            }
+            else
+            {
+                DrawDebugPanel();
+            }
+
+            // Gameplay controls sit above the HUD only while the match is live;
+            // the status panel's LEAVE MATCH button stays available when the
+            // match ends or the connection drops.
+            if (touchUi && _connected && !IsMatchOver())
+            {
+                _touch!.ShowRematch = false;
+                _touch.Draw();
+            }
+
+            GUI.matrix = previousMatrix;
+        }
+
+        private void DrawTouchHud(float viewW, float viewH)
+        {
+            string roleLabel = _lanMode
+                ? (role == MatchNetworkRole.Host ? "LAN HOST" : "LAN CLIENT")
+                : role.ToString().ToUpperInvariant();
+            float panelW = Mathf.Min(380f, viewW - 24f);
+            const float panelH = 148f;
+            GUI.Box(new Rect(12f, 12f, panelW, panelH), GUIContent.none);
+            GUI.Label(new Rect(24f, 18f, panelW - 24f, 26f),
+                $"CHAOS DOOM  {roleLabel}", _label!);
+            GUI.Label(new Rect(24f, 46f, panelW - 24f, 20f), _status, _hudSmall!);
+
+            if (_lanMode)
+            {
+                string endpoint = role == MatchNetworkRole.Host
+                    ? $"HOST  {_lanLocalAddress}:{_lanPort}"
+                    : $"JOIN  {_lanHost}:{_lanPort}";
+                GUI.Label(new Rect(24f, 68f, panelW - 24f, 20f), endpoint, _hudSmall!);
+            }
+
+            if (GUI.Button(new Rect(24f, 94f, panelW - 48f, 44f), "LEAVE MATCH"))
+            {
+                RequestLeaveMatch();
+            }
+
+            // Score + clock strip on the opposite top corner.
+            float scoreW = Mathf.Max(180f, Mathf.Min(360f, viewW - panelW - 48f));
+            float scoreX = viewW - 12f - scoreW;
+            GUI.Box(new Rect(scoreX, 12f, scoreW, 58f), GUIContent.none);
+            GUI.Label(new Rect(scoreX + 10f, 26f, scoreW - 20f, 30f),
+                BuildScoreLine(_latestSnapshot), _hudScore!);
+
+            string line1;
+            string line2;
+            bool hasPlayer = BuildLocalStatusLines(out line1, out line2);
+            if (hasPlayer)
+            {
+                float hudW = ResolveTouchHudWidth(viewW);
+                float hudX = viewW * 0.5f - hudW * 0.5f;
+                var box = new Rect(hudX, viewH - 94f, hudW, 80f);
+                GUI.Box(box, GUIContent.none);
+                GUI.Label(new Rect(box.x + 10f, box.y + 12f, box.width - 20f, 26f),
+                    line1, _hudStatus!);
+                GUI.Label(new Rect(box.x + 10f, box.y + 42f, box.width - 20f, 24f),
+                    line2, _hudSmall!);
+            }
+        }
+
+        private string BuildScoreLine(MatchSnapshot? snapshot)
+        {
+            if (snapshot is null) return "Waiting for snapshot...";
+            string clock = FormatClock(snapshot.RemainingSeconds);
+            if (!_ffaMode)
+            {
+                return $"A {snapshot.TeamAScore} - {snapshot.TeamBScore} B   {clock}";
+            }
+
+            int bestKills = 0;
+            int bestId = -1;
+            for (int i = 0; i < snapshot.Combatants.Count; i++)
+            {
+                CombatantSnapshot c = snapshot.Combatants[i];
+                if (c.Kills > bestKills)
+                {
+                    bestKills = c.Kills;
+                    bestId = c.Id;
+                }
+            }
+
+            int localKills = snapshot.Find(_localCombatantId)?.Kills ?? 0;
+            return bestId >= 0
+                ? $"FFA  You {localKills}  Leader C{bestId} {bestKills}   {clock}"
+                : $"FFA  You {localKills}   {clock}";
+        }
+
+        private bool BuildLocalStatusLines(out string line1, out string line2)
+        {
+            line1 = string.Empty;
+            line2 = string.Empty;
+
+            if (role == MatchNetworkRole.Host && _simulation is not null)
+            {
+                CombatantState? player = _simulation.Find(_localCombatantId);
+                if (player is null) return false;
+
+                if (!player.IsAlive)
+                {
+                    line1 = player.RespawnRemaining > 0f
+                        ? $"RESPAWNING IN {player.RespawnRemaining:0.0}s"
+                        : "RESPAWNING";
+                    line2 = $"{player.Name}   {player.Kills} kills";
+                    return true;
+                }
+
+                line1 = $"HP {Mathf.CeilToInt(player.Health.CurrentHealth)}/{Mathf.CeilToInt(player.Health.MaxHealth)}" +
+                        $"  SH {player.TotalShield:0}  FUEL {player.Jetpack.NormalizedFuel * 100f:0}%" +
+                        $"  ULT {player.NormalizedUltimate * 100f:0}%";
+                WeaponState active = player.Weapon;
+                string slotTag = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "SIDEARM" : "PRIMARY";
+                string state = player.IsSwapping
+                    ? "RAISING"
+                    : active.IsReloading
+                        ? $"RELOAD {active.ReloadRemaining:0.0}s"
+                        : active.Ammo == 0 ? "EMPTY" : "READY";
+                line2 = $"{slotTag}  {active.DisplayName}  {active.Ammo}/{active.MagazineSize}  {state}";
+                return true;
+            }
+
+            if (_latestSnapshot is not null && _localCombatantId >= 0)
+            {
+                CombatantSnapshot? player = _latestSnapshot.Find(_localCombatantId);
+                if (player is null) return false;
+
+                if (!player.IsAlive)
+                {
+                    line1 = player.RespawnRemaining > 0f
+                        ? $"RESPAWNING IN {player.RespawnRemaining:0.0}s"
+                        : "RESPAWNING";
+                    line2 = $"C{player.Id}   {player.Kills} kills";
+                    return true;
+                }
+
+                line1 = $"HP {player.Health:0}  SH {player.Shield:0}" +
+                        $"  FUEL {player.JetpackNormalized * 100f:0}%" +
+                        $"  ULT {player.UltimateNormalized * 100f:0}%";
+                string slotTag = player.ActiveWeaponSlot == WeaponSlot.Sidearm ? "SIDEARM" : "PRIMARY";
+                string state = player.SwapRemaining > 0f
+                    ? "RAISING"
+                    : player.IsReloading
+                        ? $"RELOAD {player.ReloadRemaining:0.0}s"
+                        : player.Ammo == 0 ? "EMPTY" : "READY";
+                string weaponId = player.ActiveWeaponId.Replace("weapon.", string.Empty);
+                line2 = $"{slotTag}  {weaponId}  AMMO {player.Ammo}  {state}";
+                return true;
+            }
+
+            return false;
+        }
+
+        private static float ResolveTouchHudWidth(float viewW)
+        {
+            float target = Mathf.Clamp(viewW * 0.22f, 200f, 320f);
+            // Mirror TouchControls.Layout so the centre-bottom column stays
+            // between MELEE (left) and A1 (right) with breathing room.
+            float meleeX = viewW >= 1400f ? 0.30f * viewW : 0.1375f * viewW + 250f;
+            float ability1X = viewW >= 1400f ? 0.705f * viewW : viewW - 438f;
+            float gap = (ability1X - 56f) - (meleeX + 54f);
+            return Mathf.Max(160f, Mathf.Min(target, gap - 20f));
+        }
+
+        private void DrawDebugPanel()
+        {
             float width = 460f;
             float leaveButtonY = _lanMode ? 266f : 244f;
             GUI.Box(new Rect(12f, 12f, width, leaveButtonY + 56f), GUIContent.none);
@@ -1788,6 +2084,32 @@ namespace ChaosDoom.Networking
                 fontSize = 13,
                 wordWrap = false,
                 normal = { textColor = new Color(0.86f, 0.9f, 0.96f) }
+            };
+
+            _hudStatus = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.9f, 0.78f) }
+            };
+
+            _hudSmall = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 13,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(0.86f, 0.9f, 0.96f) }
+            };
+
+            _hudScore = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 18,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.88f, 0.72f) }
             };
         }
 
