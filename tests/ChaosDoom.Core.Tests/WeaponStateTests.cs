@@ -108,7 +108,8 @@ internal static class TestWeapon
         float selfDamageMultiplier = 0.4f,
         float projectileSpeed = 0f,
         int bounceCount = 0,
-        float knockback = 0f)
+        float knockback = 0f,
+        float moveSpeedMultiplier = 1f)
     {
         return new WeaponState(
             "weapon.vk7_chatter",
@@ -123,6 +124,7 @@ internal static class TestWeapon
             magazineSize,
             reloadSeconds,
             spreadDegrees,
+            moveSpeedMultiplier: moveSpeedMultiplier,
             splashDamage: splashDamage,
             splashRadius: splashRadius,
             splashFalloffMin: splashFalloffMin,

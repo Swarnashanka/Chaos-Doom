@@ -4,6 +4,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using ChaosDoom.Core.Content;
+using ChaosDoom.Core.Numerics;
+using ChaosDoom.Core.Prediction;
+using ChaosDoom.Core.Replication;
 using ChaosDoom.Core.Simulation;
 using ChaosDoom.Networking;
 using ChaosDoom.Runtime;
@@ -242,6 +245,201 @@ namespace ChaosDoom.Tests
             }
             finally
             {
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+
+            var hostObject = new GameObject("LAN Prediction Host");
+            var clientObject = new GameObject("LAN Prediction Client");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            var client = clientObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                // Host reorders some input packets; client snapshots are delayed
+                // with jitter but stay ordered so the delta stream keeps working.
+                host.ConfigureSimulatedNetwork(latencySeconds: 0.05f, jitterSeconds: 0.03f, reorder: true);
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+                client.Initialize(CreateRequest("lanclient", tcpPort, discoveryPort));
+                client.ConfigureSimulatedNetwork(latencySeconds: 0.05f, jitterSeconds: 0.02f, reorder: false);
+
+                float deadline = Time.realtimeSinceStartup + 12f;
+                while ((!client.IsConnected ||
+                        client.LocalCombatantId < 0 ||
+                        client.LatestSnapshot is null ||
+                        client.Prediction is null ||
+                        !client.Prediction.HasAuthoritativeBase) &&
+                       Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                }
+
+                Assert.IsTrue(client.IsConnected, $"LAN client did not connect: {client.Status}");
+                Assert.IsNotNull(client.Prediction, "Client prediction should be created on Welcome.");
+                Assert.IsTrue(
+                    client.Prediction!.HasAuthoritativeBase,
+                    "Prediction should establish an authoritative base from the first snapshot.");
+
+                int localId = client.LocalCombatantId;
+                Assert.IsNotNull(host.Simulation?.Find(localId), "Host simulation should contain the client combatant.");
+
+                float settleDeadline = Time.realtimeSinceStartup + 3f;
+                while (host.RemoteInputsReceived == 0 && Time.realtimeSinceStartup < settleDeadline)
+                {
+                    yield return null;
+                }
+                Assert.Greater(host.RemoteInputsReceived, 0, "Host never received client input before the test.");
+
+                TouchControls touch = client.Touch!;
+                SetPrivateField(touch, "_forced", true);
+                SetPrivateField(touch, "_uiVisible", true);
+
+                Vec3 startPredicted = client.Prediction.Position;
+                uint sequenceBeforeMove = client.Prediction.NextSequence;
+                SetPrivateField(touch, "_stickVector", new Vector2(0f, 1f));
+
+                // The local body must move from prediction before the server has
+                // acknowledged any input created after movement started.
+                float moveStarted = Time.realtimeSinceStartup;
+                bool movedBeforeAck = false;
+                while (Time.realtimeSinceStartup - moveStarted < 1.5f)
+                {
+                    yield return null;
+                    Vec3 now = client.Prediction.Position;
+                    float dx = now.X - startPredicted.X;
+                    float dz = now.Z - startPredicted.Z;
+                    if (dx * dx + dz * dz > 0.05f * 0.05f &&
+                        client.Receiver.CurrentAckSequence <= sequenceBeforeMove)
+                    {
+                        movedBeforeAck = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(
+                    movedBeforeAck,
+                    "Local prediction did not move before the host acknowledged the movement input.");
+
+                // Keep moving through several snapshot reconciliations.
+                bool sawReplay = false;
+                while (Time.realtimeSinceStartup - moveStarted < 0.75f)
+                {
+                    yield return null;
+                    if (client.Prediction.ReplayedTicks > 0 && client.Prediction.ReconciliationCount > 1)
+                    {
+                        sawReplay = true;
+                    }
+                    Assert.LessOrEqual(
+                        client.Prediction.MaxSmoothedCorrection,
+                        ClientPrediction.MaxVisualOffset + 0.001f,
+                        "Smoothing offset exceeded the visual budget.");
+                }
+                Assert.IsTrue(sawReplay, "Prediction never replayed pending inputs during reconciliation.");
+
+                float reorderDeadline = Time.realtimeSinceStartup + 2f;
+                while (host.SimulatedOutOfOrderPackets == 0 &&
+                       Time.realtimeSinceStartup < reorderDeadline)
+                {
+                    yield return null;
+                }
+                Assert.Greater(host.SimulatedPacketsDelayed, 0, "Injected latency/jitter was not exercised.");
+                Assert.Greater(client.SimulatedPacketsDelayed, 0, "Client snapshot delay was not exercised.");
+                Assert.Greater(host.SimulatedOutOfOrderPackets, 0, "Injected packet reordering was not exercised.");
+                Assert.Greater(host.RejectedInputs, 0, "Stale reordered input should be rejected by the host.");
+                Assert.Less(
+                    host.RejectedInputs,
+                    host.RemoteInputsReceived,
+                    "Valid input must keep flowing while stale reordered inputs are rejected.");
+
+                // Stop moving and let the final inputs settle on the host.
+                SetPrivateField(touch, "_stickVector", Vector2.zero);
+                float convergeDeadline = Time.realtimeSinceStartup + 2.5f;
+                float finalDistance = float.MaxValue;
+                while (Time.realtimeSinceStartup < convergeDeadline)
+                {
+                    yield return null;
+                    CombatantState authoritative = host.Simulation!.Find(localId)!;
+                    Vec3 predicted = client.Prediction.Position;
+                    float dx = predicted.X - authoritative.Position.X;
+                    float dy = predicted.Y - authoritative.Position.Y;
+                    float dz = predicted.Z - authoritative.Position.Z;
+                    finalDistance = Mathf.Sqrt(dx * dx + dy * dy + dz * dz);
+                    if (finalDistance < 0.15f &&
+                        client.Prediction.RenderOffset.SqrMagnitude < 0.02f)
+                    {
+                        break;
+                    }
+                }
+                Assert.Less(
+                    finalDistance,
+                    0.25f,
+                    "Client prediction did not converge to the authoritative host state after input stopped.");
+                Assert.Less(
+                    client.Prediction.RenderOffset.Magnitude,
+                    0.15f,
+                    "Visual correction offset should decay once reconciled.");
+                Assert.Greater(client.Receiver.KeyframesApplied, 0, "Client never applied a keyframe.");
+                Assert.Greater(client.Receiver.DeltasApplied, 0, "Client never applied a delta.");
+                Assert.IsNotNull(
+                    client.LatestSnapshot!.Find(localId),
+                    "Client snapshot should keep the local combatant present.");
+
+                // Remote combatants should move smoothly between the 20 Hz
+                // snapshots: watch a moving remote view change while the latest
+                // snapshot tick stays the same.
+                bool sawIntraSnapshotMotion = false;
+                int trackedId = -1;
+                int trackedTick = -1;
+                Vector3 trackedRendered = default;
+                float smoothDeadline = Time.realtimeSinceStartup + 4f;
+                while (!sawIntraSnapshotMotion && Time.realtimeSinceStartup < smoothDeadline)
+                {
+                    yield return null;
+                    MatchSnapshot? snapshot = client.LatestSnapshot;
+                    if (snapshot is null) continue;
+
+                    int movingId = -1;
+                    for (int i = 0; i < snapshot.Combatants.Count; i++)
+                    {
+                        CombatantSnapshot candidate = snapshot.Combatants[i];
+                        if (candidate.Id != localId &&
+                            candidate.IsAlive &&
+                            candidate.Velocity.SqrMagnitude > 1f)
+                        {
+                            movingId = candidate.Id;
+                            break;
+                        }
+                    }
+                    if (movingId < 0) continue;
+                    if (!client.TryGetRenderedCombatant(movingId, out Vector3 rendered, out _)) continue;
+
+                    if (movingId == trackedId && snapshot.Tick == trackedTick &&
+                        (rendered - trackedRendered).sqrMagnitude > 1e-8f)
+                    {
+                        sawIntraSnapshotMotion = true;
+                        break;
+                    }
+
+                    trackedId = movingId;
+                    trackedTick = snapshot.Tick;
+                    trackedRendered = rendered;
+                }
+                Assert.IsTrue(
+                    sawIntraSnapshotMotion,
+                    "Remote combatant view did not move between 20 Hz snapshots.");
+            }
+            finally
+            {
+                Object.Destroy(clientObject);
                 Object.Destroy(hostObject);
             }
 

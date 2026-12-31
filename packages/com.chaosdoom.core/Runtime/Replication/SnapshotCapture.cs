@@ -117,6 +117,7 @@ namespace ChaosDoom.Core.Replication
                 Id = combatant.Id,
                 Team = combatant.Team,
                 Position = combatant.Position,
+                Velocity = combatant.Velocity,
                 YawDegrees = combatant.YawDegrees,
                 PitchDegrees = combatant.PitchDegrees,
                 Health = combatant.Health.CurrentHealth,
@@ -145,6 +146,7 @@ namespace ChaosDoom.Core.Replication
                 Deaths = combatant.Deaths,
                 UltimateNormalized = combatant.NormalizedUltimate,
                 JetpackNormalized = combatant.Jetpack.NormalizedFuel,
+                JetpackSecondsSinceThrust = combatant.Jetpack.SecondsSinceThrust,
                 IsGrounded = combatant.IsGrounded,
                 ProtectionRemaining = combatant.ProtectionRemaining,
                 RespawnRemaining = combatant.RespawnRemaining

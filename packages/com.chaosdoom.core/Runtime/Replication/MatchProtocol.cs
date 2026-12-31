@@ -36,42 +36,49 @@ namespace ChaosDoom.Core.Replication
     /// delta payloads already carry their own codec version and checksum; the
     /// envelope version lets the two sides reject an incompatible transport
     /// before trying to parse gameplay data.
+    ///
+    /// Version 3 adds client input sequence numbers and carries the server's
+    /// acknowledged input sequence on every keyframe/delta packet. The ack lives
+    /// in the same packet as the snapshot it applies to, so client replay stays
+    /// exact even when packets are jittered or reordered on the wire.
     /// </summary>
     public static class MatchProtocol
     {
-        public const byte Version = 2;
+        public const byte Version = 3;
         public const int HeaderBytes = 2;
 
-        public static byte[] EncodeKeyframe(MatchSnapshot snapshot)
+        public static byte[] EncodeKeyframe(MatchSnapshot snapshot, uint ackSequence = 0)
         {
             if (snapshot is null) throw new ArgumentNullException(nameof(snapshot));
-            return Wrap(MatchMessageKind.Keyframe, SnapshotCodec.Encode(snapshot));
+            return WrapSnapshot(MatchMessageKind.Keyframe, ackSequence, SnapshotCodec.Encode(snapshot));
         }
 
-        public static byte[] EncodeDelta(MatchSnapshotDelta delta)
+        public static byte[] EncodeDelta(MatchSnapshotDelta delta, uint ackSequence = 0)
         {
             if (delta is null) throw new ArgumentNullException(nameof(delta));
-            return Wrap(MatchMessageKind.Delta, SnapshotDelta.Encode(delta));
+            return WrapSnapshot(MatchMessageKind.Delta, ackSequence, SnapshotDelta.Encode(delta));
         }
 
-        public static byte[] EncodeWelcome(int combatantId, int tick)
+        public static byte[] EncodeWelcome(int combatantId, int tick, string? heroId = null)
         {
             if (combatantId < 0) throw new ArgumentOutOfRangeException(nameof(combatantId));
             if (tick < 0) throw new ArgumentOutOfRangeException(nameof(tick));
 
-            var writer = new SnapshotWriter(16);
+            var writer = new SnapshotWriter(24);
             writer.WriteByte((byte)MatchMessageKind.Welcome);
             writer.WriteByte(Version);
             writer.WriteVarUInt((uint)combatantId);
             writer.WriteVarUInt((uint)tick);
+            writer.WriteString(heroId);
             return writer.ToArray();
         }
 
-        public static byte[] EncodeInput(in InputCommand input)
+        public static byte[] EncodeInput(in InputCommand input, uint sequence = 0)
         {
             var writer = new SnapshotWriter(32);
             writer.WriteByte((byte)MatchMessageKind.Input);
             writer.WriteByte(Version);
+            writer.WriteVarUInt(sequence);
             InputCommandCodec.Write(writer, input);
             return writer.ToArray();
         }
@@ -128,16 +135,32 @@ namespace ChaosDoom.Core.Replication
             return kind;
         }
 
-        public static MatchSnapshot ReadKeyframe(byte[] data)
+        public static KeyframePacket ReadKeyframePacket(byte[] data)
         {
             RequireKind(data, MatchMessageKind.Keyframe);
-            return SnapshotCodec.Decode(Payload(data));
+
+            var reader = new SnapshotReader(Payload(data));
+            uint ackSequence = reader.ReadVarUInt();
+            return new KeyframePacket(ackSequence, SnapshotCodec.Decode(reader.ReadRemainingBytes()));
+        }
+
+        public static DeltaPacket ReadDeltaPacket(byte[] data)
+        {
+            RequireKind(data, MatchMessageKind.Delta);
+
+            var reader = new SnapshotReader(Payload(data));
+            uint ackSequence = reader.ReadVarUInt();
+            return new DeltaPacket(ackSequence, SnapshotDelta.Decode(reader.ReadRemainingBytes()));
+        }
+
+        public static MatchSnapshot ReadKeyframe(byte[] data)
+        {
+            return ReadKeyframePacket(data).Snapshot;
         }
 
         public static MatchSnapshotDelta ReadDelta(byte[] data)
         {
-            RequireKind(data, MatchMessageKind.Delta);
-            return SnapshotDelta.Decode(Payload(data));
+            return ReadDeltaPacket(data).Delta;
         }
 
         public static WelcomeMessage ReadWelcome(byte[] data)
@@ -147,18 +170,25 @@ namespace ChaosDoom.Core.Replication
             var reader = new SnapshotReader(Payload(data));
             int combatantId = (int)reader.ReadVarUInt();
             int tick = (int)reader.ReadVarUInt();
+            string heroId = reader.ReadString();
             reader.EnsureFullyRead();
-            return new WelcomeMessage(combatantId, tick);
+            return new WelcomeMessage(combatantId, tick, heroId);
         }
 
-        public static InputCommand ReadInput(byte[] data)
+        public static SequencedInput ReadSequencedInput(byte[] data)
         {
             RequireKind(data, MatchMessageKind.Input);
 
             var reader = new SnapshotReader(Payload(data));
+            uint sequence = reader.ReadVarUInt();
             InputCommand input = InputCommandCodec.Read(reader);
             reader.EnsureFullyRead();
-            return input;
+            return new SequencedInput(sequence, input);
+        }
+
+        public static InputCommand ReadInput(byte[] data)
+        {
+            return ReadSequencedInput(data).Input;
         }
 
         public static bool IsKeyframeRequest(byte[] data)
@@ -177,13 +207,14 @@ namespace ChaosDoom.Core.Replication
             }
         }
 
-        private static byte[] Wrap(MatchMessageKind kind, byte[] payload)
+        private static byte[] WrapSnapshot(MatchMessageKind kind, uint ackSequence, byte[] payload)
         {
-            var packet = new byte[HeaderBytes + payload.Length];
-            packet[0] = (byte)kind;
-            packet[1] = Version;
-            Buffer.BlockCopy(payload, 0, packet, HeaderBytes, payload.Length);
-            return packet;
+            var writer = new SnapshotWriter(HeaderBytes + 8 + payload.Length);
+            writer.WriteByte((byte)kind);
+            writer.WriteByte(Version);
+            writer.WriteVarUInt(ackSequence);
+            writer.WriteBytes(payload, 0, payload.Length);
+            return writer.ToArray();
         }
 
         private static byte[] Payload(byte[] data)
@@ -194,16 +225,57 @@ namespace ChaosDoom.Core.Replication
         }
     }
 
-    /// <summary>Combatant id assigned to a client when it joins the session.</summary>
+    /// <summary>Combatant id and hero assigned to a client when it joins.</summary>
     public readonly struct WelcomeMessage
     {
-        public WelcomeMessage(int combatantId, int tick)
+        public WelcomeMessage(int combatantId, int tick, string? heroId = null)
         {
             CombatantId = combatantId;
             Tick = tick;
+            HeroId = heroId ?? string.Empty;
         }
 
         public int CombatantId { get; }
         public int Tick { get; }
+        public string HeroId { get; }
+    }
+
+    /// <summary>Client input plus its monotonic sequence number.</summary>
+    public readonly struct SequencedInput
+    {
+        public SequencedInput(uint sequence, in InputCommand input)
+        {
+            Sequence = sequence;
+            Input = input;
+        }
+
+        public uint Sequence { get; }
+        public InputCommand Input { get; }
+    }
+
+    /// <summary>Keyframe snapshot plus the input sequence acknowledged at its tick.</summary>
+    public readonly struct KeyframePacket
+    {
+        public KeyframePacket(uint ackSequence, MatchSnapshot snapshot)
+        {
+            AckSequence = ackSequence;
+            Snapshot = snapshot;
+        }
+
+        public uint AckSequence { get; }
+        public MatchSnapshot Snapshot { get; }
+    }
+
+    /// <summary>Delta snapshot plus the input sequence acknowledged at its tick.</summary>
+    public readonly struct DeltaPacket
+    {
+        public DeltaPacket(uint ackSequence, MatchSnapshotDelta delta)
+        {
+            AckSequence = ackSequence;
+            Delta = delta;
+        }
+
+        public uint AckSequence { get; }
+        public MatchSnapshotDelta Delta { get; }
     }
 }

@@ -4,8 +4,10 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using ChaosDoom.Core.Abilities;
 using ChaosDoom.Core.Content;
+using ChaosDoom.Core.Movement;
 using ChaosDoom.Core.Numerics;
 using ChaosDoom.Core.Networking;
+using ChaosDoom.Core.Prediction;
 using ChaosDoom.Core.Replication;
 using ChaosDoom.Core.Simulation;
 using ChaosDoom.Runtime;
@@ -30,13 +32,17 @@ namespace ChaosDoom.Networking
     /// hotspot or Wi-Fi network with no internet or cloud service.
     ///
     /// Gameplay logic stays in <c>ChaosDoom.Core</c>; this class only owns the
-    /// session, the per-player assignment, and the view sync. Client-side
-    /// prediction and reconciliation are the next networking milestone.
+    /// session, the per-player assignment, and the view sync. Clients send
+    /// sequenced inputs, predict local movement with the shared deterministic
+    /// core step, reconcile against acknowledged snapshots with bounded visual
+    /// smoothing, and interpolate remote combatants between 20 Hz snapshots.
     /// </summary>
     public sealed class FusionMatchSession : MonoBehaviour, INetworkRunnerCallbacks
     {
         private const int SnapshotRate = 20;
         private const int KeyframeEverySnapshots = SnapshotRate * 3;
+        private const float InterpolationDelayTicks = 1.5f;
+        private const float ReorderExtraDelaySeconds = 0.08f;
 
         private static readonly ReliableKey SnapshotKey = ReliableKey.FromInts(100, 0, 0, 0);
         private static readonly ReliableKey InputKey = ReliableKey.FromInts(101, 0, 0, 0);
@@ -55,11 +61,42 @@ namespace ChaosDoom.Networking
         public float cameraDistance = 9f;
         public float cameraHeight = 5f;
 
+        [Header("Simulated network (tests)")]
+        public float simulatedLatencySeconds;
+        public float simulatedJitterSeconds;
+        public bool simulatedReorder;
+
         private NetworkRunner? _runner;
         private LanTransport? _lanTransport;
         private MatchSimulation? _simulation;
         private SnapshotBroadcaster? _broadcaster;
         private readonly SnapshotReceiver _receiver = new();
+        private HeroCatalogData? _heroes;
+        private WeaponCatalogData? _weapons;
+        private ClientPrediction? _prediction;
+        private float _weaponMoveSpeedMultiplier = 1f;
+        private float _renderTick;
+        private bool _renderClockInitialized;
+        private readonly Dictionary<int, RemoteInterpolationBuffer> _remoteInterpolation = new();
+
+        private readonly Dictionary<int, uint> _remoteLastReceivedSequence = new();
+        private readonly Dictionary<int, uint> _remoteInputSequence = new();
+        private readonly Dictionary<int, uint> _remoteAppliedAck = new();
+
+        private sealed class DelayedLanPacket
+        {
+            public float ReleaseAt;
+            public long ArrivalIndex;
+            public int PeerId;
+            public byte[] Payload = Array.Empty<byte>();
+        }
+
+        private readonly List<DelayedLanPacket> _delayedLanPackets = new();
+        private long _lanArrivalIndex;
+        private long _lastDeliveredLanArrival = -1;
+        private uint _simulationRandomState = 0x9E3779B9u;
+        private int _simulatedPacketsDelayed;
+        private int _simulatedOutOfOrderPackets;
 
         private readonly Dictionary<int, GameObject> _views = new();
         private readonly Dictionary<int, ViewWeaponState> _viewWeapons = new();
@@ -157,6 +194,38 @@ namespace ChaosDoom.Networking
         public int LanPort => _lanPort;
         public int ConnectedPlayers => ConnectedPlayerCount;
         public TouchControls? Touch => _touch;
+        public ClientPrediction? Prediction => _prediction;
+        public float RenderTick => _renderTick;
+        public int SimulatedPacketsDelayed => _simulatedPacketsDelayed;
+        public int SimulatedOutOfOrderPackets => _simulatedOutOfOrderPackets;
+
+        /// <summary>
+        /// Test seam: delays and optionally reorders incoming LAN data events to
+        /// exercise prediction, reconciliation and receiver recovery offline.
+        /// Latency is applied to packets this session receives.
+        /// </summary>
+        public void ConfigureSimulatedNetwork(float latencySeconds, float jitterSeconds, bool reorder)
+        {
+            simulatedLatencySeconds = Mathf.Max(0f, latencySeconds);
+            simulatedJitterSeconds = Mathf.Max(0f, jitterSeconds);
+            simulatedReorder = reorder;
+            _delayedLanPackets.Clear();
+        }
+
+        /// <summary>Rendered world position/yaw of one combatant view, for tests and debug tools.</summary>
+        public bool TryGetRenderedCombatant(int combatantId, out Vector3 position, out float yawDegrees)
+        {
+            position = default;
+            yawDegrees = 0f;
+            if (!_views.TryGetValue(combatantId, out GameObject view) || view is null || !view.activeSelf)
+            {
+                return false;
+            }
+
+            position = view.transform.position;
+            yawDegrees = view.transform.eulerAngles.y;
+            return true;
+        }
 
         public void Initialize(NetworkBootRequest request)
         {
@@ -165,6 +234,8 @@ namespace ChaosDoom.Networking
 
             _initialized = true;
             _seed = request.Seed;
+            _heroes = request.Heroes;
+            _weapons = request.Weapons;
             string requestedMode = (request.Config.Mode ?? string.Empty).Trim().ToLowerInvariant();
             _lanMode = requestedMode is "lanhost" or "lanclient";
             _dedicated = string.Equals(requestedMode, "server", StringComparison.OrdinalIgnoreCase);
@@ -367,14 +438,7 @@ namespace ChaosDoom.Networking
                         break;
 
                     case LanTransportEventKind.Data:
-                        if (role == MatchNetworkRole.Host)
-                        {
-                            HandleIncomingPacket(PlayerRef.FromIndex(transportEvent.PeerId), transportEvent.Payload);
-                        }
-                        else
-                        {
-                            HandleIncomingPacket(PlayerRef.FromIndex(0), transportEvent.Payload);
-                        }
+                        EnqueueOrDeliverLanData(transportEvent.PeerId, transportEvent.Payload);
                         break;
 
                     case LanTransportEventKind.Disconnected:
@@ -397,6 +461,98 @@ namespace ChaosDoom.Networking
                         break;
                 }
             }
+
+            DeliverDueLanPackets();
+        }
+
+        private void EnqueueOrDeliverLanData(int peerId, byte[] payload)
+        {
+            if (simulatedLatencySeconds <= 0f && simulatedJitterSeconds <= 0f && !simulatedReorder)
+            {
+                HandleIncomingLanData(peerId, payload);
+                return;
+            }
+
+            float delay = Mathf.Max(0f, simulatedLatencySeconds);
+            if (simulatedJitterSeconds > 0f)
+            {
+                delay += NextSimulationRandom01() * simulatedJitterSeconds;
+            }
+            if (simulatedReorder && (_lanArrivalIndex % 7) == 3)
+            {
+                delay += ReorderExtraDelaySeconds;
+            }
+
+            _delayedLanPackets.Add(new DelayedLanPacket
+            {
+                ReleaseAt = Time.unscaledTime + delay,
+                ArrivalIndex = _lanArrivalIndex++,
+                PeerId = peerId,
+                Payload = payload
+            });
+            _simulatedPacketsDelayed++;
+        }
+
+        private void DeliverDueLanPackets()
+        {
+            if (_delayedLanPackets.Count == 0) return;
+            float now = Time.unscaledTime;
+
+            while (true)
+            {
+                int best = -1;
+                for (int i = 0; i < _delayedLanPackets.Count; i++)
+                {
+                    DelayedLanPacket candidate = _delayedLanPackets[i];
+                    if (candidate.ReleaseAt > now) continue;
+                    if (best < 0)
+                    {
+                        best = i;
+                        continue;
+                    }
+
+                    DelayedLanPacket current = _delayedLanPackets[best];
+                    if (candidate.ReleaseAt < current.ReleaseAt ||
+                        (candidate.ReleaseAt == current.ReleaseAt &&
+                         candidate.ArrivalIndex < current.ArrivalIndex))
+                    {
+                        best = i;
+                    }
+                }
+
+                if (best < 0) return;
+
+                DelayedLanPacket packet = _delayedLanPackets[best];
+                _delayedLanPackets.RemoveAt(best);
+                if (packet.ArrivalIndex < _lastDeliveredLanArrival)
+                {
+                    _simulatedOutOfOrderPackets++;
+                }
+                _lastDeliveredLanArrival = packet.ArrivalIndex;
+                HandleIncomingLanData(packet.PeerId, packet.Payload);
+            }
+        }
+
+        private void HandleIncomingLanData(int peerId, byte[] payload)
+        {
+            if (role == MatchNetworkRole.Host)
+            {
+                HandleIncomingPacket(PlayerRef.FromIndex(peerId), payload);
+            }
+            else
+            {
+                HandleIncomingPacket(PlayerRef.FromIndex(0), payload);
+            }
+        }
+
+        private float NextSimulationRandom01()
+        {
+            uint x = _simulationRandomState;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            _simulationRandomState = x;
+            return (x & 0x00FFFFFFu) / 16777216f;
         }
 
         private async Task StartSessionAsync()
@@ -517,6 +673,8 @@ namespace ChaosDoom.Networking
 
             _touch?.Dispose();
             _touch = null;
+            _delayedLanPackets.Clear();
+            _remoteInterpolation.Clear();
         }
 
         private void Update()
@@ -573,6 +731,8 @@ namespace ChaosDoom.Networking
             {
                 UpdateAim();
                 SendClientInput(deltaTime);
+                _prediction?.DecayVisualOffset(deltaTime);
+                AdvanceRenderClock(deltaTime);
             }
 
             if (!_dedicated)
@@ -599,14 +759,17 @@ namespace ChaosDoom.Networking
                     $"[ChaosDoom] {(_lanMode ? "lanhost" : _dedicated ? "server" : "host")} " +
                     $"tick {_simulation?.TickCount ?? 0} " +
                     $"snapshots {_snapshotsCaptured} packets {_snapshotPacketsSent} " +
-                    $"players {ConnectedPlayerCount} tx {_bytesSent} B");
+                    $"players {ConnectedPlayerCount} inputs {_remoteInputsReceived} " +
+                    $"rejected {_rejectedInputs} tx {_bytesSent} B");
             }
             else
             {
                 Debug.Log(
                     $"[ChaosDoom] client tick {_latestSnapshot?.Tick ?? 0} " +
                     $"keyframes {_receiver.KeyframesApplied} deltas {_receiver.DeltasApplied} " +
-                    $"rejected {_receiver.RejectedPackets} rx {_receiver.BytesReceived} B");
+                    $"rejected {_receiver.RejectedPackets} ack {_receiver.CurrentAckSequence} " +
+                    $"pred {_prediction?.PendingCount ?? 0}p {_prediction?.ReplayedTicks ?? 0}r " +
+                    $"{_prediction?.HardSnapCount ?? 0}s rx {_receiver.BytesReceived} B");
             }
         }
 
@@ -714,6 +877,18 @@ namespace ChaosDoom.Networking
             }
 
             _simulation.Tick(_inputs);
+
+            // Only acknowledge an input once the tick that consumed it has
+            // completed, so a snapshot carrying the ack reflects that input.
+            for (int i = 0; i < _simulation.Combatants.Count; i++)
+            {
+                int id = _simulation.Combatants[i].Id;
+                if (_remoteInputs.ContainsKey(id) &&
+                    _remoteInputSequence.TryGetValue(id, out uint sequence))
+                {
+                    _remoteAppliedAck[id] = sequence;
+                }
+            }
         }
 
         private void BroadcastSnapshot(bool forceKeyframe)
@@ -733,11 +908,32 @@ namespace ChaosDoom.Networking
                 byte[] packet = _broadcaster.Build(
                     pair.Key.PlayerId,
                     snapshot,
-                    forceKeyframe);
+                    forceKeyframe,
+                    AckForCombatant(pair.Value));
                 if (!SendPacketToPlayer(pair.Key, packet)) continue;
                 _snapshotPacketsSent++;
                 _bytesSent += packet.Length;
             }
+        }
+
+        private void ClearRemoteInput(int combatantId)
+        {
+            _remoteInputs.Remove(combatantId);
+            _remoteLastReceivedSequence.Remove(combatantId);
+            _remoteInputSequence.Remove(combatantId);
+            _remoteAppliedAck.Remove(combatantId);
+        }
+
+        private uint AckForCombatant(int combatantId)
+        {
+            return _remoteAppliedAck.TryGetValue(combatantId, out uint ack) ? ack : 0u;
+        }
+
+        private uint AckForPlayer(PlayerRef player)
+        {
+            return _playerCombatant.TryGetValue(player, out int combatantId)
+                ? AckForCombatant(combatantId)
+                : 0u;
         }
 
         private void SendKeyframe(PlayerRef player)
@@ -748,7 +944,8 @@ namespace ChaosDoom.Networking
             byte[] packet = _broadcaster.Build(
                 player.PlayerId,
                 SnapshotCapture.From(_simulation),
-                forceKeyframe: true);
+                forceKeyframe: true,
+                AckForPlayer(player));
             if (!SendPacketToPlayer(player, packet)) return;
             _snapshotPacketsSent++;
             _bytesSent += packet.Length;
@@ -764,12 +961,32 @@ namespace ChaosDoom.Networking
             while (_clientAccumulator >= MatchSimulation.TickSeconds && steps < 5)
             {
                 InputCommand input = ReadLocalInput(_localCombatantId);
-                byte[] packet = MatchProtocol.EncodeInput(input);
+                bool predicting = _prediction is not null &&
+                                  _prediction.HasAuthoritativeBase &&
+                                  _prediction.IsAlive;
+                uint sequence = 0;
+                if (_prediction is not null)
+                {
+                    // While dead we still send fresh input so the host does not
+                    // replay the last movement command on respawn, but we do not
+                    // queue it for local replay until the respawn snapshot lands.
+                    sequence = predicting || !_prediction.HasAuthoritativeBase
+                        ? _prediction.RecordInput(input)
+                        : _prediction.AllocateSequence();
+                }
+
+                byte[] packet = MatchProtocol.EncodeInput(input, sequence);
                 if (SendPacketToServer(packet))
                 {
                     _inputPacketsSent++;
                     _bytesSent += packet.Length;
                 }
+
+                if (predicting && _prediction is not null)
+                {
+                    _prediction.Predict(input, MatchSimulation.TickSeconds, _weaponMoveSpeedMultiplier);
+                }
+
                 _clientAccumulator -= MatchSimulation.TickSeconds;
                 steps++;
             }
@@ -966,7 +1183,10 @@ namespace ChaosDoom.Networking
         {
             if (_simulation is null) return;
 
-            byte[] welcome = MatchProtocol.EncodeWelcome(combatantId, _simulation.TickCount);
+            byte[] welcome = MatchProtocol.EncodeWelcome(
+                combatantId,
+                _simulation.TickCount,
+                HeroIdOf(combatantId));
             if (SendPacketToPlayer(player, welcome))
             {
                 _bytesSent += welcome.Length;
@@ -999,7 +1219,8 @@ namespace ChaosDoom.Networking
 
             int combatantId = MatchRoster.CombatantIdForSlot(targetSlot, _ffaMode);
             if (currentSlot >= 0 && currentSlot < _slotUsed.Length) _slotUsed[currentSlot] = false;
-            _remoteInputs.Remove(currentCombatantId);
+            ClearRemoteInput(currentCombatantId);
+            ClearRemoteInput(combatantId);
             _slotUsed[targetSlot] = true;
             _playerCombatant[player] = combatantId;
             SendWelcome(player, combatantId);
@@ -1023,7 +1244,7 @@ namespace ChaosDoom.Networking
             if (!_playerCombatant.TryGetValue(player, out int combatantId)) return;
 
             _playerCombatant.Remove(player);
-            _remoteInputs.Remove(combatantId);
+            ClearRemoteInput(combatantId);
             _broadcaster?.RemovePlayer(player.PlayerId);
 
             try
@@ -1092,13 +1313,19 @@ namespace ChaosDoom.Networking
 
             if (kind == MatchMessageKind.Input)
             {
-                InputCommand input = MatchProtocol.ReadInput(packet);
-                if (input.CombatantId != assignedId)
+                SequencedInput sequenced = MatchProtocol.ReadSequencedInput(packet);
+                InputCommand input = sequenced.Input;
+                bool staleSequence =
+                    _remoteLastReceivedSequence.TryGetValue(assignedId, out uint last) &&
+                    sequenced.Sequence <= last;
+                if (input.CombatantId != assignedId || sequenced.Sequence == 0 || staleSequence)
                 {
                     _rejectedInputs++;
                     return;
                 }
 
+                _remoteLastReceivedSequence[assignedId] = sequenced.Sequence;
+                _remoteInputSequence[assignedId] = sequenced.Sequence;
                 _remoteInputs[assignedId] = input;
                 _remoteInputsReceived++;
                 return;
@@ -1115,7 +1342,20 @@ namespace ChaosDoom.Networking
             if (kind == MatchMessageKind.Welcome)
             {
                 WelcomeMessage welcome = MatchProtocol.ReadWelcome(packet);
+                bool assignmentChanged = _localCombatantId != welcome.CombatantId;
                 _localCombatantId = welcome.CombatantId;
+                string heroId = !string.IsNullOrWhiteSpace(welcome.HeroId)
+                    ? welcome.HeroId
+                    : ResolveHeroIdFallback(welcome.CombatantId);
+                if (assignmentChanged || _prediction is null)
+                {
+                    ResetClientPrediction(welcome.CombatantId, heroId);
+                }
+
+                // Seed the accumulator so the first input tick (and its local
+                // prediction) runs on the next frame instead of waiting a full
+                // 30 Hz interval after assignment.
+                _clientAccumulator = MatchSimulation.TickSeconds;
                 _status = $"joined as combatant {welcome.CombatantId}";
                 _lastKeyframeRequest = Time.unscaledTime;
                 return;
@@ -1125,15 +1365,123 @@ namespace ChaosDoom.Networking
             {
                 SnapshotApplyResult result = _receiver.Apply(packet);
                 _latestSnapshot = _receiver.Current;
-                if (result == SnapshotApplyResult.Applied)
+                if (result == SnapshotApplyResult.Applied && _latestSnapshot is not null)
                 {
-                    _status = $"snapshot tick {_receiver.Current?.Tick ?? 0}";
+                    OnClientSnapshotApplied(_latestSnapshot);
+                    _status = $"snapshot tick {_latestSnapshot.Tick}";
                 }
                 else if (result != SnapshotApplyResult.Stale)
                 {
                     _status = $"snapshot {result.ToString().ToLowerInvariant()}; requesting keyframe";
                 }
             }
+        }
+
+        private string ResolveHeroIdFallback(int combatantId)
+        {
+            if (_heroes is not null)
+            {
+                try
+                {
+                    return MatchRoster.FindHero(_heroes, combatantId, _ffaMode, _localHeroId).Id;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    // A malformed assignment falls through to the configured hero.
+                }
+            }
+
+            return _localHeroId;
+        }
+
+        private void ResetClientPrediction(int combatantId, string? heroId)
+        {
+            HeroEntryData? hero = !string.IsNullOrWhiteSpace(heroId) && _heroes is not null
+                ? _heroes.Find(heroId!)
+                : null;
+            float baseSpeed = hero?.Speed ?? 6.5f;
+            if (baseSpeed <= 0f) baseSpeed = 6.5f;
+            MovementTuning tuning = CombatantMovement.CreateTuning(baseSpeed);
+
+            if (_prediction is null)
+            {
+                _prediction = new ClientPrediction(combatantId, tuning);
+            }
+            else
+            {
+                _prediction.Reassign(combatantId, tuning);
+            }
+
+            _remoteInterpolation.Clear();
+            _renderClockInitialized = false;
+            _renderTick = 0f;
+            _weaponMoveSpeedMultiplier = 1f;
+        }
+
+        private void OnClientSnapshotApplied(MatchSnapshot snapshot)
+        {
+            float targetTick = snapshot.Tick - InterpolationDelayTicks;
+            if (!_renderClockInitialized)
+            {
+                _renderTick = targetTick;
+                _renderClockInitialized = true;
+            }
+            else
+            {
+                float drift = targetTick - _renderTick;
+                if (Mathf.Abs(drift) > 8f)
+                {
+                    _renderTick = targetTick;
+                }
+                else
+                {
+                    _renderTick += drift * 0.1f;
+                }
+            }
+
+            for (int i = 0; i < snapshot.Combatants.Count; i++)
+            {
+                CombatantSnapshot combatant = snapshot.Combatants[i];
+                if (combatant.Id == _localCombatantId) continue;
+                if (!_remoteInterpolation.TryGetValue(combatant.Id, out RemoteInterpolationBuffer? buffer))
+                {
+                    buffer = new RemoteInterpolationBuffer();
+                    _remoteInterpolation[combatant.Id] = buffer;
+                }
+                buffer.Push(snapshot.Tick, combatant);
+            }
+
+            if (_localCombatantId < 0 || _prediction is null) return;
+            CombatantSnapshot? local = snapshot.Find(_localCombatantId);
+            if (local is null) return;
+
+            _weaponMoveSpeedMultiplier = ResolveWeaponSpeedMultiplier(local);
+            _prediction.Reconcile(
+                local,
+                snapshot.Tick,
+                _receiver.CurrentAckSequence,
+                _weaponMoveSpeedMultiplier);
+        }
+
+        private float ResolveWeaponSpeedMultiplier(CombatantSnapshot local)
+        {
+            if (_weapons is not null)
+            {
+                WeaponEntryData? weapon = _weapons.Find(local.ActiveWeaponId);
+                if (weapon is not null)
+                {
+                    float multiplier = HeroLoadoutFactory.MoveSpeedMultiplier(weapon);
+                    if (multiplier > 0f) return multiplier;
+                }
+            }
+
+            return _weaponMoveSpeedMultiplier > 0f ? _weaponMoveSpeedMultiplier : 1f;
+        }
+
+        private void AdvanceRenderClock(float deltaTime)
+        {
+            if (!_renderClockInitialized || _latestSnapshot is null) return;
+            _renderTick += deltaTime * MatchSimulation.TickRate;
         }
 
         private int FindFreeSlotForHero(string? requestedHero, bool allowFallback)
@@ -1239,16 +1587,44 @@ namespace ChaosDoom.Networking
             if (_latestSnapshot is null) return;
 
             HashSet<int> zoneIds = new();
+            float renderTick = _renderTick;
             for (int i = 0; i < _latestSnapshot.Combatants.Count; i++)
             {
                 CombatantSnapshot combatant = _latestSnapshot.Combatants[i];
+                float x = combatant.Position.X;
+                float y = combatant.Position.Y;
+                float z = combatant.Position.Z;
+                float yaw = combatant.YawDegrees;
+
+                if (combatant.Id == _localCombatantId &&
+                    _prediction is not null &&
+                    _prediction.HasAuthoritativeBase)
+                {
+                    // The local body renders from predicted state plus the
+                    // decaying correction offset, never from the older snapshot.
+                    Vec3 predicted = _prediction.RenderPosition;
+                    x = predicted.X;
+                    y = predicted.Y;
+                    z = predicted.Z;
+                    yaw = _yaw;
+                }
+                else if (combatant.Id != _localCombatantId &&
+                         _remoteInterpolation.TryGetValue(combatant.Id, out RemoteInterpolationBuffer? buffer) &&
+                         buffer.TryEvaluate(renderTick, out Vec3 interpolated, out float interpolatedYaw))
+                {
+                    x = interpolated.X;
+                    y = interpolated.Y;
+                    z = interpolated.Z;
+                    yaw = interpolatedYaw;
+                }
+
                 SyncCombatantView(
                     combatant.Id,
                     combatant.Team,
-                    combatant.Position.X,
-                    combatant.Position.Y,
-                    combatant.Position.Z,
-                    combatant.YawDegrees,
+                    x,
+                    y,
+                    z,
+                    yaw,
                     combatant.IsAlive,
                     combatant.ActiveWeaponSlot,
                     combatant.ActiveWeaponId,
@@ -1653,9 +2029,21 @@ namespace ChaosDoom.Networking
                 CombatantSnapshot? player = _latestSnapshot.Find(_localCombatantId);
                 if (player is not null && player.IsAlive)
                 {
-                    x = player.Position.X;
-                    y = player.Position.Y;
-                    z = player.Position.Z;
+                    if (_prediction is not null &&
+                        _prediction.HasAuthoritativeBase &&
+                        _prediction.IsAlive)
+                    {
+                        Vec3 predicted = _prediction.RenderPosition;
+                        x = predicted.X;
+                        y = predicted.Y;
+                        z = predicted.Z;
+                    }
+                    else
+                    {
+                        x = player.Position.X;
+                        y = player.Position.Y;
+                        z = player.Position.Z;
+                    }
                     found = true;
                 }
             }
@@ -1957,8 +2345,10 @@ namespace ChaosDoom.Networking
             if (role == MatchNetworkRole.Client)
             {
                 GUI.Label(new Rect(24f, 90f, width - 24f, 20f),
-                    $"Snapshots {_receiver.KeyframesApplied}K/{_receiver.DeltasApplied}D   " +
-                    $"RX {_receiver.BytesReceived:N0} B   Rejected {_receiver.RejectedPackets}",
+                    $"Snap {_receiver.KeyframesApplied}K/{_receiver.DeltasApplied}D" +
+                    $"  Rej {_receiver.RejectedPackets}" +
+                    $"  Pred {_prediction?.PendingCount ?? 0}p/{_prediction?.HardSnapCount ?? 0}s" +
+                    $"  Ack {_receiver.CurrentAckSequence}",
                     _small!);
             }
             else

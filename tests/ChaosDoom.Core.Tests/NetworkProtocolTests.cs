@@ -76,6 +76,96 @@ public sealed class NetworkProtocolTests
     }
 
     [Fact]
+    public void Protocol_SequencedInputRoundTripsSequenceAndState()
+    {
+        var input = new InputCommand(
+            combatantId: 7,
+            moveX: 0.25f,
+            moveZ: -0.5f,
+            yawDegrees: 123f,
+            pitchDegrees: 12f,
+            jump: true,
+            jetpack: true,
+            airSlam: true);
+
+        byte[] packet = MatchProtocol.EncodeInput(input, sequence: 0x1234);
+        SequencedInput decoded = MatchProtocol.ReadSequencedInput(packet);
+
+        Assert.Equal(0x1234u, decoded.Sequence);
+        Assert.Equal(7, decoded.Input.CombatantId);
+        Assert.Equal(0.25f, decoded.Input.MoveX, 3);
+        Assert.Equal(-0.5f, decoded.Input.MoveZ, 3);
+        Assert.Equal(123f, decoded.Input.YawDegrees, 3);
+        Assert.Equal(12f, decoded.Input.PitchDegrees, 3);
+        Assert.True(decoded.Input.Jump);
+        Assert.True(decoded.Input.Jetpack);
+        Assert.True(decoded.Input.AirSlam);
+        Assert.Equal(MatchMessageKind.Input, MatchProtocol.ReadKind(packet));
+        Assert.Equal(input.CombatantId, MatchProtocol.ReadInput(packet).CombatantId);
+    }
+
+    [Fact]
+    public void Protocol_SnapshotPacketsCarryInputAck()
+    {
+        MatchSimulation sim = CreateSimulation(seed: 37);
+        RunTicks(sim, 10);
+        MatchSnapshot first = SnapshotCapture.From(sim);
+
+        byte[] keyframe = MatchProtocol.EncodeKeyframe(first, ackSequence: 17);
+        KeyframePacket decodedKeyframe = MatchProtocol.ReadKeyframePacket(keyframe);
+        Assert.Equal(17u, decodedKeyframe.AckSequence);
+        Assert.Equal(
+            SnapshotCodec.Encode(first),
+            SnapshotCodec.Encode(decodedKeyframe.Snapshot));
+
+        RunTicks(sim, 5);
+        MatchSnapshot second = SnapshotCapture.From(sim);
+        MatchSnapshotDelta delta = SnapshotDelta.Compute(first, second);
+        byte[] deltaPacket = MatchProtocol.EncodeDelta(delta, ackSequence: 29);
+        DeltaPacket decodedDelta = MatchProtocol.ReadDeltaPacket(deltaPacket);
+        Assert.Equal(29u, decodedDelta.AckSequence);
+        Assert.Equal(
+            SnapshotCodec.Encode(second),
+            SnapshotCodec.Encode(SnapshotDelta.Apply(first, decodedDelta.Delta)));
+    }
+
+    [Fact]
+    public void Broadcaster_PropagatesAckThroughReceiver()
+    {
+        MatchSimulation sim = CreateSimulation(seed: 39);
+        var broadcaster = new SnapshotBroadcaster { KeyframeInterval = 4 };
+        broadcaster.AddPlayer(playerId: 3);
+        var receiver = new SnapshotReceiver();
+
+        sim.Tick(CreateInputs(sim.TickCount));
+        MatchSnapshot first = SnapshotCapture.From(sim);
+        Assert.Equal(
+            SnapshotApplyResult.Applied,
+            receiver.Apply(broadcaster.Build(3, first, ackSequence: 12)));
+        Assert.Equal(12u, receiver.CurrentAckSequence);
+
+        sim.Tick(CreateInputs(sim.TickCount));
+        MatchSnapshot second = SnapshotCapture.From(sim);
+        Assert.Equal(
+            SnapshotApplyResult.Applied,
+            receiver.Apply(broadcaster.Build(3, second, ackSequence: 15)));
+        Assert.Equal(15u, receiver.CurrentAckSequence);
+
+        // A stale keyframe with a newer ack must not rewind the accepted state
+        // or advance the acknowledgement sequence.
+        byte[] stale = MatchProtocol.EncodeKeyframe(first, ackSequence: 99);
+        Assert.Equal(SnapshotApplyResult.Stale, receiver.Apply(stale));
+        Assert.Equal(15u, receiver.CurrentAckSequence);
+        Assert.Equal(second.Tick, receiver.Current!.Tick);
+
+        // A keyframe request after a resync carries the latest ack again.
+        byte[] resync = broadcaster.Build(3, second, forceKeyframe: true, ackSequence: 22);
+        receiver.Reset();
+        Assert.Equal(SnapshotApplyResult.Applied, receiver.Apply(resync));
+        Assert.Equal(22u, receiver.CurrentAckSequence);
+    }
+
+    [Fact]
     public void Protocol_RejectsUnknownInputFlagBits()
     {
         byte[] packet = MatchProtocol.EncodeInput(new InputCommand(1, 0f, 0f, 0f, 0f));
@@ -127,6 +217,11 @@ public sealed class NetworkProtocolTests
         packet[1] = 9;
 
         Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(packet));
+
+        // Legacy protocol version 2 (no input sequence/ack framing) is rejected.
+        byte[] legacy = MatchProtocol.EncodeKeyframeRequest();
+        legacy[1] = 2;
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(legacy));
     }
 
     [Fact]

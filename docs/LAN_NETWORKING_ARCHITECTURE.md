@@ -1,6 +1,6 @@
 # LAN / Hotspot Networking Architecture
 
-**Status:** Documents the existing implementation with the lifecycle hardening added in the 2026-12-31 pass and the follow-up build/runtime verification pass (Unity PlayMode 7/7 LAN tests, rebuilt Windows two-process LAN + broadcast discovery, 16-player loopback soak). Android-hardware hotspot/touch/perf behavior remains `UNVERIFIED`.
+**Status:** Documents the existing implementation with the lifecycle hardening added in the 2026-12-31 pass, the follow-up build/runtime verification pass (rebuilt Windows two-process LAN + broadcast discovery, 16-player loopback soak), and **P0-4** client-side prediction, reconciliation and remote interpolation (protocol v3, snapshot v5; Unity PlayMode 8/8 LAN tests including injected latency/jitter/reorder, core tests 396/396). Rebuilt Android/WebGL/Windows artifacts and desktop two-process LAN run predate P0-4; Android-hardware hotspot/touch/prediction-feel behavior remains `UNVERIFIED`.
 **Primary files**
 - `packages/com.chaosdoom.core/Runtime/Networking/LanProtocol.cs`
 - `packages/com.chaosdoom.core/Runtime/Replication/MatchProtocol.cs`, `SnapshotBroadcaster.cs`, `SnapshotReceiver.cs`, `InputCommandCodec.cs`
@@ -30,8 +30,8 @@
 - No internet matchmaking, accounts, NAT traversal, or cloud relay for hotspot play.
 - No host migration, no reconnect-to-match, no spectator mode.
 - No encryption or anti-cheat beyond input/shape validation and LAN trust assumptions.
-- Client-side prediction is **not implemented yet** (roadmap P0-4).
-- Networked touch input and a compact mobile HUD are implemented in code (P0-2) but not yet verified on devices or in Unity PlayMode in this environment; full in-match HUD parity/rematch flow remains roadmap P0-5.
+- Client-side prediction/reconciliation and remote interpolation are implemented (P0-4) and loopback-verified; physical-device feel (2-phone comparison) is **UNVERIFIED**.
+- Networked touch input and a compact mobile HUD are implemented in code (P0-2) and their input mapping/visibility is Unity PlayMode-verified; physical-device touch/HUD layout is **UNVERIFIED**; full in-match HUD parity/rematch flow remains roadmap P0-5.
 
 ---
 
@@ -54,9 +54,9 @@
                     │ Client device (phone/tablet/PC)            │
                     │  └─ FusionMatchSession (role = Client)     │
                     │      ├─ LanTransport client                │
-                    │      ├─ sends InputCommand @30 Hz          │
+                    │      ├─ sends sequenced InputCommand @30 Hz          │
                     │      ├─ receives Welcome/keyframe/delta    │
-                    │      └─ SnapshotReceiver + views + camera  │
+                    │      └─ SnapshotReceiver + prediction + interpolation + views  │
                     └────────────────────────────────────────────┘
 ```
 
@@ -92,7 +92,7 @@
 - Client missing/invalid host address fails early with a readable status; menu applies manual address and shows messages.
 - TCP socket errors/reset/malformed framing close only the affected peer connection and generate `Disconnected`/`Error` events.
 - Host on peer disconnect: removes pending join/requested hero/combatant mapping and remote input, frees the roster slot, lets the shared bot take over that combatant, updates discovery player count and status.
-- Host receives malformed packets inside `try/catch FormatException` → packet discarded with status message, connection retained (on reliable data handler). Player ID mismatch in `InputCommand` is rejected and counted (`RejectedInputs`).
+- Host receives malformed packets inside `try/catch FormatException` → packet discarded with status message, connection retained (on reliable data handler). Input packets are validated against the sender's assigned combatant id **and** their input sequence number: wrong combatant id, sequence 0, duplicate/out-of-order/stale sequences (`<= last received` for that combatant) are rejected and counted in `RejectedInputs`; valid inputs advance `RemoteInputsReceived`. Sequence tracking is cleared when the peer leaves or is reassigned. The server acknowledges only sequences whose input was actually consumed by a completed `MatchSimulation.Tick`, not merely received.
 - Client disconnect marks `_connected = false` and status "disconnected from LAN host"; no automatic reconnect yet (roadmap P0-5).
 - **New this pass:** `FusionMatchSession.Shutdown()` is idempotent, sets state inactive, disposes the LAN transport (closing TCP/UDP sockets and releasing Android multicast lock), shuts down an active Fusion runner, and destroys the session GameObject. `NetworkBoot.StopNetworked` is registered by `FusionNetworkBootstrap`; `MatchBootstrap.ExitToMenu`/`OnDestroy` invoke it; the network HUD has a `LEAVE MATCH` button calling `MatchBootstrap.ExitToMenu()`.
 
@@ -100,9 +100,9 @@
 
 ## 4. Match protocol and session flow
 
-### 4.1 Protocol (`MatchProtocol`, version 2)
+### 4.1 Protocol (`MatchProtocol`, version 3; snapshots v5)
 
-Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `KeyframeRequest`. Key flows:
+Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `KeyframeRequest`. Envelope version 3 adds a monotonic **input sequence** to `Input` and carries the server's **acknowledged input sequence** at the front of every `Keyframe`/`Delta` payload; `Welcome` also carries the assigned hero id. Snapshot codec version 5 adds replicated combatant velocity and jetpack thrust-delay (`JetpackSecondsSinceThrust`) so prediction replay and remote interpolation match the host. Older protocol/snapshot versions are rejected by the envelope/codec version checks. Key flows:
 
 1. **Host starts**
    - `MatchBootstrap.TryStartNetworkedMatch` resolves mode from `network.json`, launch request, or CLI:
@@ -113,20 +113,22 @@ Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `Ke
 
 2. **Client joins**
    - Client transport connects to host TCP address/port. On `Connected`, client sends `HeroSelect(localHeroId)`.
-   - On host `Connected` event, host registers peer in `_pendingJoins` with 1.5 s grace window for `HeroSelect`; upon HeroSelect (or grace timeout) it assigns a roster slot preferring requested hero, sends `Welcome(combatantId, tick)` and a forced keyframe.
-   - Client receives `Welcome` → sets `_localCombatantId` and marks connected/local combatant ready.
+   - On host `Connected` event, host registers peer in `_pendingJoins` with 1.5 s grace window for `HeroSelect`; upon HeroSelect (or grace timeout) it assigns a roster slot preferring requested hero, sends `Welcome(combatantId, tick, heroId)` and a forced keyframe.
+   - Client receives `Welcome` → sets `_localCombatantId`, builds/resets `ClientPrediction` from the assigned hero's catalog speed, seeds the 30 Hz input accumulator so the first input tick/prediction runs on the next frame, and marks connected/local combatant ready.
    - If requested hero is already taken, host reassigns if another matching slot is free; otherwise keeps fallback hero. If session full, host responds in status and does not assign.
 
 3. **Simulation loop (host)**
    - Fixed 30 Hz simulation ticks (accumulator, max 5 catch-up ticks/frame, delta clamped to 0.25 s).
    - For each combatant: use latest remote `InputCommand` if present; else local input for host's own combatant; else `SimpleBot.Decide(...)` (bots also fill disconnected/absent players).
-   - Host broadcasts snapshots at 20 Hz (`snapshotRate` clamped 5..30) as delta/keyframe frames; per-player broadcaster maintains baseline/ack state; forced keyframe every 3 s or on request/welcome.
+   - Host broadcasts snapshots at 20 Hz (`snapshotRate` clamped 5..30) as delta/keyframe frames; per-player broadcaster maintains baseline/ack state; each packet carries the highest input sequence applied for that peer's combatant (updated only after the simulation tick that consumed it completes); forced keyframe every 3 s or on request/welcome.
 
 4. **Client loop**
-   - Samples local input at 30 Hz, sends `MatchProtocol.EncodeInput(InputCommand)`; increments `InputPacketsSent`.
-   - Receives keyframes/deltas via `SnapshotReceiver`; applies to `_latestSnapshot`.
+   - Samples local input at 30 Hz, records a monotonic sequence and queues it in `ClientPrediction`, sends `MatchProtocol.EncodeInput(InputCommand, sequence)`; increments `InputPacketsSent`; immediately advances local prediction one fixed tick using the shared deterministic `CombatantMovement.Step` (same tuning/weapon move speed as host). While dead it still sends fresh sequenced input so the host does not replay stale movement on respawn, but does not queue predicted movement.
+   - Receives keyframes/deltas via `SnapshotReceiver`; applies to `_latestSnapshot`; ack sequence is only updated by applied keyframes/deltas (stale/rejected packets never move it).
+   - On each applied snapshot, `ClientPrediction.Reconcile` adopts the authoritative base, drops pending inputs with `Sequence <= ack`, replays remaining pending inputs from the snapshot base, and keeps the difference as a bounded decaying `RenderOffset` (max 1 m visual offset, exponential decay rate 12/s, immediate hard snap above 2.5 m or on death/respawn/assignment change). Pending queue capped at 90 inputs (3 s at 30 Hz).
+   - Remote combatants are pushed into per-id `RemoteInterpolationBuffer`s (4 samples, 0.15 s max velocity extrapolation, teleport snap above 8 m, wrapped-yaw interpolation); views evaluate them at an advancing render clock held ~1.5 ticks (~75 ms) behind the newest snapshot.
    - If `Receiver.NeedsKeyframe`, requests a keyframe at most once per second.
-   - No prediction: local view/camera is driven from `_localCombatantId` in the latest snapshot; camera interpolates/follows rendered snapshot position (`UpdateCamera`), not local input.
+   - Local view/camera use the predicted render position (`Position + RenderOffset`) and local aim yaw; remote views use interpolated positions/yaw. `Debug` HUD/telemetry expose pending count, replayed ticks, hard snaps and ack; `[ChaosDoom] client` telemetry log includes `ack`, `pred ...p ...r ...s`.
 
 5. **View sync and input/HUD**
    - `FusionMatchSession.SyncViews()` reconstructs primitive GameObjects for combatants/weapons/zones/projectiles/pickups from snapshot deltas; dead/removed entities destroyed; weapon flash timers etc. rendered locally.
@@ -137,8 +139,9 @@ Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `Ke
 ### 4.2 Validation and authority (VERIFIED)
 
 - Simulation runs only on host (`MatchSimulation`); clients receive snapshots and cannot advance match state.
-- `ServerValidation` in core provides movement/fire-rate/range/cooldown sanity checks; `FusionMatchSession` rejects input for a `CombatantId` not owned by the sender and validates `InputCommand` decoding through bounded codecs. (Existing core tests cover validation rules and protocol codecs.)
-- `InputCommand` fields are clamped by codec; host uses the parsed command for the sender's assigned combatant only.
+- `ServerValidation` in core provides movement/fire-rate/range/cooldown sanity checks; `FusionMatchSession` rejects input for a `CombatantId` not owned by the sender, sequences that are 0/duplicate/out-of-order/stale, and validates `InputCommand` decoding through bounded codecs. (Core tests cover validation rules and protocol codecs.)
+- `InputCommand` fields are clamped by codec; host uses the parsed command for the sender's assigned combatant only. Sequence/ack bookkeeping does not change simulation rules: `MatchSimulation` remains the sole authority, and client prediction replays only the deterministic movement subset (movement/jump/jetpack/status movement) — shots, abilities, damage and score come only from snapshots.
+- Test seam: `FusionMatchSession.ConfigureSimulatedNetwork(latencySeconds, jitterSeconds, reorder)` delays/jitters/reorders incoming LAN Data events on the local session clock (default off, zero cost in normal play) and exposes `SimulatedPacketsDelayed`/`SimulatedOutOfOrderPackets`, `Prediction`, `RenderTick`, `TryGetRenderedCombatant` for deterministic loopback tests.
 - LAN TCP is not authenticated/encrypted; a malicious device on the hotspot could inject valid-shaped packets for peers it impersonates only at TCP level if it could hijack connections; there is no account/identity layer. This is acceptable for a private hotspot prototype but must be documented for users; encryption/token validation is future work.
 
 ---
@@ -149,7 +152,7 @@ Message kinds include `Welcome`, `HeroSelect`, `Input`, `Keyframe`, `Delta`, `Ke
 - Host + up to 15 LAN peers (peer IDs 1..15) = 16 total endpoints; host occupies one slot as local player, so max remotes = `min(15, slotCapacity - 1)`.
 - `NetworkConfigData.DefaultMaxPlayers = 16` in `network.json`; clamped in `FusionMatchSession.Initialize`.
 - Host advertises `Math.Max(1, _playerCombatant.Count)` active players in discovery.
-- **VERIFIED on loopback/desktop:** Unity PlayMode 16-player FFA soak (`LanFfa_SixteenPlayersSoakDisconnectAndRejoin`, 3.02 s: 94 host ticks ≈31 Hz, 61 snapshots, 915 packets, 1440 remote inputs, 0 rejected, disconnect→bot takeover, rejoin reclaimed freed slot); headless `MatchSim` netcode reference 34.0 kbit/s per client (8 combatants). Windows standalone host+client two-process run replicated snapshots/inputs over the Wi-Fi interface.
+- **VERIFIED on loopback/desktop (latest runs after P0-4):** Unity PlayMode 16-player FFA soak (`LanFfa_SixteenPlayersSoakDisconnectAndRejoin`, 3.01 s: 96 host ticks ≈31 Hz, 61 snapshots, 915 packets, 206,790 bytes, 1440 remote inputs, 0 rejected, disconnect→bot takeover, rejoin reclaimed freed slot); headless `MatchSim --netcode` reference 44.5 kbit/s per client (8 combatants, keyframe 583 B, delta avg 257.4 B, 0 rejected, replay hash `0xE1973B8B` MATCH). Snapshot/input growth vs the pre-P0-4 numbers is from protocol v3 acks + v5 velocity/jetpack-timer fields. Windows standalone host+client two-process run (pre-P0-4 build) replicated snapshots/inputs over the Wi-Fi interface.
 - **UNVERIFIED:** actual 16-player CPU/bandwidth/GC behavior on Android; TCP per-peer snapshot copy and serialization cost at 20 Hz on phone; phone hotspot capacity and Wi-Fi stability.
 
 ---
@@ -167,7 +170,7 @@ Now:
 - Network HUD `LEAVE MATCH` invokes `MatchBootstrap.ExitToMenu()` (or `Shutdown()` if no match bootstrap exists), so the active `MainMenuBootstrap` sees its match object gone and rebuilds the menu.
 - `OnDestroy` also disposes the LAN transport if the object is destroyed directly (e.g., tests/app quit), and `StartSessionAsync` checks `_shutdownRequested` after `await StartGame` to avoid resurrecting a session shut down during connection.
 
-**Verification status:** verified in Unity PlayMode on 2026-12-31 — `LanLoopbackPlayModeTests` **7/7 passed**: loopback replication, shutdown/rehost, `NetworkBoot.StopNetworked`, `NetworkedMatch_ExitToMenuStopsSession`, network touch-input mapping, discovery probe reply (`LanHost_RepliesToDiscoveryProbeOnLoopback`), and 16-player FFA soak/disconnect/rejoin. Full Unity suites: EditMode 42/42, PlayMode 15 passed / 0 failed / 3 skipped (`[Explicit]` cloud tests).
+**Verification status:** verified in Unity PlayMode on 2026-12-31 — `LanLoopbackPlayModeTests` **8/8 passed**: loopback replication, shutdown/rehost, `NetworkBoot.StopNetworked`, `NetworkedMatch_ExitToMenuStopsSession`, network touch-input mapping, `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` (injected 50 ms latency + jitter, host reorders inputs; asserts prediction moves before ack, bounded smoothing, convergence after stop, intra-snapshot remote motion, and stale-input rejection), discovery probe reply (`LanHost_RepliesToDiscoveryProbeOnLoopback`), and 16-player FFA soak/disconnect/rejoin. Full Unity suites after P0-4: EditMode **42/42**, PlayMode **16 passed / 0 failed / 3 skipped** (19 total; skipped are `[Explicit]` Fusion cloud tests), core **396/396**. Android/WebGL/Windows builds were not rebuilt after P0-4.
 
 Also verified on desktop: a rebuilt Windows standalone host + client (separate processes) connected via manual IP over the machine's Wi-Fi interface (`192.168.8.148`), replicated inputs/snapshots (`players 2`, 202 snapshot packets, client 4 keyframes / 197 deltas), and answered a UDP broadcast discovery probe with a valid `CDLA` advertisement. This run exposed a startup ordering bug: `FusionNetworkBootstrap.Register` at `AfterSceneLoad` could run after `MatchBootstrap.Boot` checked `NetworkBoot.StartNetworked`, causing command-line/`network.json` LAN auto-start to fall back to offline. Fixed by registering at `BeforeSceneLoad`; Windows player rebuilt and re-tested.
 
@@ -192,7 +195,7 @@ Physical-device hotspot LAN, Android multicast lock, and two-phone play remain *
 - [ ] 8–16 player load on phone hotspot: frame time, CPU, GC, bandwidth, TCP buffering, reconnect/disconnect stability. (Loopback 16-player FFA soak/disconnect/rejoin passes; phone hotspot not yet.)
 - [ ] Touch controls and compact HUD in network mode on physical Android devices (input mapping passes Unity PlayMode; physical touch/HUD layout unverified).
 - [ ] Full offline-HUD parity, match-over screen and rematch flow in network mode (roadmap P0-5).
-- [ ] Client prediction/reconciliation and remote entity interpolation (not implemented).
+- [x] Client prediction/reconciliation and remote entity interpolation — implemented (protocol v3, snapshot v5), core `PredictionTests` + PlayMode loopback test with injected latency/jitter/reorder pass. **UNVERIFIED:** physical 2-phone comparison/feel, and prediction behavior under real Android Wi-Fi/hotspot timing.
 - [ ] Host migration/reconnect-after-drop (not implemented).
-- [ ] LAN wire compatibility across app versions (envelope has version 2, but no explicit reject/upgrade handshake path yet).
+- [ ] LAN wire compatibility across app versions (envelope version 3, snapshot v5; incompatible versions are rejected, but there is no explicit upgrade handshake; all peers must run the same app build).
 - [ ] Security hardening (encryption/auth/rate limiting) beyond input validation.

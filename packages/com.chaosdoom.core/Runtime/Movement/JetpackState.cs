@@ -22,6 +22,9 @@ namespace ChaosDoom.Core.Movement
         public bool IsEmpty => Fuel <= 0f;
         public float NormalizedFuel => Capacity <= 0f ? 0f : Fuel / Capacity;
 
+        /// <summary>Seconds since the last thrust tick; drives regen delay after snapshots.</summary>
+        public float SecondsSinceThrust => _secondsSinceThrust;
+
         private float _secondsSinceThrust;
 
         public JetpackState(
@@ -90,5 +93,20 @@ namespace ChaosDoom.Core.Movement
         }
 
         public void Reset() => Fuel = Capacity;
+
+        /// <summary>
+        /// Restores replicated prediction state from an authoritative snapshot.
+        /// </summary>
+        public void Restore(float fuel, float secondsSinceThrust)
+        {
+            if (float.IsNaN(secondsSinceThrust) || float.IsInfinity(secondsSinceThrust) || secondsSinceThrust < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(secondsSinceThrust));
+            }
+
+            Fuel = Math.Clamp(fuel, 0f, Capacity);
+            _secondsSinceThrust = secondsSinceThrust;
+            IsThrusting = false;
+        }
     }
 }

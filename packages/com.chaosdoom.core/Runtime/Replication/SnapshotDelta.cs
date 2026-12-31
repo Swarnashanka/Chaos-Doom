@@ -294,6 +294,13 @@ namespace ChaosDoom.Core.Replication
                 changed |= SnapshotField.Position;
             }
 
+            if (SnapshotQuantization.Position(a.Velocity.X) != SnapshotQuantization.Position(b.Velocity.X)
+                || SnapshotQuantization.Position(a.Velocity.Y) != SnapshotQuantization.Position(b.Velocity.Y)
+                || SnapshotQuantization.Position(a.Velocity.Z) != SnapshotQuantization.Position(b.Velocity.Z))
+            {
+                changed |= SnapshotField.Velocity;
+            }
+
             if (SnapshotQuantization.Yaw(a.YawDegrees) != SnapshotQuantization.Yaw(b.YawDegrees))
             {
                 changed |= SnapshotField.Yaw;
@@ -331,7 +338,8 @@ namespace ChaosDoom.Core.Replication
                 changed |= SnapshotField.Ultimate;
             }
 
-            if (SnapshotQuantization.Normalized(a.JetpackNormalized) != SnapshotQuantization.Normalized(b.JetpackNormalized))
+            if (SnapshotQuantization.Normalized(a.JetpackNormalized) != SnapshotQuantization.Normalized(b.JetpackNormalized)
+                || SnapshotQuantization.Ticks(a.JetpackSecondsSinceThrust) != SnapshotQuantization.Ticks(b.JetpackSecondsSinceThrust))
             {
                 changed |= SnapshotField.Jetpack;
             }
@@ -516,6 +524,7 @@ namespace ChaosDoom.Core.Replication
         private static void WriteChangedFields(SnapshotWriter writer, SnapshotField changed, CombatantSnapshot value)
         {
             if ((changed & SnapshotField.Position) != 0) SnapshotCodec.WritePosition(writer, value.Position);
+            if ((changed & SnapshotField.Velocity) != 0) SnapshotCodec.WritePosition(writer, value.Velocity);
             if ((changed & SnapshotField.Yaw) != 0) writer.WriteByte((byte)SnapshotQuantization.Yaw(value.YawDegrees));
             if ((changed & SnapshotField.Pitch) != 0) writer.WriteByte((byte)(SnapshotQuantization.Pitch(value.PitchDegrees) + 90));
             if ((changed & SnapshotField.Health) != 0) writer.WriteVarUInt((uint)SnapshotQuantization.Health(value.Health));
@@ -531,7 +540,11 @@ namespace ChaosDoom.Core.Replication
             if ((changed & SnapshotField.Kills) != 0) writer.WriteVarUInt((uint)value.Kills);
             if ((changed & SnapshotField.Deaths) != 0) writer.WriteVarUInt((uint)value.Deaths);
             if ((changed & SnapshotField.Ultimate) != 0) writer.WriteByte((byte)SnapshotQuantization.Normalized(value.UltimateNormalized));
-            if ((changed & SnapshotField.Jetpack) != 0) writer.WriteByte((byte)SnapshotQuantization.Normalized(value.JetpackNormalized));
+            if ((changed & SnapshotField.Jetpack) != 0)
+            {
+                writer.WriteByte((byte)SnapshotQuantization.Normalized(value.JetpackNormalized));
+                writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.JetpackSecondsSinceThrust));
+            }
             if ((changed & SnapshotField.Grounded) != 0) writer.WriteByte(value.IsGrounded ? (byte)1 : (byte)0);
             if ((changed & SnapshotField.Protection) != 0) writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.ProtectionRemaining));
             if ((changed & SnapshotField.Respawn) != 0) writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(value.RespawnRemaining));
@@ -574,6 +587,7 @@ namespace ChaosDoom.Core.Replication
         {
             var value = new CombatantSnapshot();
             if ((changed & SnapshotField.Position) != 0) value.Position = SnapshotCodec.ReadPosition(reader);
+            if ((changed & SnapshotField.Velocity) != 0) value.Velocity = SnapshotCodec.ReadPosition(reader);
             if ((changed & SnapshotField.Yaw) != 0) value.YawDegrees = SnapshotQuantization.DequantizeYaw(reader.ReadByte());
             if ((changed & SnapshotField.Pitch) != 0) value.PitchDegrees = SnapshotQuantization.DequantizePitch(reader.ReadByte() - 90);
             if ((changed & SnapshotField.Health) != 0) value.Health = SnapshotQuantization.DequantizeHealth((int)reader.ReadVarUInt());
@@ -589,7 +603,11 @@ namespace ChaosDoom.Core.Replication
             if ((changed & SnapshotField.Kills) != 0) value.Kills = (int)reader.ReadVarUInt();
             if ((changed & SnapshotField.Deaths) != 0) value.Deaths = (int)reader.ReadVarUInt();
             if ((changed & SnapshotField.Ultimate) != 0) value.UltimateNormalized = SnapshotQuantization.DequantizeNormalized(reader.ReadByte());
-            if ((changed & SnapshotField.Jetpack) != 0) value.JetpackNormalized = SnapshotQuantization.DequantizeNormalized(reader.ReadByte());
+            if ((changed & SnapshotField.Jetpack) != 0)
+            {
+                value.JetpackNormalized = SnapshotQuantization.DequantizeNormalized(reader.ReadByte());
+                value.JetpackSecondsSinceThrust = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
+            }
             if ((changed & SnapshotField.Grounded) != 0) value.IsGrounded = reader.ReadByte() != 0;
             if ((changed & SnapshotField.Protection) != 0) value.ProtectionRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
             if ((changed & SnapshotField.Respawn) != 0) value.RespawnRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt());
@@ -643,6 +661,7 @@ namespace ChaosDoom.Core.Replication
         private static void ApplyFields(CombatantSnapshot target, SnapshotField changed, CombatantSnapshot value)
         {
             if ((changed & SnapshotField.Position) != 0) target.Position = value.Position;
+            if ((changed & SnapshotField.Velocity) != 0) target.Velocity = value.Velocity;
             if ((changed & SnapshotField.Yaw) != 0) target.YawDegrees = value.YawDegrees;
             if ((changed & SnapshotField.Pitch) != 0) target.PitchDegrees = value.PitchDegrees;
             if ((changed & SnapshotField.Health) != 0) target.Health = value.Health;
@@ -658,7 +677,11 @@ namespace ChaosDoom.Core.Replication
             if ((changed & SnapshotField.Kills) != 0) target.Kills = value.Kills;
             if ((changed & SnapshotField.Deaths) != 0) target.Deaths = value.Deaths;
             if ((changed & SnapshotField.Ultimate) != 0) target.UltimateNormalized = value.UltimateNormalized;
-            if ((changed & SnapshotField.Jetpack) != 0) target.JetpackNormalized = value.JetpackNormalized;
+            if ((changed & SnapshotField.Jetpack) != 0)
+            {
+                target.JetpackNormalized = value.JetpackNormalized;
+                target.JetpackSecondsSinceThrust = value.JetpackSecondsSinceThrust;
+            }
             if ((changed & SnapshotField.Grounded) != 0) target.IsGrounded = value.IsGrounded;
             if ((changed & SnapshotField.Protection) != 0) target.ProtectionRemaining = value.ProtectionRemaining;
             if ((changed & SnapshotField.Respawn) != 0) target.RespawnRemaining = value.RespawnRemaining;

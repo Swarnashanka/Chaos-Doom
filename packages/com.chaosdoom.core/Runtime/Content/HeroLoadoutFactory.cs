@@ -54,9 +54,7 @@ namespace ChaosDoom.Core.Content
                     "Hitscan" when dto.Rpm <= 200f => 1.2f,
                     _ => 4.5f
                 };
-            float moveSpeed = dto.MoveSpeedMultiplier > 0f
-                ? dto.MoveSpeedMultiplier
-                : dto.Rpm >= 700f ? 1.05f : 1f;
+            float moveSpeed = MoveSpeedMultiplier(dto);
 
             return new WeaponState(
                 dto.Id,
@@ -79,6 +77,19 @@ namespace ChaosDoom.Core.Content
                 projectileSpeed: dto.ProjectileSpeed,
                 bounceCount: dto.BounceCount,
                 knockback: dto.Knockback);
+        }
+
+        /// <summary>
+        /// Explicit catalog multiplier, or the same RPM-derived default the
+        /// authoritative WeaponState uses. Clients need this to predict movement
+        /// speed from a replicated weapon id without building full weapon state.
+        /// </summary>
+        public static float MoveSpeedMultiplier(WeaponEntryData dto)
+        {
+            if (dto is null) throw new ArgumentNullException(nameof(dto));
+            return dto.MoveSpeedMultiplier > 0f
+                ? dto.MoveSpeedMultiplier
+                : dto.Rpm >= 700f ? 1.05f : 1f;
         }
 
         /// <summary>

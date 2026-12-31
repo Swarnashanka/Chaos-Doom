@@ -405,6 +405,78 @@ public sealed class ReplicationTests
     }
 
     [Fact]
+    public void Snapshot_CarriesVelocityAndJetpackThrustDelay()
+    {
+        var sim = new MatchSimulation(seed: 63, scoreLimit: 30);
+        CombatantState combatant = TestCombatant.Create(
+            1,
+            TdmMatch.TeamA,
+            new Vec3(0f, 0f, 0f),
+            speed: 6.5f);
+        sim.AddCombatant(combatant);
+
+        sim.Tick(new[]
+        {
+            new InputCommand(1, 0f, 1f, 0f, 0f, jump: true, jetpack: true)
+        });
+        for (int i = 0; i < 4; i++)
+        {
+            sim.Tick(new[] { new InputCommand(1, 0.5f, 0f, 90f, 0f, jetpack: true) });
+        }
+
+        MatchSnapshot before = SnapshotCapture.From(sim);
+        CombatantSnapshot beforeCombatant = before.Find(1)!;
+        Assert.Equal(combatant.Velocity.X, beforeCombatant.Velocity.X, 3);
+        Assert.Equal(combatant.Velocity.Y, beforeCombatant.Velocity.Y, 3);
+        Assert.Equal(combatant.Velocity.Z, beforeCombatant.Velocity.Z, 3);
+        Assert.Equal(combatant.Jetpack.SecondsSinceThrust, beforeCombatant.JetpackSecondsSinceThrust, 3);
+
+        // Releasing thrust while airborne leaves velocity non-zero, fuel below
+        // full, and a growing regen delay that prediction must reproduce.
+        for (int i = 0; i < 3; i++)
+        {
+            sim.Tick(new[] { new InputCommand(1, 0.5f, 0f, 90f, 0f) });
+        }
+
+        MatchSnapshot current = SnapshotCapture.From(sim);
+        CombatantSnapshot captured = current.Find(1)!;
+        Assert.True(captured.Velocity.SqrMagnitude > 0.01f);
+        Assert.Equal(combatant.Velocity.X, captured.Velocity.X, 3);
+        Assert.Equal(combatant.Velocity.Y, captured.Velocity.Y, 3);
+        Assert.Equal(combatant.Velocity.Z, captured.Velocity.Z, 3);
+        Assert.Equal(0.1f, captured.JetpackSecondsSinceThrust, 2);
+        Assert.Equal(combatant.Jetpack.NormalizedFuel, captured.JetpackNormalized, 3);
+        Assert.Equal(combatant.IsGrounded, captured.IsGrounded);
+
+        MatchSnapshot decodedSnapshot = SnapshotCodec.Decode(SnapshotCodec.Encode(current));
+        CombatantSnapshot decoded = decodedSnapshot.Find(1)!;
+        Assert.InRange(MathF.Abs(captured.Velocity.X - decoded.Velocity.X), 0f, 0.011f);
+        Assert.InRange(MathF.Abs(captured.Velocity.Y - decoded.Velocity.Y), 0f, 0.011f);
+        Assert.InRange(MathF.Abs(captured.Velocity.Z - decoded.Velocity.Z), 0f, 0.011f);
+        Assert.InRange(
+            MathF.Abs(captured.JetpackSecondsSinceThrust - decoded.JetpackSecondsSinceThrust),
+            0f,
+            1f / 30f + 1e-3f);
+        Assert.Equal(captured.IsGrounded, decoded.IsGrounded);
+
+        MatchSnapshotDelta delta = SnapshotDelta.Compute(before, current);
+        CombatantDelta? change = null;
+        for (int i = 0; i < delta.Changes.Count; i++)
+        {
+            if (delta.Changes[i].Id == 1) change = delta.Changes[i];
+        }
+
+        Assert.NotNull(change);
+        Assert.True((change!.Changed & SnapshotField.Velocity) != 0);
+        Assert.True((change.Changed & SnapshotField.Jetpack) != 0);
+
+        MatchSnapshot rebuilt = SnapshotDelta.Apply(
+            before,
+            SnapshotDelta.Decode(SnapshotDelta.Encode(delta)));
+        Assert.Equal(SnapshotCodec.Encode(current), SnapshotCodec.Encode(rebuilt));
+    }
+
+    [Fact]
     public void InputLog_RoundTripsAndReplaysDeterministically()
     {
         MatchSimulation original = CreateSimulation(seed: 13);

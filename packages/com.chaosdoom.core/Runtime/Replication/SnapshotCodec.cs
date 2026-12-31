@@ -59,7 +59,7 @@ namespace ChaosDoom.Core.Replication
     /// </summary>
     public static class SnapshotCodec
     {
-        public const byte Version = 4;
+        public const byte Version = 5;
 
         public static byte[] Encode(MatchSnapshot snapshot)
         {
@@ -130,6 +130,7 @@ namespace ChaosDoom.Core.Replication
             writer.WriteVarUInt((uint)combatant.Id);
             writer.WriteVarUInt((uint)combatant.Team);
             WritePosition(writer, combatant.Position);
+            WritePosition(writer, combatant.Velocity);
             writer.WriteByte((byte)SnapshotQuantization.Yaw(combatant.YawDegrees));
             writer.WriteByte((byte)(SnapshotQuantization.Pitch(combatant.PitchDegrees) + 90));
             writer.WriteVarUInt((uint)SnapshotQuantization.Health(combatant.Health));
@@ -142,6 +143,7 @@ namespace ChaosDoom.Core.Replication
             writer.WriteVarUInt((uint)combatant.Deaths);
             writer.WriteByte((byte)SnapshotQuantization.Normalized(combatant.UltimateNormalized));
             writer.WriteByte((byte)SnapshotQuantization.Normalized(combatant.JetpackNormalized));
+            writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.JetpackSecondsSinceThrust));
             writer.WriteByte(combatant.IsGrounded ? (byte)1 : (byte)0);
             writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.ProtectionRemaining));
             writer.WriteVarUInt((uint)SnapshotQuantization.Ticks(combatant.RespawnRemaining));
@@ -172,6 +174,7 @@ namespace ChaosDoom.Core.Replication
                 Id = (int)reader.ReadVarUInt(),
                 Team = (int)reader.ReadVarUInt(),
                 Position = ReadPosition(reader),
+                Velocity = ReadPosition(reader),
                 YawDegrees = SnapshotQuantization.DequantizeYaw(reader.ReadByte()),
                 PitchDegrees = SnapshotQuantization.DequantizePitch(reader.ReadByte() - 90),
                 Health = SnapshotQuantization.DequantizeHealth((int)reader.ReadVarUInt()),
@@ -184,6 +187,7 @@ namespace ChaosDoom.Core.Replication
                 Deaths = (int)reader.ReadVarUInt(),
                 UltimateNormalized = SnapshotQuantization.DequantizeNormalized(reader.ReadByte()),
                 JetpackNormalized = SnapshotQuantization.DequantizeNormalized(reader.ReadByte()),
+                JetpackSecondsSinceThrust = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
                 IsGrounded = reader.ReadByte() != 0,
                 ProtectionRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
                 RespawnRemaining = SnapshotQuantization.DequantizeTicks((int)reader.ReadVarUInt()),
@@ -581,6 +585,14 @@ namespace ChaosDoom.Core.Replication
             WriteVarUInt((uint)((value << 1) ^ (value >> 31)));
         }
 
+        internal void WriteBytes(byte[] data, int offset, int count)
+        {
+            if (count <= 0) return;
+            EnsureCapacity(count);
+            Buffer.BlockCopy(data, offset, _buffer, _length, count);
+            _length += count;
+        }
+
         public void WriteString(string? value)
         {
             if (string.IsNullOrEmpty(value))
@@ -714,6 +726,16 @@ namespace ChaosDoom.Core.Replication
             {
                 throw new FormatException("Packet has trailing data.");
             }
+        }
+
+        /// <summary>Returns an unread suffix (used to hand a wrapped snapshot to its codec).</summary>
+        public byte[] ReadRemainingBytes()
+        {
+            int count = _data.Length - _offset;
+            var result = new byte[count];
+            Buffer.BlockCopy(_data, _offset, result, 0, count);
+            _offset = _data.Length;
+            return result;
         }
     }
 }

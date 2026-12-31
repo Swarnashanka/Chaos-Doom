@@ -1,8 +1,8 @@
 # Validation Report
 
 **Date:** 2026-12-31  
-**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), and the follow-up verification pass (Android/WebGL/Windows rebuilds, two-process LAN, discovery broadcast, 16-player loopback soak).
-**Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`.
+**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), and the follow-up verification pass (Android/WebGL/Windows rebuilds, two-process LAN, discovery broadcast, 16-player loopback soak).
+**Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`. Builds listed in §2.5 were produced **before P0-4** and were not rebuilt after it.
 
 ---
 
@@ -23,11 +23,15 @@ Command:
 ```powershell
 dotnet test tests\ChaosDoom.Core.Tests\ChaosDoom.Core.Tests.csproj --nologo --verbosity minimal
 ```
-Result:
+Result (verification pass, before P0-4):
 ```
 Passed!  - Failed:     0, Passed:   382, Skipped:     0, Total:   382, Duration: 421 ms - ChaosDoom.Core.Tests.dll (net10.0)
 ```
-(Re-run after all code changes in the verification pass; no core files were modified, 382/382 passed.)
+Latest result (after P0-4, command `dotnet test tests/ChaosDoom.Core.Tests --no-restore`):
+```
+Passed!  - Failed:     0, Passed:   396, Skipped:     0, Total:   396, Duration: 269 ms - ChaosDoom.Core.Tests.dll (net10.0)
+```
+P0-4 added 11 `PredictionTests` (movement parity with authoritative host over 120 ticks, replay/ack pruning, jetpack/status replay, bounded smoothed correction, death/respawn hard snap, bounded pending queue, reassign monotonic sequence, remote interpolation + wrapped yaw, extrapolation cap + teleport snap, pinned deterministic replay hash `0xB94E9BDD`) plus sequenced input/ack protocol tests, snapshot v5 velocity/jetpack-timer tests, and weapon move-speed multiplier coverage.
 
 ### 2.2 Unity EditMode / PlayMode test execution — PASSED (after license recovery)
 
@@ -40,11 +44,14 @@ Commands:
 ```
 
 Results (XML written under `game/` because Unity resolves relative paths from `projectPath`; logs written to the repo root; both `unity-*.xml` and `unity-*.log` are gitignored):
-- **EditMode:** `total=42 passed=42 failed=0 skipped=0 result=Passed` (re-run after verification-pass changes, same result).
-- **PlayMode:** first full run `total=16 passed=12 failed=1 skipped=3`; after fixing the test below, `total=16 passed=13 failed=0 skipped=3 result=Passed`. After the verification pass added 2 tests and the `FusionNetworkBootstrap` bootstrap-ordering fix below, final run: `total=18 passed=15 failed=0 skipped=3 result=Passed`.
-  - The 3 skipped tests are the pre-existing `[Explicit]` Photon Fusion cloud tests in `FusionConnectionPlayModeTests`.
-  - All 7 `LanLoopbackPlayModeTests` passed: loopback replication, shutdown + same-port rehost, `NetworkBoot.StopNetworked`, networked `MatchBootstrap.ExitToMenu()`, `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`, `LanHost_RepliesToDiscoveryProbeOnLoopback`, and `LanFfa_SixteenPlayersSoakDisconnectAndRejoin`.
-  - All 8 `MatchBootstrapPlayModeTests` passed after fixing `MainMenu_StartsSoloMatchPausesAndReturnsToMenu`: P0-1 made `MatchBootstrap.ExitToMenu()` public, while that test still looked it up with `BindingFlags.NonPublic` and asserted non-null. The test now calls `match.ExitToMenu()` directly.
+- **Latest after P0-4** (`-testResults unity-playmode-p04.xml` / `unity-editmode-p04.xml`):
+  - **PlayMode:** `result=Passed total=19 passed=16 failed=0 skipped=3 duration=10.17 s`; the new `ChaosDoom.Tests.LanLoopbackPlayModeTests.LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` passed in 1.52 s at desktop frame rate. 16-player FFA soak line: `[LanLoadTest] 16-player FFA soak 3.01s: hostTicks=96 frames=152 snapshots=61 packets=915 bytes=206790 remoteInputs=1440 rejected=0`.
+  - **EditMode:** `result=Passed total=42 passed=42 failed=0 skipped=0`.
+  - The 3 skipped tests remain the pre-existing `[Explicit]` Photon Fusion cloud tests in `FusionConnectionPlayModeTests`.
+- Prior verification-pass run: **EditMode** `42/42`; **PlayMode** first `total=16 passed=12 failed=1 skipped=3`; after fixing `MainMenu_StartsSoloMatchPausesAndReturnsToMenu`, `13 passed, 0 failed, 3 skipped`; after adding discovery + 16-player soak tests, `total=18 passed=15 failed=0 skipped=3 result=Passed` (7 `LanLoopbackPlayModeTests`, 8 `MatchBootstrapPlayModeTests`, 3 explicit cloud skips).
+  - All 8 `LanLoopbackPlayModeTests` now pass after P0-4: loopback replication, shutdown + same-port rehost, `NetworkBoot.StopNetworked`, networked `MatchBootstrap.ExitToMenu()`, `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`, `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder`, `LanHost_RepliesToDiscoveryProbeOnLoopback`, and `LanFfa_SixteenPlayersSoakDisconnectAndRejoin`.
+  - All 8 `MatchBootstrapPlayModeTests` pass (the stale reflection lookup for now-public `MatchBootstrap.ExitToMenu()` was fixed to call `match.ExitToMenu()` directly).
+  - P0-4 prediction loopback test details: host + client over 127.0.0.1 with host input delay 50 ms + 30 ms jitter + reorder every 7th packet (+80 ms), client snapshot delay 50 ms + 20 ms jitter; asserts local `Prediction.Position` moves >5 cm before any post-move input is acknowledged, replays pending inputs on reconciliation, keeps `MaxSmoothedCorrection` within `MaxVisualOffset` (1 m), injects real out-of-order deliveries (`SimulatedOutOfOrderPackets > 0`) and host rejects stale sequences (`RejectedInputs > 0` while valid inputs continue), converges to host authoritative position (<0.25 m) and decays render offset (<0.15 m) after movement stops, applies both keyframes and deltas, and observes a remote combatant view moving between 20 Hz snapshots (`TryGetRenderedCombatant` changes while latest snapshot tick is unchanged).
 - Historical pre-change Unity results (now superseded by the runs above):
   - `unity-editmode.xml` (2026-12-28): 40 passed, 0 failed, 0 skipped.
   - `unity-playmode.xml` (2026-12-28): 9 passed, 0 failed, 3 skipped.
@@ -61,13 +68,13 @@ While Unity licensing was blocked, a temporary .NET SDK project outside the repo
 
 against Unity `6000.6.12f1` managed assemblies, `ChaosDoom.Core.dll`, Fusion DLLs, PlayFab, Newtonsoft.Json, uGUI, NUnit and `UnityEngine.TestRunner`.
 
-Result:
+Result (re-run after P0-4, with the check project's `ChaosDoom.Core.dll` reference pointed at the freshly built `src/ChaosDoom.Core/bin/Debug/netstandard2.1/ChaosDoom.Core.dll`):
 ```
 Build succeeded.
     0 Warning(s)
     0 Error(s)
 ```
-This proves syntactically/type-wise the modified runtime/networking scripts and newly added PlayMode tests compile against the referenced Unity 6000.6.12f1/Fusion assemblies. It does **not** prove Unity serialization/import, PlayMode runtime behavior, Android build, or device behavior.
+First P0-4 compile-check attempt caught missing `ChaosDoom.Core.Numerics`/`Replication` usings in the new PlayMode test; fixed, then build succeeded. This proves syntactically/type-wise the modified runtime/networking scripts and newly added PlayMode tests compile against the referenced Unity 6000.6.12f1/Fusion assemblies. It does **not** prove Unity serialization/import, PlayMode runtime behavior, Android build, or device behavior.
 
 ### 2.4 Static/evidence checks — PASSED (observed)
 
@@ -102,14 +109,16 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 
 **16-player FFA loopback soak, disconnect/bot takeover, rejoin — PASSED (PlayMode)**
 - New `LanFfa_SixteenPlayersSoakDisconnectAndRejoin` test: host + 15 loopback LAN clients all connect in `mode.ffa` `MaxPlayers=16`; every client receives a unique combatant slot; 3 s soak; then one client disconnects and a fresh client rejoins on the same port.
-- Measured log line: `[LanLoadTest] 16-player FFA soak 3.02s: hostTicks=94 frames=179 snapshots=61 packets=915 bytes=157335 remoteInputs=1440 rejected=0`.
+- Measured log line (verification pass): `[LanLoadTest] 16-player FFA soak 3.02s: hostTicks=94 frames=179 snapshots=61 packets=915 bytes=157335 remoteInputs=1440 rejected=0`. After P0-4 (protocol v3 acks + snapshot v5 velocity/jetpack timer): `[LanLoadTest] 16-player FFA soak 3.01s: hostTicks=96 frames=152 snapshots=61 packets=915 bytes=206790 remoteInputs=1440 rejected=0` — all 1440 valid sequenced inputs accepted, 0 rejected.
 - Assertions passed: host ticked (~31 Hz), captured/broadcast snapshots, received remote inputs (0 rejected), every client received keyframes/deltas/own combatant, host dropped to 15 players and kept simulating after disconnect (bot takeover), and the rejoining client reclaimed the freed combatant slot and received a snapshot. Test duration 3.6 s.
 - Also added `LanHost_RepliesToDiscoveryProbeOnLoopback` (sent UDP discovery request to loopback discovery port and validated the decoded advertisement: `mode.tdm`, TCP port, maxPlayers 4, players 1, session name).
 - New read-only diagnostic property: `FusionMatchSession.ConnectedPlayers` (wraps existing `ConnectedPlayerCount`) used by the tests.
 
 **Headless simulation/network reference (desktop, not on-device performance)**
-- `dotnet run --project tools/MatchSim -c Release -- --netcode` output: 7,245 ticks (241.5 s), keyframe snapshot 551 B (8 combatants), delta snapshot avg 192.1 B / median 182 B / p95 333 B / peak 522 B; at 20 Hz one client: keyframe avg 659 B, delta avg 204.8 B / median 196 B / p95 354 B / peak 525 B, bandwidth 4,246 B/s (34.0 kbit/s) per client; receiver 80 keyframes / 4,750 deltas / 0 rejected; reassembly MATCH; replay hash `0xE1973B8B` MATCH.
-- These are desktop/.NET numbers; Android CPU/GC/thermal/battery and 16-player phone-hotspot bandwidth remain **UNVERIFIED**.
+- Verification-pass run (before P0-4): 7,245 ticks (241.5 s), keyframe snapshot 551 B (8 combatants), delta snapshot avg 192.1 B / median 182 B / p95 333 B / peak 522 B; at 20 Hz one client: keyframe avg 659 B, delta avg 204.8 B / median 196 B / p95 354 B / peak 525 B, bandwidth 4,246 B/s (34.0 kbit/s) per client; receiver 80 keyframes / 4,750 deltas / 0 rejected; reassembly MATCH; replay hash `0xE1973B8B` MATCH.
+- Re-run after P0-4 (`dotnet run --project tools/MatchSim -c Release -- --netcode`): 7,245 ticks (241.5 s); keyframe snapshot **583 B** (8 combatants, includes velocity + jetpack thrust-delay); delta snapshot avg **257.4 B** / median 245 B / p95 397 B / peak 587 B; 4,830 network packets at 20 Hz for one client: keyframe 714 B avg over 80 packets, delta avg 271.1 B / median 263 B / p95 419 B / peak 591 B; bandwidth **5,568 B/s (44.5 kbit/s) per client**; receiver 80 keyframes / 4,750 deltas / **0 rejected**; reassembly tick 7,245 / last sent 7,245 **MATCH**; input log 1,316,951 bytes; replay hash **`0xE1973B8B` (live `0xE1973B8B`) MATCH** — movement extraction + snapshot v5 did not alter authoritative simulation results. The bandwidth increase vs the pre-P0-4 run is the replicated velocity/jetpack-timer fields and ack sequence.
+- `dotnet run --project tools/MatchSim -c Release -- --count 100` (sanity): average duration 215.7 s, median 216.0 s, shortest/longest 178.0/250.5 s, close matches 61%, 0% hit 6:00 limit, team A/B/draw 53%/47%/0% — unchanged.
+- These are desktop/.NET numbers; Android CPU/GC/thermal/battery, 2-device prediction feel and 16-player phone-hotspot bandwidth remain **UNVERIFIED**.
 
 **Environment limits for remaining device checks**
 - `adb devices -l` (Unity-bundled Android SDK platform-tools): no devices attached.
@@ -162,28 +171,55 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
 - No core files changed in the verification pass; `ChaosDoom.Runtime` still does not reference `Fusion.Unity`/`ChaosDoom.Networking`.
 - `LanLoopbackPlayModeTests` file changes were compile-verified by Unity batchmode (the first attempt had `UdpClient.Send(byte[], int, IPAddress, int)` overload error; fixed to `Send(request, length, "127.0.0.1", port)` before tests ran).
 
+### 3.4 P0-4 — client-side prediction, reconciliation, remote interpolation
+
+| File | Change |
+|---|---|
+| `packages/com.chaosdoom.core/Runtime/Movement/CombatantMovement.cs` (new + `.meta`) | Extracted the deterministic movement step (`MovementTuning`, `MovementBody`, `CombatantMovement.Step`, `CreateTuning`) shared by authoritative `CombatantState.UpdateMovement` and client prediction; no RNG/Unity/allocation. |
+| `packages/com.chaosdoom.core/Runtime/Prediction/ClientPrediction.cs` (new + folder `.meta`) | Monotonic input sequence allocation/recording (90-input bounded pending queue), shared-step prediction, reconciliation from authoritative `CombatantSnapshot` (ack pruning, replay of unacked inputs, bounded visual correction offset 1 m + 12/s decay, 2.5 m hard snap, death/respawn/first-base hard snap), `Reassign` preserving sequence monotonicity, telemetry counters. |
+| `packages/com.chaosdoom.core/Runtime/Prediction/RemoteInterpolationBuffer.cs` (new + `.meta`) | Per-combatant 4-sample snapshot history; strips duplicate/out-of-order ticks; linear position/velocity interpolation and wrapped yaw interpolation; max 0.15 s extrapolation; 8 m teleport/respawn snap. |
+| `packages/com.chaosdoom.core/Runtime/Movement/JetpackState.cs` | Exposed `SecondsSinceThrust`; added `Restore(fuel, secondsSinceThrust)` for snapshot-backed prediction. |
+| `packages/com.chaosdoom.core/Runtime/Replication/SnapshotTypes.cs`, `SnapshotCodec.cs`, `SnapshotDelta.cs`, `SnapshotCapture.cs` | Snapshot codec **v5** adds `CombatantSnapshot.Velocity` and `JetpackSecondsSinceThrust` (with `SnapshotField.Velocity = 1u<<22`, `Removed = 1u<<23`); captured, quantized, delta-encoded and applied. |
+| `packages/com.chaosdoom.core/Runtime/Replication/MatchProtocol.cs` | Protocol **v3**: `EncodeInput/ReadSequencedInput` with sequence, `EncodeKeyframe/EncodeDelta` + `ReadKeyframePacket/ReadDeltaPacket` carrying server ack, `Welcome` carries hero id; legacy v2 envelopes rejected. Added `SnapshotWriter.WriteBytes`/`SnapshotReader.ReadRemainingBytes`. |
+| `packages/com.chaosdoom.core/Runtime/Replication/SnapshotBroadcaster.cs`, `SnapshotReceiver.cs` | Broadcaster passes per-player ack into keyframe/delta; receiver exposes `CurrentAckSequence`, updated only when a packet is applied, reset in `Reset()`. |
+| `packages/com.chaosdoom.core/Runtime/Simulation/CombatantState.cs`, `Content/HeroLoadoutFactory.cs` | `CombatantState` delegates movement to `CombatantMovement.Step` (behavior-preserving, verified by unchanged `MatchSim` replay hash `0xE1973B8B` and pinned core hash `0xB94E9BDD`); exposes default movement constants; `HeroLoadoutFactory.MoveSpeedMultiplier(WeaponEntryData)` shared with client prediction. |
+| `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs` | Retains hero/weapon catalogs; host validates sequenced inputs (wrong combatant, sequence 0, duplicate/stale/out-of-order rejected + counted; cleans up on leave/reassign) and acks only sequences consumed by a completed tick; sends hero id in Welcome; client builds `ClientPrediction` from assigned hero speed, records+sends sequenced inputs and predicts immediately (first tick seeded on Welcome), reconciles only on applied snapshots using receiver ack and replicated weapon multiplier, decays render offset per frame; remote combatants fed into `RemoteInterpolationBuffer` and evaluated at an advancing render clock (~75 ms behind newest snapshot); local view/camera use predicted render position; HUD/telemetry show ack/pending/hard snaps; added `ConfigureSimulatedNetwork(latency, jitter, reorder)` test seam (default off) + `Prediction`, `RenderTick`, `SimulatedPacketsDelayed`, `SimulatedOutOfOrderPackets`, `TryGetRenderedCombatant` accessors. |
+| `tests/ChaosDoom.Core.Tests/PredictionTests.cs` (new), `NetworkProtocolTests.cs`, `ReplicationTests.cs`, `WeaponStateTests.cs` | 11 new prediction/interpolation/deterministic-replay tests; sequenced input + snapshot ack round-trip, broadcaster/receiver ack propagation/stale rejection, protocol v2 rejection; snapshot velocity/jetpack-timer replication; weapon multiplier helper coverage. |
+| `game/Assets/_Project/Tests/PlayMode/LanLoopbackPlayModeTests.cs` | Added `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` using the simulated network seam and diagnostics. |
+
+**P0-4 review notes**
+- Host authority is unchanged: `MatchSimulation` still runs only on host; prediction replays only deterministic movement/jump/jetpack/status movement; shots, abilities, damage and score come from snapshots.
+- Ack semantics: host updates per-combatant applied ack only after `TickServerOnce` completes; snapshot packets carry that ack. Client `SnapshotReceiver` updates `CurrentAckSequence` only on applied keyframes/deltas (never on stale/rejected packets), and `Reconcile` ignores non-newer ticks.
+- Prediction is bounded: pending queue 90 inputs, visual offset capped at 1 m and decays at 12/s, large errors (>2.5 m) and death/respawn/assignment changes hard-snap; no per-tick core allocations added.
+- Remote interpolation resets history on >8 m jumps (respawn/teleport), ignores duplicate/out-of-order ticks, and caps extrapolation at 0.15 s.
+- Simulated-network seam is off by default (zero added packet queue work in normal play); when enabled it delays/jitters/reorders incoming LAN data events for tests only.
+- A minor test-only oddity removed during review: the PlayMode test initially asserted a tautology (`RejectedInputs - RejectedInputs == 0`), replaced with keyframe/delta/local-combatant presence assertions; stale-input rejection remains asserted explicitly (`RejectedInputs > 0` and `< RemoteInputsReceived`).
+- Debug telemetry after P0-4: host logs `inputs`/`rejected`; client logs `ack`, pending/replayed/hard-snap prediction counters.
+- Not done in P0-4: Android/WebGL/Windows rebuilds and desktop two-process LAN re-run (artifacts predate protocol v3 / snapshot v5 and are incompatible with the new code); physical 2-phone comparison/feel.
+
 ---
 
 ## 4. What is NOT verified (explicit gaps)
 
 | Item | Status |
 |---|---|
-| Unity EditMode suite after changes | **VERIFIED — 42 passed, 0 failed, 0 skipped** (`game/unity-editmode-after.xml`, re-run after verification fixes) |
-| Unity PlayMode suite after changes (7 LAN + 8 bootstrap + 3 explicit cloud skips) | **VERIFIED — 15 passed, 0 failed, 3 skipped** (18 total; 3 pre-existing `[Explicit]` Fusion cloud tests; `game/unity-playmode-after.xml`) |
+| Unity EditMode suite after changes | **VERIFIED — 42 passed, 0 failed, 0 skipped** (`game/unity-editmode-p04.xml`, after P0-4) |
+| Unity PlayMode suite after changes (8 LAN + 8 bootstrap + 3 explicit cloud skips) | **VERIFIED — 16 passed, 0 failed, 3 skipped** (19 total; 3 pre-existing `[Explicit]` Fusion cloud tests; `game/unity-playmode-p04.xml`) |
 | Unity script import/assembly compile in actual Editor | **VERIFIED** — Unity compiled and ran all EditMode/PlayMode assemblies; logs had nullable/obsolete-API warnings, 0 errors |
 | Touch input mapping in network mode (`InputCommand`) | **VERIFIED in PlayMode test** `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`; physical touchscreen/HUD layout still unverified |
-| Android APK rebuild after changes | **VERIFIED** — `Build Finished, Result: Success`; APK rebuilt 2026-12-31 09:11 (111,882,633 bytes); permissions/targetSdk/ABI verified via `aapt2` (§2.5) |
-| WebGL rebuild after changes | **VERIFIED** — `Build Finished, Result: Success`; `docs/play` updated; headless-Chrome smoke test booted menu and loaded offline match (§2.5) |
-| Windows standalone rebuild + two-process LAN | **VERIFIED (desktop)** — rebuilt; separate host/client processes joined over Wi-Fi IP `192.168.8.148` manual IP; UDP broadcast discovery replied; snapshots/inputs replicated (§2.5) |
+| Android APK rebuild after changes | **VERIFIED (pre-P0-4 artifacts)** — `Build Finished, Result: Success`; APK rebuilt 2026-12-31 09:11 (111,882,633 bytes); permissions/targetSdk/ABI verified via `aapt2` (§2.5). **Not rebuilt after P0-4**, so the APK lacks protocol v3/snapshot v5/prediction and cannot interoperate with current source builds |
+| WebGL rebuild after changes | **VERIFIED (pre-P0-4 artifacts)** — `Build Finished, Result: Success`; `docs/play` updated; headless-Chrome smoke test booted menu and loaded offline match (§2.5). Not rebuilt after P0-4 (WebGL is offline-only) |
+| Windows standalone rebuild + two-process LAN | **VERIFIED (desktop, pre-P0-4 artifacts)** — rebuilt; separate host/client processes joined over Wi-Fi IP `192.168.8.148` manual IP; UDP broadcast discovery replied; snapshots/inputs replicated (§2.5). Not rebuilt/re-run after P0-4 |
 | Physical Android device offline play | **UNVERIFIED** — no Android device attached and no emulator/AVD installed in this environment |
 | 2+ Android devices hotspot LAN discovery/manual IP/match | **UNVERIFIED (device)** — desktop two-process LAN + broadcast discovery verified, but no Android hotspot / multicast-lock / firewall test possible without devices |
 | 8–16 player LAN load / soak / disconnect / rejoin | **VERIFIED on loopback (Unity PlayMode)** — 16-player FFA 3 s soak, 0 rejected inputs, disconnect bot takeover, rejoin slot reclaim (§2.5). Android hotspot/phone load remains **UNVERIFIED** |
 | Touch controls + compact mobile HUD in network mode on device | **Partially verified** — PlayMode input mapping passed; physical-device touch, HUD layout/readability and LAN play remain **UNVERIFIED**; full HUD parity remains P0-5 |
-| Client prediction/reconciliation/interpolation | **UNVERIFIED / not implemented** — P0-4 |
+| Client prediction/reconciliation/interpolation | **VERIFIED in core + Unity PlayMode loopback** — P0-4: core `PredictionTests` + 396/396 suite; `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` passes with injected latency/jitter/reorder; headless replay hash `0xE1973B8B` MATCH and pinned core hash `0xB94E9BDD` MATCH |
+| Device 2-phone comparison (P0-4 test requirement: local response, correction feel, remote smoothness) | **UNVERIFIED** — no physical Android device or emulator available in this environment (`adb devices` empty, no AVDs, host virtualization disabled) |
 | iOS build/test | **UNVERIFIED** — not attempted; no macOS/Xcode in this environment |
 | Store signing/AAB/privacy review | **UNVERIFIED** — P1-1 (APK debug/non-AAB build remains) |
 | On-device performance/FPS/thermal/memory | **UNVERIFIED** — P1-2; only desktop MatchSim/PlayMode reference numbers collected (§2.5) |
-| Core `dotnet test` after final edits | **VERIFIED — 382 passed, 0 failed, 0 skipped** (421 ms) |
+| Core `dotnet test` after final edits | **VERIFIED — 396 passed, 0 failed, 0 skipped** (269 ms, after P0-4) |
 
 ---
 
@@ -206,3 +242,13 @@ This proves syntactically/type-wise the modified runtime/networking scripts and 
   - `dotnet run --project tools/MatchSim -c Release -- --netcode` → bandwidth 34.0 kbit/s per client, 0 rejected, reassembly MATCH, replay hash MATCH.
 - `git diff --check` / diff review → performed before commit (see commit).
 - Unity run artifacts: `game/unity-editmode-after.xml`, `game/unity-playmode-after.xml` (gitignored), logs `unity-editmode-after.log`, `unity-playmode-after.log`, `unity-android-rebuild.log`, `unity-webgl-rebuild.log`, `unity-windows-rebuild.log` at repo root (gitignored).
+
+**P0-4 commands/results (2026-12-31, on top of `3efbd15`):**
+- `dotnet test tests/ChaosDoom.Core.Tests --no-restore` → **396 passed, 0 failed, 0 skipped** (269 ms) after adding `PredictionTests` (11 tests incl. `Prediction_ReassignKeepsInputSequenceMonotonic`), protocol v3 sequence/ack tests, snapshot v5 tests, and weapon multiplier test coverage.
+- Temporary Roslyn check `dotnet build C:\Users\swarn\AppData\Local\Temp\opencode\UnityCompileCheck\Check.csproj --no-restore` (Core DLL reference updated to fresh Debug netstandard2.1 build): first attempt failed on missing `ChaosDoom.Core.Numerics`/`Replication` usings in `LanLoopbackPlayModeTests.cs`; fixed; re-run → **Build succeeded, 0 Warning(s), 0 Error(s)**.
+- Unity PlayMode batch run: `Unity.exe -batchmode -nographics -projectPath game -runTests -testPlatform PlayMode -testResults unity-playmode-p04.xml -logFile unity-playmode-p04.log` → **result=Passed total=19 passed=16 failed=0 skipped=3**, including `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` (Passed, 1.522 s) and 16-player soak `hostTicks=96 frames=152 snapshots=61 packets=915 bytes=206790 remoteInputs=1440 rejected=0`.
+- Unity EditMode batch run: `... -testPlatform EditMode -testResults unity-editmode-p04.xml -logFile unity-editmode-p04.log` → **result=Passed total=42 passed=42 failed=0 skipped=0**.
+- `dotnet run --project tools/MatchSim -c Release -- --netcode` → replay hash **`0xE1973B8B` (live `0xE1973B8B`) MATCH**, reassembly tick 7,245 / last sent 7,245 MATCH, 0 rejected, 44.5 kbit/s per client; keyframe 583 B, delta avg 257.4 B.
+- `dotnet run --project tools/MatchSim -c Release -- --count 100` → balance report unchanged (close 61%, 0% timeout, A/B 53/47).
+- Not run after P0-4: Android/WebGL/Windows rebuilds, two-process desktop LAN re-run, Android device/two-phone tests (`UNVERIFIED`).
+- New run artifacts: `game/unity-editmode-p04.xml`, `game/unity-playmode-p04.xml` (gitignored); logs `unity-editmode-p04.log`, `unity-playmode-p04.log` at repo root (gitignored).

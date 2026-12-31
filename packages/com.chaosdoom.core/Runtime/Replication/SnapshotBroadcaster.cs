@@ -55,7 +55,11 @@ namespace ChaosDoom.Core.Replication
         /// <see cref="AddPlayer"/> is always a keyframe. Pass
         /// <paramref name="forceKeyframe"/> after a client requests a resync.
         /// </summary>
-        public byte[] Build(int playerId, MatchSnapshot current, bool forceKeyframe = false)
+        public byte[] Build(
+            int playerId,
+            MatchSnapshot current,
+            bool forceKeyframe = false,
+            uint ackSequence = 0)
         {
             if (current is null) throw new ArgumentNullException(nameof(current));
 
@@ -74,14 +78,14 @@ namespace ChaosDoom.Core.Replication
             byte[] packet;
             if (keyframe)
             {
-                packet = MatchProtocol.EncodeKeyframe(current);
+                packet = MatchProtocol.EncodeKeyframe(current, ackSequence);
                 state.SnapshotsSinceKeyframe = 0;
                 KeyframesSent++;
             }
             else
             {
                 MatchSnapshotDelta delta = SnapshotDelta.Compute(state.Baseline!, current);
-                packet = MatchProtocol.EncodeDelta(delta);
+                packet = MatchProtocol.EncodeDelta(delta, ackSequence);
                 state.SnapshotsSinceKeyframe++;
                 DeltasSent++;
             }

@@ -183,6 +183,11 @@ namespace ChaosDoom.Core.Simulation
         public float OvershieldRemaining { get; private set; }
         public float TotalShield => Health.CurrentShield + Overshield;
 
+        public const float DefaultGravity = 22f;
+        public const float DefaultJumpVelocity = 7.5f;
+        public const float DefaultJetpackAcceleration = 45f;
+        public const float DefaultMaxFallSpeed = 30f;
+
         public float Gravity { get; }
         public float JumpVelocity { get; }
         public float JetpackAcceleration { get; }
@@ -205,10 +210,10 @@ namespace ChaosDoom.Core.Simulation
             Vec3 spawnPoint,
             float damageResistance = 0f,
             float ultimateCost = 200f,
-            float gravity = 22f,
-            float jumpVelocity = 7.5f,
-            float jetpackAcceleration = 45f,
-            float maxFallSpeed = 30f,
+            float gravity = DefaultGravity,
+            float jumpVelocity = DefaultJumpVelocity,
+            float jetpackAcceleration = DefaultJetpackAcceleration,
+            float maxFallSpeed = DefaultMaxFallSpeed,
             AbilityLoadout? abilities = null,
             float maxShield = 0f,
             WeaponState? sidearm = null,
@@ -696,161 +701,28 @@ namespace ChaosDoom.Core.Simulation
 
         private void UpdateMovement(float deltaTime, in InputCommand input)
         {
-            float yawRadians = YawDegrees * (MathF.PI / 180f);
-            Vec3 forward = new Vec3(MathF.Sin(yawRadians), 0f, MathF.Cos(yawRadians));
-            Vec3 right = new Vec3(MathF.Cos(yawRadians), 0f, -MathF.Sin(yawRadians));
-
-            Vec3 wish = forward * input.MoveZ + right * input.MoveX;
-            if (wish.SqrMagnitude > 1f) wish = wish.Normalized;
-
-            bool slamming = IsAirSlamming;
-            float speed = slamming ? 0f : BaseSpeed * Statuses.MovementMultiplier * Weapon.MoveSpeedMultiplier;
-            float horizontalX = wish.X * speed;
-            float horizontalZ = wish.Z * speed;
-
-            bool groundedBeforeStep = IsGrounded;
-            bool wantsThrust = !slamming && input.Jetpack && Statuses.CanMove;
-            bool thrusting = Jetpack.Tick(deltaTime, wantsThrust, groundedBeforeStep);
-
-            float vertical = groundedBeforeStep && Velocity.Y <= 0f ? 0f : Velocity.Y;
-
-            if (slamming)
-            {
-                // Air slam: a hard downward spike with no horizontal drift.
-                vertical = -MaxFallSpeed;
-            }
-            else
-            {
-                if (groundedBeforeStep && input.Jump && Statuses.CanMove)
-                {
-                    vertical = JumpVelocity;
-                }
-
-                if (thrusting) vertical += JetpackAcceleration * deltaTime;
-            }
-
-            vertical -= Gravity * deltaTime;
-
-            if (vertical < -MaxFallSpeed) vertical = -MaxFallSpeed;
-
-            if (World is null)
-            {
-                // Original flat-plane arena: the floor is always Y = 0.
-                Position += new Vec3(horizontalX, vertical, horizontalZ) * deltaTime;
-
-                if (Position.Y <= 0f)
-                {
-                    Position = new Vec3(Position.X, 0f, Position.Z);
-                    if (vertical < 0f) vertical = 0f;
-                    IsGrounded = true;
-                }
-                else
-                {
-                    IsGrounded = false;
-                }
-
-                Velocity = new Vec3(horizontalX, vertical, horizontalZ);
-                return;
-            }
-
-            float feetY = Position.Y;
-            float stepHeight = groundedBeforeStep ? StepHeight : StepHeight * 0.45f;
-            float maxStep = feetY + stepHeight;
-
-            float x = Position.X;
-            float z = Position.Z;
-            float targetX = x + horizontalX * deltaTime;
-            float targetZ = z + horizontalZ * deltaTime;
-
-            // Leaving the arena rectangle is allowed: the simulation drains
-            // health while the combatant is out of bounds. Only solid geometry
-            // blocks the move here.
-            if (!World.IsBlocked(targetX, targetZ, BodyRadius, feetY, maxStep, BodyHeight))
-            {
-                x = targetX;
-                z = targetZ;
-            }
-            else
-            {
-                // Slide along whichever axis is still free so a wall does not
-                // stop all momentum and bots do not wedge on container corners.
-                float slideX = targetX;
-                float slideZ = z;
-                if (!World.IsBlocked(slideX, slideZ, BodyRadius, feetY, maxStep, BodyHeight))
-                {
-                    x = slideX;
-                    z = slideZ;
-                }
-                else
-                {
-                    slideX = x;
-                    slideZ = targetZ;
-                    if (!World.IsBlocked(slideX, slideZ, BodyRadius, feetY, maxStep, BodyHeight))
-                    {
-                        x = slideX;
-                        z = slideZ;
-                    }
-                    else
-                    {
-                        horizontalX = 0f;
-                        horizontalZ = 0f;
-                    }
-                }
-            }
-
-            float support = World.SupportHeightAt(x, z, feetY, stepHeight);
-            bool supportReachable = support <= maxStep;
-            float newY = feetY + vertical * deltaTime;
-
-            if (vertical > 0f)
-            {
-                // Crane beams, catwalks and deck undersides are real ceilings:
-                // jetpack thrust stops instead of passing through them.
-                float ceiling = World.CeilingHeightAt(x, z, BodyRadius, feetY);
-                if (newY + BodyHeight > ceiling)
-                {
-                    newY = MathF.Max(feetY, ceiling - BodyHeight);
-                    vertical = 0f;
-                }
-            }
-
-            if (!supportReachable)
-            {
-                // The cell is solid around the feet (only possible after a
-                // teleport or a spawn inside geometry): stay put instead of
-                // popping onto the roof.
-                newY = feetY;
-                if (vertical < 0f) vertical = 0f;
-                IsGrounded = false;
-            }
-            else
-            {
-                float snapDown = groundedBeforeStep ? stepHeight : 0.02f;
-                if (vertical <= 0f && support >= feetY - snapDown)
-                {
-                    // Standing still, stepping up a small ledge or ramp cell, or
-                    // walking down a ramp step no taller than StepHeight stays
-                    // glued to the ground instead of hopping into the air.
-                    newY = support;
-                    vertical = 0f;
-                    IsGrounded = true;
-                }
-                else if (newY <= support)
-                {
-                    // Landing on the floor, a container roof, the pit floor or
-                    // a catwalk/crane beam.
-                    newY = support;
-                    if (vertical < 0f) vertical = 0f;
-                    IsGrounded = true;
-                }
-                else
-                {
-                    IsGrounded = false;
-                }
-            }
-
-            Position = new Vec3(x, newY, z);
-            Velocity = new Vec3(horizontalX, vertical, horizontalZ);
+            // Movement lives in CombatantMovement so client prediction replays
+            // the exact same deterministic step the host runs.
+            var tuning = new MovementTuning(
+                BaseSpeed,
+                JumpVelocity,
+                Gravity,
+                JetpackAcceleration,
+                MaxFallSpeed);
+            var body = new MovementBody(Position, Velocity, IsGrounded);
+            CombatantMovement.Step(
+                deltaTime,
+                input,
+                tuning,
+                ref body,
+                Jetpack,
+                Statuses,
+                IsAirSlamming,
+                Weapon.MoveSpeedMultiplier,
+                World);
+            Position = body.Position;
+            Velocity = body.Velocity;
+            IsGrounded = body.IsGrounded;
         }
 
         private void ApplyRateEffects(float deltaTime)

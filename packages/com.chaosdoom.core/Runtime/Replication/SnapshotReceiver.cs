@@ -29,6 +29,12 @@ namespace ChaosDoom.Core.Replication
     {
         public MatchSnapshot? Current { get; private set; }
 
+        /// <summary>
+        /// Input sequence acknowledged by the server on the last applied snapshot.
+        /// Packets rejected as stale or inconsistent never advance it.
+        /// </summary>
+        public uint CurrentAckSequence { get; private set; }
+
         /// <summary>True until a keyframe arrives, or after a delta that cannot be applied.</summary>
         public bool NeedsKeyframe { get; private set; } = true;
 
@@ -49,7 +55,8 @@ namespace ChaosDoom.Core.Replication
 
                 if (kind == MatchMessageKind.Keyframe)
                 {
-                    MatchSnapshot snapshot = MatchProtocol.ReadKeyframe(packet);
+                    KeyframePacket keyframe = MatchProtocol.ReadKeyframePacket(packet);
+                    MatchSnapshot snapshot = keyframe.Snapshot;
                     if (Current is not null && snapshot.Tick <= Current.Tick)
                     {
                         RejectedPackets++;
@@ -57,6 +64,7 @@ namespace ChaosDoom.Core.Replication
                     }
 
                     Current = snapshot;
+                    CurrentAckSequence = keyframe.AckSequence;
                     NeedsKeyframe = false;
                     KeyframesApplied++;
                     return SnapshotApplyResult.Applied;
@@ -71,7 +79,8 @@ namespace ChaosDoom.Core.Replication
                         return SnapshotApplyResult.BaselineMismatch;
                     }
 
-                    MatchSnapshotDelta delta = MatchProtocol.ReadDelta(packet);
+                    DeltaPacket deltaPacket = MatchProtocol.ReadDeltaPacket(packet);
+                    MatchSnapshotDelta delta = deltaPacket.Delta;
                     if (delta.BaselineTick != Current.Tick)
                     {
                         NeedsKeyframe = true;
@@ -86,6 +95,7 @@ namespace ChaosDoom.Core.Replication
                     }
 
                     Current = SnapshotDelta.Apply(Current, delta);
+                    CurrentAckSequence = deltaPacket.AckSequence;
                     NeedsKeyframe = false;
                     DeltasApplied++;
                     return SnapshotApplyResult.Applied;
@@ -111,6 +121,7 @@ namespace ChaosDoom.Core.Replication
         public void Reset()
         {
             Current = null;
+            CurrentAckSequence = 0;
             NeedsKeyframe = true;
             BytesReceived = 0;
             KeyframesApplied = 0;

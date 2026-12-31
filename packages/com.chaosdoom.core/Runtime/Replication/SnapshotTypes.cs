@@ -161,6 +161,7 @@ namespace ChaosDoom.Core.Replication
         public int Team { get; set; }
 
         public Vec3 Position { get; set; }
+        public Vec3 Velocity { get; set; }
         public float YawDegrees { get; set; }
         public float PitchDegrees { get; set; }
 
@@ -195,6 +196,7 @@ namespace ChaosDoom.Core.Replication
 
         public float UltimateNormalized { get; set; }
         public float JetpackNormalized { get; set; }
+        public float JetpackSecondsSinceThrust { get; set; }
         public bool IsGrounded { get; set; }
         public float ProtectionRemaining { get; set; }
         public float RespawnRemaining { get; set; }
@@ -209,6 +211,7 @@ namespace ChaosDoom.Core.Replication
                 Id = Id,
                 Team = Team,
                 Position = Position,
+                Velocity = Velocity,
                 YawDegrees = YawDegrees,
                 PitchDegrees = PitchDegrees,
                 Health = Health,
@@ -237,6 +240,7 @@ namespace ChaosDoom.Core.Replication
                 Deaths = Deaths,
                 UltimateNormalized = UltimateNormalized,
                 JetpackNormalized = JetpackNormalized,
+                JetpackSecondsSinceThrust = JetpackSecondsSinceThrust,
                 IsGrounded = IsGrounded,
                 ProtectionRemaining = ProtectionRemaining,
                 RespawnRemaining = RespawnRemaining,
@@ -327,9 +331,10 @@ namespace ChaosDoom.Core.Replication
         Melee = 1u << 19,
         Heavy = 1u << 20,
         Grenade = 1u << 21,
+        Velocity = 1u << 22,
 
         /// <summary>Sentinel bit: the combatant left the match.</summary>
-        Removed = 1u << 22,
+        Removed = 1u << 23,
 
         /// <summary>Every field bit, excluding <see cref="Removed"/>.</summary>
         All = Removed - 1u
