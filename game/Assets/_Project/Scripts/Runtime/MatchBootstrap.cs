@@ -49,6 +49,7 @@ namespace ChaosDoom.Runtime
         private string? _loadError;
         private bool _ready;
         private bool _networkSessionActive;
+        private bool _abortToMenuAfterBoot;
         private bool _ffaMode;
         private string _localHeroId = "hero.rook";
         private int _scoreLimit;
@@ -353,6 +354,12 @@ namespace ChaosDoom.Runtime
 
             if (TryStartNetworkedMatch(network))
             {
+                if (_abortToMenuAfterBoot)
+                {
+                    _abortToMenuAfterBoot = false;
+                    ExitToMenu();
+                    yield break;
+                }
                 _ready = true;
                 PlayFabSession.LoginInBackground();
                 yield break;
@@ -446,11 +453,21 @@ namespace ChaosDoom.Runtime
                 seed = seedOverride;
             }
 
+            bool lanLaunch = mode is "lanhost" or "lanclient";
             if (NetworkBoot.StartNetworked is null)
             {
                 Debug.LogWarning(
                     "A networked mode was requested but the Fusion adapter is not loaded; " +
                     "starting an offline match instead.");
+                if (lanLaunch && Application.platform != RuntimePlatform.WebGLPlayer)
+                {
+                    // Explicit LAN launches must never silently turn into an
+                    // offline bot match on a platform that can host sockets.
+                    MatchLaunchSettings.SetLastLanFailure(
+                        "LAN networking is unavailable in this build. Rebuild with the networking assembly.");
+                    _abortToMenuAfterBoot = true;
+                    return true;
+                }
                 return false;
             }
 
@@ -463,9 +480,27 @@ namespace ChaosDoom.Runtime
                 Seed = seed
             };
 
-            if (!NetworkBoot.StartNetworked(request))
+            bool started;
+            try
             {
-                Debug.LogWarning("The Fusion adapter declined to start; falling back to offline play.");
+                started = NetworkBoot.StartNetworked(request);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                started = false;
+            }
+
+            if (!started)
+            {
+                Debug.LogWarning("The Fusion adapter declined to start.");
+                if (lanLaunch)
+                {
+                    MatchLaunchSettings.SetLastLanFailure(
+                        "Could not start the LAN session. Check the host address or port and try again.");
+                    _abortToMenuAfterBoot = true;
+                    return true;
+                }
                 return false;
             }
 

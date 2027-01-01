@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using ChaosDoom.Core.Content;
+using ChaosDoom.Core.Modes;
+using ChaosDoom.Core.Networking;
 using ChaosDoom.Core.Numerics;
 using ChaosDoom.Core.Prediction;
 using ChaosDoom.Core.Replication;
@@ -643,6 +645,377 @@ namespace ChaosDoom.Tests
 
             yield return null;
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanClient_InvalidAddressFailsWithRecoverableStateAndRetryJoins()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN Invalid Host");
+            var clientObject = new GameObject("LAN Invalid Client");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            var client = clientObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                NetworkBootRequest badRequest = CreateRequest("lanclient", tcpPort, discoveryPort);
+                badRequest.Config.LanHost = "192.168.1.999";
+                client.Initialize(badRequest);
+
+                Assert.AreEqual(NetworkSessionState.Failed, client.SessionState, client.Status);
+                Assert.AreEqual(NetworkSessionFailure.InvalidAddress, client.Failure);
+                Assert.IsTrue(client.CanRetry, "Invalid address should offer a retry action.");
+                Assert.IsFalse(client.IsConnected);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(client.Flow.Title));
+                Assert.IsFalse(string.IsNullOrWhiteSpace(client.Flow.RecoveryHint));
+                Assert.IsFalse(string.IsNullOrWhiteSpace(client.Flow.Message));
+                Assert.AreEqual("192.168.1.999", client.RetryAddress);
+
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+                client.RetryAddress = "127.0.0.1";
+                Assert.IsTrue(client.Retry(), $"Retry should start a fresh connection: {client.Status}");
+                yield return WaitFor(
+                    () => client.SessionState == NetworkSessionState.InMatch &&
+                          client.LocalCombatantId >= 0 &&
+                          client.LatestSnapshot is not null,
+                    10f);
+
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+                Assert.IsTrue(client.IsConnected, client.Status);
+                Assert.AreEqual(NetworkSessionFailure.None, client.Failure);
+                Assert.GreaterOrEqual(client.LocalCombatantId, 0);
+                Assert.IsNotNull(client.LatestSnapshot);
+            }
+            finally
+            {
+                Object.Destroy(clientObject);
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanClient_RefusedHostShowsRecoveryAndRetryConnects()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var clientObject = new GameObject("LAN Refused Client");
+            GameObject? hostObject = null;
+            var client = clientObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                client.Initialize(CreateRequest("lanclient", tcpPort, discoveryPort));
+                yield return WaitFor(
+                    () => client.SessionState is NetworkSessionState.Failed or NetworkSessionState.Disconnected,
+                    8f);
+
+                Assert.AreEqual(NetworkSessionState.Failed, client.SessionState, client.Status);
+                Assert.AreEqual(NetworkSessionFailure.HostRefused, client.Failure, client.Status);
+                Assert.IsTrue(client.CanRetry);
+                Assert.IsFalse(client.IsConnected);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(client.Flow.RecoveryHint));
+                Assert.AreEqual($"127.0.0.1:{tcpPort}", client.RetryAddress);
+
+                hostObject = new GameObject("LAN Refused Host");
+                var host = hostObject.AddComponent<FusionMatchSession>();
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+                Assert.IsTrue(client.Retry(), $"Retry should connect to the new host: {client.Status}");
+                yield return WaitFor(
+                    () => client.SessionState == NetworkSessionState.InMatch &&
+                          client.LocalCombatantId >= 0 &&
+                          client.LatestSnapshot is not null,
+                    10f);
+
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+                Assert.IsTrue(client.IsConnected, client.Status);
+                Assert.AreEqual(NetworkSessionFailure.None, client.Failure);
+            }
+            finally
+            {
+                Object.Destroy(clientObject);
+                if (hostObject != null) Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanClient_HostCloseNotifiesClientAndRetryReconnects()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN Closing Host");
+            var clientObject = new GameObject("LAN Closing Client");
+            GameObject? replacementObject = null;
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            var client = clientObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+                client.Initialize(CreateRequest("lanclient", tcpPort, discoveryPort));
+                yield return WaitFor(
+                    () => client.SessionState == NetworkSessionState.InMatch &&
+                          client.LatestSnapshot is not null,
+                    10f);
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+
+                host.Shutdown();
+                yield return WaitFor(() => client.SessionState == NetworkSessionState.Disconnected, 6f);
+
+                Assert.AreEqual(NetworkSessionState.Disconnected, client.SessionState, client.Status);
+                Assert.AreEqual(NetworkSessionFailure.HostClosed, client.Failure, client.Status);
+                Assert.IsTrue(client.CanRetry);
+                Assert.IsFalse(client.IsConnected);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(client.Flow.RecoveryHint));
+                Assert.IsTrue(client.Flow.Message.StartsWith("HOST CLOSED", System.StringComparison.Ordinal));
+
+                yield return null;
+                replacementObject = new GameObject("LAN Closing Replacement Host");
+                var replacement = replacementObject.AddComponent<FusionMatchSession>();
+                replacement.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(replacement.IsConnected, $"Replacement host did not start: {replacement.Status}");
+
+                Assert.IsTrue(client.Retry(), $"Retry should reconnect after host close: {client.Status}");
+                yield return WaitFor(
+                    () => client.SessionState == NetworkSessionState.InMatch &&
+                          client.LocalCombatantId >= 0 &&
+                          client.LatestSnapshot is not null,
+                    10f);
+
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+                Assert.IsTrue(client.IsConnected, client.Status);
+                Assert.AreEqual(NetworkSessionFailure.None, client.Failure);
+            }
+            finally
+            {
+                Object.Destroy(clientObject);
+                if (replacementObject != null) Object.Destroy(replacementObject);
+                if (hostObject != null) Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanClient_FullSessionRejectionShowsSessionFullWithoutStayingConnected()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN Full Host");
+            var firstObject = new GameObject("LAN Full Client 1");
+            var secondObject = new GameObject("LAN Full Client 2");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            var first = firstObject.AddComponent<FusionMatchSession>();
+            var second = secondObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort, maxPlayers: 2));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+
+                first.Initialize(CreateRequest("lanclient", tcpPort, discoveryPort, maxPlayers: 2));
+                yield return WaitFor(
+                    () => first.SessionState == NetworkSessionState.InMatch &&
+                          first.LatestSnapshot is not null &&
+                          host.ConnectedPlayers == 2,
+                    10f);
+                Assert.AreEqual(NetworkSessionState.InMatch, first.SessionState, first.Status);
+                Assert.AreEqual(2, host.ConnectedPlayers);
+
+                second.Initialize(CreateRequest("lanclient", tcpPort, discoveryPort, maxPlayers: 2));
+                yield return WaitFor(
+                    () => second.SessionState is NetworkSessionState.Failed or NetworkSessionState.Disconnected,
+                    8f);
+
+                Assert.AreEqual(NetworkSessionState.Failed, second.SessionState, second.Status);
+                Assert.AreEqual(NetworkSessionFailure.SessionFull, second.Failure, second.Status);
+                Assert.IsTrue(second.CanRetry);
+                Assert.IsFalse(second.IsConnected);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(second.Flow.RecoveryHint));
+                Assert.AreEqual("SESSION FULL", second.Flow.Title);
+
+                yield return null;
+                Assert.AreEqual(2, host.ConnectedPlayers, "A rejected extra client must not occupy a slot.");
+                Assert.AreEqual(NetworkSessionState.InMatch, first.SessionState, first.Status);
+            }
+            finally
+            {
+                Object.Destroy(secondObject);
+                Object.Destroy(firstObject);
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanHost_BusyPortFailsThenRetryRecovers()
+        {
+            int discoveryPort = ReserveUdpPort();
+            var blocker = new TcpListener(IPAddress.Any, 0);
+            blocker.Start();
+            int tcpPort = ((IPEndPoint)blocker.LocalEndpoint).Port;
+            var hostObject = new GameObject("LAN Busy Port Host");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Error,
+                    new System.Text.RegularExpressions.Regex("Chaos Doom LAN host failed"));
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.AreEqual(NetworkSessionState.Failed, host.SessionState, host.Status);
+                Assert.AreEqual(NetworkSessionFailure.HostStartFailed, host.Failure, host.Status);
+                Assert.IsTrue(host.CanRetry);
+                Assert.IsFalse(host.IsConnected);
+                Assert.IsFalse(host.InLobby);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(host.Flow.RecoveryHint));
+
+                blocker.Stop();
+                blocker = null!;
+
+                Assert.IsTrue(host.Retry(), $"Retry should bind the released port: {host.Status}");
+                Assert.AreEqual(NetworkSessionState.Connected, host.SessionState, host.Status);
+                Assert.IsTrue(host.IsConnected, host.Status);
+                Assert.IsTrue(host.InLobby);
+                Assert.AreEqual(1, host.ConnectedPlayers);
+                Assert.AreEqual(NetworkSessionFailure.None, host.Failure);
+            }
+            finally
+            {
+                blocker?.Stop();
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LanRematch_HostAndClientRestartFreshMatchWithNewSeed()
+        {
+            int tcpPort = ReserveTcpPort();
+            int discoveryPort = ReserveUdpPort();
+            var hostObject = new GameObject("LAN Rematch Host");
+            var clientObject = new GameObject("LAN Rematch Client");
+            var host = hostObject.AddComponent<FusionMatchSession>();
+            var client = clientObject.AddComponent<FusionMatchSession>();
+
+            try
+            {
+                host.Initialize(CreateRequest("lanhost", tcpPort, discoveryPort));
+                Assert.IsTrue(host.IsConnected, $"LAN host did not start: {host.Status}");
+                client.Initialize(CreateRequest("lanclient", tcpPort, discoveryPort));
+                yield return WaitFor(
+                    () => host.SessionState == NetworkSessionState.InMatch &&
+                          client.SessionState == NetworkSessionState.InMatch &&
+                          client.LocalCombatantId >= 0 &&
+                          client.LatestSnapshot is not null &&
+                          client.Prediction is not null,
+                    10f);
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+                Assert.AreEqual(NetworkSessionState.InMatch, host.SessionState, host.Status);
+
+                int initialSeed = host.Seed;
+                int initialCombatant = client.LocalCombatantId;
+
+                ForceMatchOver(host.Simulation!);
+                yield return WaitFor(
+                    () => host.SessionState == NetworkSessionState.MatchOver &&
+                          client.SessionState == NetworkSessionState.MatchOver,
+                    8f);
+                Assert.AreEqual(NetworkSessionState.MatchOver, host.SessionState, host.Status);
+                Assert.AreEqual(NetworkSessionState.MatchOver, client.SessionState, client.Status);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(host.Flow.RecoveryHint));
+
+                // The client asks the host for a rematch.
+                Assert.IsTrue(client.RequestRematch(), $"Rematch request failed: {client.Status}");
+                Assert.IsTrue(client.RematchRequested);
+                yield return WaitFor(
+                    () => host.MatchNumber == 1 &&
+                          client.MatchNumber == 1 &&
+                          host.SessionState == NetworkSessionState.InMatch &&
+                          client.SessionState == NetworkSessionState.InMatch &&
+                          client.LatestSnapshot is not null &&
+                          client.Prediction is not null,
+                    8f);
+                Assert.AreEqual(NetworkSessionState.InMatch, host.SessionState, host.Status);
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+                Assert.AreNotEqual(initialSeed, host.Seed, "Rematch must use a fresh seed.");
+                Assert.AreEqual(host.Seed, client.Seed, "Client must reset to the host's rematch seed.");
+                Assert.AreEqual(initialCombatant, client.LocalCombatantId);
+                Assert.IsFalse(client.RematchRequested);
+                Assert.AreEqual(NetworkSessionFailure.None, client.Failure);
+                Assert.AreEqual(0, client.Receiver.RejectedPackets, "Fresh keyframe must apply cleanly.");
+
+                yield return WaitFor(
+                    () => client.LatestSnapshot is not null &&
+                          client.LatestSnapshot.Tick > 0 &&
+                          client.Prediction?.HasAuthoritativeBase == true,
+                    5f);
+                Assert.Greater(client.LatestSnapshot!.Tick, 0, "Rematch snapshots should advance.");
+                Assert.IsTrue(client.IsConnected, client.Status);
+
+                // The host can also start a rematch directly.
+                ForceMatchOver(host.Simulation!);
+                yield return WaitFor(
+                    () => host.SessionState == NetworkSessionState.MatchOver &&
+                          client.SessionState == NetworkSessionState.MatchOver,
+                    8f);
+                Assert.AreEqual(NetworkSessionState.MatchOver, host.SessionState, host.Status);
+                Assert.AreEqual(NetworkSessionState.MatchOver, client.SessionState, client.Status);
+
+                int seedAfterFirstRematch = host.Seed;
+                Assert.IsTrue(host.RequestRematch(), "Host rematch failed.");
+                yield return WaitFor(
+                    () => host.MatchNumber == 2 &&
+                          client.MatchNumber == 2 &&
+                          host.SessionState == NetworkSessionState.InMatch &&
+                          client.SessionState == NetworkSessionState.InMatch &&
+                          client.LatestSnapshot is not null,
+                    8f);
+                Assert.AreEqual(NetworkSessionState.InMatch, client.SessionState, client.Status);
+                Assert.AreNotEqual(seedAfterFirstRematch, host.Seed);
+                Assert.AreEqual(host.Seed, client.Seed);
+                Assert.IsTrue(client.IsConnected, client.Status);
+            }
+            finally
+            {
+                Object.Destroy(clientObject);
+                Object.Destroy(hostObject);
+            }
+
+            yield return null;
+        }
+
+        private static void ForceMatchOver(MatchSimulation simulation)
+        {
+            // Advance one tick first so the authoritative snapshot tick increases
+            // along with IsOver, matching how a real score/timer finish happens.
+            simulation.Tick(System.Array.Empty<InputCommand>());
+            MethodInfo finish = typeof(TdmMatch).GetMethod(
+                "FinishWithLeader",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(finish, "TdmMatch.FinishWithLeader should exist.");
+            finish!.Invoke(simulation.Match, null);
+            Assert.IsTrue(simulation.IsOver, "Forced match over state should be observable.");
+        }
+
+        private static IEnumerator WaitFor(System.Func<bool> condition, float timeoutSeconds)
+        {
+            float deadline = Time.realtimeSinceStartup + timeoutSeconds;
+            while (!condition() && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
         }
 
         private static void SetPrivateField(object target, string name, object value)

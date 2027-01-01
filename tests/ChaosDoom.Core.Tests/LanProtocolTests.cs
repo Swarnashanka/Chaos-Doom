@@ -196,9 +196,40 @@ public sealed class LanProtocolTests
     [InlineData("192.168.43.1:0")]
     [InlineData("192.168.43.1:65536")]
     [InlineData("192.168.43.1:abc")]
+    [InlineData("192.168.43.1: 48000")]
+    [InlineData("192.168.43.1:+48000")]
+    [InlineData("192.168.43.1:-1")]
+    [InlineData("192.168.43.1:48000:1")]
+    [InlineData("host name")]
+    [InlineData("192.168.43.1 extra")]
+    [InlineData("192.168.1")]
+    [InlineData("192.168.1.1.1")]
+    [InlineData("192.168.1.")]
+    [InlineData(".192.168.1.1")]
+    [InlineData("256.168.1.1")]
+    [InlineData("192.168.1.999")]
+    [InlineData("192.168..1")]
+    [InlineData("192.168.1.1:48000 trailing")]
     public void TryParseHostPort_RejectsMalformedAddresses(string? input)
     {
         Assert.False(LanDiscoveryProtocol.TryParseHostPort(input, 47800, out _, out _));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1", 47800, "10.0.0.1", 47800)]
+    [InlineData("10.0.0.1:1", 47800, "10.0.0.1", 1)]
+    [InlineData("10.0.0.1:65535", 47800, "10.0.0.1", 65535)]
+    [InlineData("00.00.00.00", 47800, "00.00.00.00", 47800)]
+    [InlineData("FE80::1", 47800, "FE80::1", 47800)]
+    public void TryParseHostPort_AcceptsBoundaryAddresses(
+        string input,
+        int defaultPort,
+        string expectedHost,
+        int expectedPort)
+    {
+        Assert.True(LanDiscoveryProtocol.TryParseHostPort(input, defaultPort, out string host, out int port));
+        Assert.Equal(expectedHost, host);
+        Assert.Equal(expectedPort, port);
     }
 
     [Fact]

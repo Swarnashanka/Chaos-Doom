@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ChaosDoom.Core.Networking;
 using ChaosDoom.Core.Simulation;
 
 namespace ChaosDoom.Core.Replication
@@ -27,7 +28,19 @@ namespace ChaosDoom.Core.Replication
         KeyframeRequest = 5,
 
         /// <summary>Client announces its selected hero id before/at join.</summary>
-        HeroSelect = 6
+        HeroSelect = 6,
+
+        /// <summary>Server refuses a join with a player-facing reason (for example full session).</summary>
+        SessionRejected = 7,
+
+        /// <summary>Server notifies peers that it is closing the session cleanly.</summary>
+        HostClosing = 8,
+
+        /// <summary>Server starts a fresh rematch and tells clients to reset snapshot state.</summary>
+        MatchRestart = 9,
+
+        /// <summary>Client asks the host to start a rematch once the match is over.</summary>
+        RematchRequest = 10
     }
 
     /// <summary>
@@ -38,13 +51,13 @@ namespace ChaosDoom.Core.Replication
     /// before trying to parse gameplay data.
     ///
     /// Version 3 adds client input sequence numbers and carries the server's
-    /// acknowledged input sequence on every keyframe/delta packet. The ack lives
-    /// in the same packet as the snapshot it applies to, so client replay stays
-    /// exact even when packets are jittered or reordered on the wire.
+    /// acknowledged input sequence on every keyframe/delta packet. Version 4
+    /// appends session lifecycle messages (rejection, host closing, rematch
+    /// restart/request) used by the P0-5 failure recovery and rematch flow.
     /// </summary>
     public static class MatchProtocol
     {
-        public const byte Version = 3;
+        public const byte Version = 4;
         public const int HeaderBytes = 2;
 
         public static byte[] EncodeKeyframe(MatchSnapshot snapshot, uint ackSequence = 0)
@@ -102,6 +115,39 @@ namespace ChaosDoom.Core.Replication
             return writer.ToArray();
         }
 
+        public static byte[] EncodeSessionRejected(
+            NetworkSessionFailure reason,
+            string? detail = null)
+        {
+            var writer = new SnapshotWriter(48);
+            writer.WriteByte((byte)MatchMessageKind.SessionRejected);
+            writer.WriteByte(Version);
+            writer.WriteByte((byte)(reason == NetworkSessionFailure.None
+                ? NetworkSessionFailure.ConnectionFailed
+                : reason));
+            writer.WriteString(detail ?? string.Empty);
+            return writer.ToArray();
+        }
+
+        public static byte[] EncodeHostClosing()
+        {
+            return new[] { (byte)MatchMessageKind.HostClosing, Version };
+        }
+
+        public static byte[] EncodeMatchRestart(int seed)
+        {
+            var writer = new SnapshotWriter(16);
+            writer.WriteByte((byte)MatchMessageKind.MatchRestart);
+            writer.WriteByte(Version);
+            writer.WriteVarInt(seed);
+            return writer.ToArray();
+        }
+
+        public static byte[] EncodeRematchRequest()
+        {
+            return new[] { (byte)MatchMessageKind.RematchRequest, Version };
+        }
+
         public static string ReadHeroSelect(byte[] data)
         {
             RequireKind(data, MatchMessageKind.HeroSelect);
@@ -117,6 +163,49 @@ namespace ChaosDoom.Core.Replication
             return heroId;
         }
 
+        public static SessionRejectedMessage ReadSessionRejected(byte[] data)
+        {
+            RequireKind(data, MatchMessageKind.SessionRejected);
+
+            var reader = new SnapshotReader(Payload(data));
+            int reasonByte = reader.ReadByte();
+            string detail = reader.ReadString();
+            reader.EnsureFullyRead();
+            NetworkSessionFailure reason = Enum.IsDefined(typeof(NetworkSessionFailure), reasonByte)
+                ? (NetworkSessionFailure)reasonByte
+                : NetworkSessionFailure.ConnectionFailed;
+            if (reason == NetworkSessionFailure.None)
+            {
+                reason = NetworkSessionFailure.ConnectionFailed;
+            }
+
+            return new SessionRejectedMessage(reason, detail);
+        }
+
+        public static int ReadMatchRestart(byte[] data)
+        {
+            RequireKind(data, MatchMessageKind.MatchRestart);
+
+            var reader = new SnapshotReader(Payload(data));
+            int seed = reader.ReadVarInt();
+            reader.EnsureFullyRead();
+            return seed;
+        }
+
+        public static bool IsHostClosing(byte[] data)
+        {
+            RequireKind(data, MatchMessageKind.HostClosing);
+            if (data.Length != HeaderBytes) throw new FormatException("Host closing packet has trailing data.");
+            return true;
+        }
+
+        public static bool IsRematchRequest(byte[] data)
+        {
+            RequireKind(data, MatchMessageKind.RematchRequest);
+            if (data.Length != HeaderBytes) throw new FormatException("Rematch request packet has trailing data.");
+            return true;
+        }
+
         public static MatchMessageKind ReadKind(byte[] data)
         {
             if (data is null) throw new ArgumentNullException(nameof(data));
@@ -127,7 +216,7 @@ namespace ChaosDoom.Core.Replication
             }
 
             var kind = (MatchMessageKind)data[0];
-            if (kind < MatchMessageKind.Keyframe || kind > MatchMessageKind.HeroSelect)
+            if (kind < MatchMessageKind.Keyframe || kind > MatchMessageKind.RematchRequest)
             {
                 throw new FormatException($"Unknown match message kind {data[0]}.");
             }
@@ -277,5 +366,18 @@ namespace ChaosDoom.Core.Replication
 
         public uint AckSequence { get; }
         public MatchSnapshotDelta Delta { get; }
+    }
+
+    /// <summary>Server rejection of a join, with a player-facing reason.</summary>
+    public readonly struct SessionRejectedMessage
+    {
+        public SessionRejectedMessage(NetworkSessionFailure reason, string? detail = null)
+        {
+            Reason = reason;
+            Detail = detail ?? string.Empty;
+        }
+
+        public NetworkSessionFailure Reason { get; }
+        public string Detail { get; }
     }
 }

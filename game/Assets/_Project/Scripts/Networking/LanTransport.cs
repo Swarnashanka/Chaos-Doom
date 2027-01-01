@@ -8,6 +8,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 using ChaosDoom.Core.Networking;
+using ChaosDoom.Core.Replication;
 using UnityEngine;
 
 namespace ChaosDoom.Networking
@@ -26,18 +27,21 @@ namespace ChaosDoom.Networking
             LanTransportEventKind kind,
             int peerId = 0,
             byte[]? payload = null,
-            string message = "")
+            string message = "",
+            NetworkSessionFailure failure = NetworkSessionFailure.None)
         {
             Kind = kind;
             PeerId = peerId;
             Payload = payload ?? Array.Empty<byte>();
             Message = message ?? string.Empty;
+            Failure = failure;
         }
 
         public LanTransportEventKind Kind { get; }
         public int PeerId { get; }
         public byte[] Payload { get; }
         public string Message { get; }
+        public NetworkSessionFailure Failure { get; }
     }
 
     /// <summary>
@@ -166,7 +170,8 @@ namespace ChaosDoom.Networking
             {
                 _events.Enqueue(new LanTransportEvent(
                     LanTransportEventKind.Error,
-                    message: $"LAN host could not listen on port {_port}: {exception.Message}"));
+                    message: $"LAN host could not listen on port {_port}: {exception.Message}",
+                    failure: NetworkSessionFailure.HostStartFailed));
                 return false;
             }
 
@@ -273,13 +278,7 @@ namespace ChaosDoom.Networking
                 int peerId = AllocatePeerId();
                 if (peerId < 0)
                 {
-                    try
-                    {
-                        client.Close();
-                    }
-                    catch (Exception)
-                    {
-                    }
+                    RejectFullPeer(client);
                     continue;
                 }
 
@@ -315,6 +314,34 @@ namespace ChaosDoom.Networking
             return -1;
         }
 
+        private static void RejectFullPeer(TcpClient client)
+        {
+            try
+            {
+                client.NoDelay = true;
+                NetworkStream stream = client.GetStream();
+                stream.WriteTimeout = 1000;
+                byte[] payload = MatchProtocol.EncodeSessionRejected(
+                    NetworkSessionFailure.SessionFull,
+                    "The host has no free player slots.");
+                byte[] frame = LanFrameBuffer.EncodeFrame(payload);
+                stream.Write(frame, 0, frame.Length);
+                stream.Flush();
+            }
+            catch (Exception)
+            {
+                // Best-effort notice; the close below still removes the extra peer.
+            }
+
+            try
+            {
+                client.Close();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         private void HostPeerLoop(PeerConnection connection)
         {
             ReadLoop(connection);
@@ -336,9 +363,16 @@ namespace ChaosDoom.Networking
             {
                 client = new TcpClient();
                 IAsyncResult result = client.BeginConnect(_hostAddress, _port, null, null);
-                if (!result.AsyncWaitHandle.WaitOne(ConnectTimeoutMilliseconds))
+                WaitHandle[] waits = { result.AsyncWaitHandle, _cts.Token.WaitHandle };
+                int signaled = WaitHandle.WaitAny(waits, ConnectTimeoutMilliseconds);
+                if (signaled == 1)
                 {
-                    throw new TimeoutException("The host did not answer.");
+                    return;
+                }
+
+                if (signaled == WaitHandle.WaitTimeout)
+                {
+                    throw new TimeoutException("The host did not answer within 5 seconds.");
                 }
 
                 client.EndConnect(result);
@@ -359,12 +393,41 @@ namespace ChaosDoom.Networking
             {
                 if (!_cts.IsCancellationRequested)
                 {
-                    string message = exception is AggregateException aggregate && aggregate.InnerException is not null
-                        ? aggregate.InnerException.Message
-                        : exception.Message;
+                    Exception root = exception is AggregateException aggregate && aggregate.InnerException is not null
+                        ? aggregate.InnerException
+                        : exception;
+                    NetworkSessionFailure failure;
+                    string message;
+                    if (root is TimeoutException || root is SocketException { SocketErrorCode: SocketError.TimedOut })
+                    {
+                        failure = NetworkSessionFailure.Timeout;
+                        message = $"LAN host at {_hostAddress}:{_port} did not answer.";
+                    }
+                    else if (root is SocketException socket &&
+                             socket.SocketErrorCode == SocketError.ConnectionRefused)
+                    {
+                        failure = NetworkSessionFailure.HostRefused;
+                        message = $"LAN host at {_hostAddress}:{_port} refused the connection.";
+                    }
+                    else if (root is SocketException unreachable &&
+                             unreachable.SocketErrorCode is SocketError.HostUnreachable
+                                 or SocketError.NetworkUnreachable
+                                 or SocketError.HostDown
+                                 or SocketError.NetworkDown)
+                    {
+                        failure = NetworkSessionFailure.HostUnreachable;
+                        message = $"LAN host at {_hostAddress}:{_port} is unreachable.";
+                    }
+                    else
+                    {
+                        failure = NetworkSessionFailure.ConnectionFailed;
+                        message = $"LAN connect to {_hostAddress}:{_port} failed: {root.Message}";
+                    }
+
                     _events.Enqueue(new LanTransportEvent(
                         LanTransportEventKind.Error,
-                        message: $"LAN connect to {_hostAddress}:{_port} failed: {message}"));
+                        message: message,
+                        failure: failure));
                 }
             }
             finally
@@ -504,6 +567,22 @@ namespace ChaosDoom.Networking
             {
                 if (_disposed) return;
                 _disposed = true;
+            }
+
+            try
+            {
+                if (_isHost && _peers.Count > 0)
+                {
+                    byte[] closing = MatchProtocol.EncodeHostClosing();
+                    foreach (KeyValuePair<int, PeerConnection> pair in _peers)
+                    {
+                        pair.Value.Send(closing);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Best-effort graceful-close notice before the sockets drop.
             }
 
             try

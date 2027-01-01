@@ -1,8 +1,8 @@
 # Validation Report
 
-**Date:** 2026-12-31  
-**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), and the follow-up verification pass (Android/WebGL/Windows rebuilds, two-process LAN, discovery broadcast, 16-player loopback soak).
-**Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`. Builds listed in §2.5 were produced **before P0-4** and were not rebuilt after it.
+**Date:** 2027-01-01
+**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), **P0-5** (networked match flow, failure UX, rematch, host lobby), and the build/runtime verification passes.
+**Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`. Build/device facts are dated; see the P0-5 sections for the latest fresh build and device limits.
 
 ---
 
@@ -27,8 +27,12 @@ Result (verification pass, before P0-4):
 ```
 Passed!  - Failed:     0, Passed:   382, Skipped:     0, Total:   382, Duration: 421 ms - ChaosDoom.Core.Tests.dll (net10.0)
 ```
-Latest result (after P0-4, command `dotnet test tests/ChaosDoom.Core.Tests --no-restore`):
+Latest result after **P0-5** (2027-01-01, command `dotnet test tests/ChaosDoom.Core.Tests --no-restore -v q`):
 ```
+Passed!  - Failed:     0, Passed:   437, Skipped:     0, Total:   437, Duration: 350 ms - ChaosDoom.Core.Tests.dll (net10.0)
+```
+P0-5 added `NetworkSessionFlowTests.cs` (state transitions, sticky close, reset/retry, per-failure title/detail/recovery hint, safe None coercion, message formatting), extended `NetworkProtocolTests.cs` (protocol v4 requirement, kinds 1..10 round-trip, `SessionRejected` reason/detail/unknown fallback/trailing bytes, `HostClosing`/`RematchRequest` header-only, `MatchRestart` seed extremes/trailing/truncated), and `LanProtocolTests.cs` (malformed numeric IPv4/whitespace/non-numeric port/multi-colon rejection plus valid hostname, IPv6 and boundary IPv4 acceptance). Prior P0-4 result: 396 passed.
+Prior P0-4 result (2026-12-31):
 Passed!  - Failed:     0, Passed:   396, Skipped:     0, Total:   396, Duration: 269 ms - ChaosDoom.Core.Tests.dll (net10.0)
 ```
 P0-4 added 11 `PredictionTests` (movement parity with authoritative host over 120 ticks, replay/ack pruning, jetpack/status replay, bounded smoothed correction, death/respawn hard snap, bounded pending queue, reassign monotonic sequence, remote interpolation + wrapped yaw, extrapolation cap + teleport snap, pinned deterministic replay hash `0xB94E9BDD`) plus sequenced input/ack protocol tests, snapshot v5 velocity/jetpack-timer tests, and weapon move-speed multiplier coverage.
@@ -44,9 +48,12 @@ Commands:
 ```
 
 Results (XML written under `game/` because Unity resolves relative paths from `projectPath`; logs written to the repo root; both `unity-*.xml` and `unity-*.log` are gitignored):
-- **Latest after P0-4** (`-testResults unity-playmode-p04.xml` / `unity-editmode-p04.xml`):
-  - **PlayMode:** `result=Passed total=19 passed=16 failed=0 skipped=3 duration=10.17 s`; the new `ChaosDoom.Tests.LanLoopbackPlayModeTests.LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` passed in 1.52 s at desktop frame rate. 16-player FFA soak line: `[LanLoadTest] 16-player FFA soak 3.01s: hostTicks=96 frames=152 snapshots=61 packets=915 bytes=206790 remoteInputs=1440 rejected=0`.
-  - **EditMode:** `result=Passed total=42 passed=42 failed=0 skipped=0`.
+- **Latest after P0-5** (`-testResults unity-playmode-p05-final.xml` / `unity-editmode-p05-final.xml`, 2027-01-01):
+  - **PlayMode:** `result=Passed total=25 passed=22 failed=0 skipped=3 duration=12.57 s`. The 3 skipped tests are the pre-existing `[Explicit]` Photon Fusion cloud tests (`Fusion_HostStartsAndShutsDown`, `Session_HostAndClientReplicateSnapshots`, `Session_HostRunsAuthoritativeSimulation`); no internet/cloud credentials used.
+  - **EditMode:** `result=Passed total=42 passed=42 failed=0 skipped=0 duration=0.88 s`.
+  - New P0-5 PlayMode tests in `LanLoopbackPlayModeTests` all passed: `LanClient_InvalidAddressFailsWithRecoverableStateAndRetryJoins`, `LanClient_RefusedHostShowsRecoveryAndRetryConnects`, `LanClient_HostCloseNotifiesClientAndRetryReconnects`, `LanClient_FullSessionRejectionShowsSessionFullWithoutStayingConnected`, `LanHost_BusyPortFailsThenRetryRecovers`, `LanRematch_HostAndClientRestartFreshMatchWithNewSeed`. Existing LAN/P0-4 tests also passed in the same run (loopback replication, 16-player FFA soak/disconnect/rejoin, prediction under injected latency/jitter/reorder, discovery probe, teardown/rehost, touch-input mapping, networked ExitToMenu).
+  - Prior P0-4 PlayMode: `result=Passed total=19 passed=16 failed=0 skipped=3 duration=10.17 s`; the P0-4 `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` passed in 1.52 s at desktop frame rate. 16-player FFA soak line: `[LanLoadTest] 16-player FFA soak 3.01s: hostTicks=96 frames=152 snapshots=61 packets=915 bytes=206790 remoteInputs=1440 rejected=0`.
+  - Prior P0-4 EditMode: `result=Passed total=42 passed=42 failed=0 skipped=0`.
   - The 3 skipped tests remain the pre-existing `[Explicit]` Photon Fusion cloud tests in `FusionConnectionPlayModeTests`.
 - Prior verification-pass run: **EditMode** `42/42`; **PlayMode** first `total=16 passed=12 failed=1 skipped=3`; after fixing `MainMenu_StartsSoloMatchPausesAndReturnsToMenu`, `13 passed, 0 failed, 3 skipped`; after adding discovery + 16-player soak tests, `total=18 passed=15 failed=0 skipped=3 result=Passed` (7 `LanLoopbackPlayModeTests`, 8 `MatchBootstrapPlayModeTests`, 3 explicit cloud skips).
   - All 8 `LanLoopbackPlayModeTests` now pass after P0-4: loopback replication, shutdown + same-port rehost, `NetworkBoot.StopNetworked`, networked `MatchBootstrap.ExitToMenu()`, `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`, `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder`, `LanHost_RepliesToDiscoveryProbeOnLoopback`, and `LanFfa_SixteenPlayersSoakDisconnectAndRejoin`.
@@ -121,9 +128,31 @@ First P0-4 compile-check attempt caught missing `ChaosDoom.Core.Numerics`/`Repli
 - These are desktop/.NET numbers; Android CPU/GC/thermal/battery, 2-device prediction feel and 16-player phone-hotspot bandwidth remain **UNVERIFIED**.
 
 **Environment limits for remaining device checks**
-- `adb devices -l` (Unity-bundled Android SDK platform-tools): no devices attached.
+- `adb devices -l` (Unity-bundled Android SDK platform-tools): no devices attached during the 2026-12-31 pass; during the later P0-5 build pass one device appeared (`320545251032`, `Z2352N`) but remained `unauthorized` (see section 2.6).
 - Unity Android SDK has `platform-tools`, `build-tools`, `platforms` (android-34/36), `cmdline-tools`, but no `emulator` package and no AVDs (`%USERPROFILE%\.android\avd` absent); host CPU reports `VirtualizationFirmwareEnabled=False` / `VMMonitorModeExtensions=False` inside this environment, so Android emulator validation is not available here.
 - No macOS/Xcode environment for iOS.
+
+### 2.6 P0-5 build and runtime verification (2027-01-01)
+
+**Fresh Android APK build - PASSED (after clearing stale CMake cache)**
+- First attempt (`unity-android-p05.log`) failed in Gradle CMake/Ninja for `:unityLibrary:buildCMakeRelWithDebInfo[arm64-v8a]`: the cached CMake files under `game/.utmp/RelWithDebInfo/p5c3u451` referenced an old AndroidPlayer short path (`PLAYBA~1/ANDROI~1/.../CLANG_~1.EXE`) and `CreateProcess failed: The system cannot find the file specified.` This was a stale build cache, not a source/compile error.
+- Removed `game/.utmp/RelWithDebInfo` and re-ran `Unity.exe -batchmode -nographics -quit -projectPath game -executeMethod ChaosDoom.Editor.BuildScript.BuildAndroid -logFile unity-android-p05b.log` -> exit 0, `Build Finished, Result: Success`, `Android APK built: game/Builds/Android/ChaosDoom.apk` (111,936,177 bytes, 2027-01-01 09:03:56).
+- `aapt2 dump badging/permissions` on the fresh APK: package `com.chaosdoom.game`, versionCode 1, versionName 0.1.0, minSdkVersion 26, targetSdkVersion 36, `native-code: arm64-v8a`, permissions `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `INTERNET`, `ACCESS_NETWORK_STATE` (plus AndroidX dynamic-receiver permission).
+- Device install/run: **UNVERIFIED** - `adb devices -l` showed a single device `320545251032` (`Z2352N`) in `unauthorized` state before and after the build; no install/launch/logcat was possible. No emulator/AVD exists in this environment.
+
+**Fresh Windows standalone build - PASSED**
+- Command: `Unity.exe -batchmode -nographics -quit -projectPath game -executeMethod ChaosDoom.Editor.BuildScript.BuildWindows -logFile unity-windows-p05.log` -> exit 0, `Build Finished, Result: Success`, `game/Builds/Windows` rebuilt (272 MB). Fresh `ChaosDoom.Core.dll` (202,240 bytes, 09:06:10) and `ChaosDoom.Networking.dll` (84,480 bytes, 09:06:09) confirmed in `ChaosDoom_Data/Managed`.
+
+**Fresh Windows two-process LAN + failure log checks (protocol v4)**
+All runs used two separate `game/Builds/Windows/ChaosDoom.exe` processes with `-batchmode -nographics -logFile` and were stopped after checking logs:
+- Host + client: host `-chaosLanHost -chaosLanPort 47870` logged `Chaos Doom LAN host 'chaos-doom-dev' listening on 192.168.8.148:47870`; client `-chaosLanClient -chaosLanAddress 127.0.0.1:47870` connected over loopback TCP. Host telemetry: `tick 12 snapshots 8 packets 9 players 2 inputs 11 rejected 0 tx 2131 B`; client telemetry: `tick 150 keyframes 2 deltas 99 rejected 0 ack 149 pred 1p 49r 2s rx 25797 B`. After killing the host process, client logged `[ChaosDoom] LAN session ended: CONNECTION LOST: Connection to the host was lost.`
+- Invalid addresses `999.1.1.1:47850` and `host:47850:extra` -> `[ChaosDoom] LAN session failed: INVALID HOST ADDRESS: LAN join needs a host IP ...`.
+- Refused host `127.0.0.1:47849` -> `[ChaosDoom] LAN session failed: HOST REFUSED CONNECTION: LAN host at 127.0.0.1:47849 refused the connection.`
+- Unreachable host `10.255.255.1:47850` (8 s wait) -> `[ChaosDoom] LAN session failed: HOST DID NOT ANSWER: LAN host at 10.255.255.1:47850 did not answer.`
+- Busy host port: host A listening on 47860; host B `-chaosLanHost -chaosLanPort 47860` logged `[ChaosDoom] LAN session failed: COULD NOT START LAN HOST: LAN host could not listen on port 47860: Only one usage of each socket address ...` plus `Chaos Doom LAN host failed: ...`.
+- Scope note: these batch runs verify the transport/failure classification and session logs in the fresh player; overlay rendering/layout, retry clicks, rematch flow, full-session rejection and graceful host close were verified in Unity PlayMode loopback tests, not visually on desktop/full-screen.
+
+**Not rebuilt after P0-5:** WebGL `docs/play/` remains the 2026-12-31 artifact (offline-only; excludes networking; predates P0-4/P0-5).
 
 ---
 
@@ -197,29 +226,50 @@ First P0-4 compile-check attempt caught missing `ChaosDoom.Core.Numerics`/`Repli
 - Debug telemetry after P0-4: host logs `inputs`/`rejected`; client logs `ack`, pending/replayed/hard-snap prediction counters.
 - Not done in P0-4: Android/WebGL/Windows rebuilds and desktop two-process LAN re-run (artifacts predate protocol v3 / snapshot v5 and are incompatible with the new code); physical 2-phone comparison/feel.
 
+### 3.5 P0-5 - networked match flow, failure recovery, host lobby and rematch
+
+| File | Change |
+|---|---|
+| `packages/com.chaosdoom.core/Runtime/Networking/NetworkSessionFlow.cs` (new + `.meta`) | Engine-independent session state machine (`Idle/Connecting/Connected/InMatch/MatchOver/Failed/Disconnected/Closed`), failure enum (`InvalidAddress`, `HostRefused`, `Timeout`, `HostUnreachable`, `HostClosed`, `ConnectionLost`, `SessionFull`, `HostStartFailed`, `ConnectionFailed`, `ProtocolMismatch`), title/detail/recovery hint lookup, sticky `Close`, reset/retry transitions. |
+| `packages/com.chaosdoom.core/Runtime/Replication/MatchProtocol.cs` | Protocol bumped to **v4**; kinds 7-10 `SessionRejected`, `HostClosing`, `MatchRestart`, `RematchRequest`; encoders/decoders with full-consumption/trailing-byte validation and unknown-reason fallback; `ReadKind` requires version 4 and kind 1..10. |
+| `packages/com.chaosdoom.core/Runtime/Networking/LanProtocol.cs` | Hardened `TryParseHostPort`: rejects whitespace, malformed dotted-numeric IPv4 (>255 octets or wrong part count), non-numeric/out-of-range ports, `host:port:extra`; accepts hostnames, IPv6 literals, boundary/valid IPv4. |
+| `game/Assets/_Project/Scripts/Networking/LanTransport.cs` | Connect timeout cancellable via CTS and classified (`Timeout`, `HostRefused`, `HostUnreachable`, `ConnectionFailed`); host busy-port error carries `HostStartFailed`; full-session extra TCP client receives framed `SessionRejected(SessionFull)` before close; host `Dispose` best-effort sends `HostClosing` to all peers. |
+| `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs` | Wires `NetworkSessionFlow` to LAN and Fusion modes; host LAN lobby (`InLobby`, share address/START/LEAVE overlay, no simulation tick in lobby, manual/auto start); connecting/join overlays with timeouts (5 s connect, 8 s join); failure/disconnect overlay with editable client host + RETRY + LEAVE TO LOBBY; match-over overlay with results/REMATCH/REQUEST REMATCH/LEAVE; `Retry()` disposes old transport and resets client state; `StartHostRematch()`/`RequestRematch()`/`OnHostMatchRestart()` fresh-seed rematch resetting broadcaster/inputs/receiver/prediction/interpolation; graceful host-close and rejection handling; protocol mismatch rejection; persistence of host/failure on leave; accessibility properties `Flow`/`SessionState`/`Failure`/`CanRetry`/`RematchRequested`/`InLobby`. |
+| `game/Assets/_Project/Scripts/Networking/FusionNetworkBootstrap.cs` | `StartSession` keeps the created LAN session alive so its failure overlay/recovery UI is shown (returns true after creating session). |
+| `game/Assets/_Project/Scripts/Runtime/AppSettings.cs` | `MatchLaunchSettings.SaveLanHost`, `SetLastLanFailure`/`ConsumeLastLanFailure`/`ClearLastLanFailure` for failure return-to-menu and host prefill. |
+| `game/Assets/_Project/Scripts/Runtime/MatchBootstrap.cs` | Explicit LAN launches abort to menu with a recorded LAN failure if adapter missing/fails on native platforms instead of starting offline bots; clears failure on normal start; `_scoreLimit` stored for rematch. |
+| `game/Assets/_Project/Scripts/Runtime/MainMenuBootstrap.cs` | On returning from a match with a consumed LAN failure, opens the LAN page with failure message/prefilled host; resets failure state on scan/select/host/join/begin. |
+| `tests/ChaosDoom.Core.Tests/NetworkSessionFlowTests.cs` (new), `NetworkProtocolTests.cs`, `LanProtocolTests.cs` | 437 core tests pass: flow state/failure/messaging tests, v4/lifecycle protocol round-trips and malformed payload rejection, address parser edge cases. |
+| `game/Assets/_Project/Tests/PlayMode/LanLoopbackPlayModeTests.cs` | Added 6 P0-5 PlayMode loopback tests covering invalid address, refused host, host close notification, full-session rejection, busy-port host retry, and host+client rematch with new seed. PlayMode suite 22 passed / 3 skipped (25 total). |
+
+**P0-5 review notes**
+- No legacy v3 compatibility shim: `MatchProtocol.Version` is 4 and packets with other versions are rejected (`SessionRejected(ProtocolMismatch)` from host or client `ProtocolMismatch` failure). All devices in a match must run the same build.
+- Host lobby auto-starts the match on the first client `Connected` event; a host can also start manually before anyone joins. Host simulation does not tick while in the lobby.
+- `Retry()` closes/nulls the previous transport before creating a new one; terminal transition clears delayed test packets, touch input and pending presses; `Shutdown()` is sticky via `NetworkSessionFlow.Close`.
+- Host `StartHostMatchInternal()` resets accumulators/timers; rematch resets sequences, broadcaster, receiver, prediction and interpolation on both sides and sends the new seed in `MatchRestart`.
+- The active menu flow remains `MainMenuBootstrap`; legacy `MainMenu.cs`/`LANMultiplayerMenu.cs` are still unreferenced and untouched.
 ---
 
 ## 4. What is NOT verified (explicit gaps)
 
 | Item | Status |
 |---|---|
-| Unity EditMode suite after changes | **VERIFIED — 42 passed, 0 failed, 0 skipped** (`game/unity-editmode-p04.xml`, after P0-4) |
-| Unity PlayMode suite after changes (8 LAN + 8 bootstrap + 3 explicit cloud skips) | **VERIFIED — 16 passed, 0 failed, 3 skipped** (19 total; 3 pre-existing `[Explicit]` Fusion cloud tests; `game/unity-playmode-p04.xml`) |
+| Unity EditMode suite after changes | **VERIFIED - 42 passed, 0 failed, 0 skipped** (`game/unity-editmode-p05-final.xml`, after P0-5, 2027-01-01) |
+| Unity PlayMode suite after changes (14 LAN + 8 bootstrap + 3 explicit cloud skips) | **VERIFIED - 22 passed, 0 failed, 3 skipped** (25 total; 3 pre-existing `[Explicit]` Fusion cloud tests; `game/unity-playmode-p05-final.xml`, after P0-5) |
 | Unity script import/assembly compile in actual Editor | **VERIFIED** — Unity compiled and ran all EditMode/PlayMode assemblies; logs had nullable/obsolete-API warnings, 0 errors |
 | Touch input mapping in network mode (`InputCommand`) | **VERIFIED in PlayMode test** `NetworkSession_CreatesTouchControlsAndMapsTouchToInput`; physical touchscreen/HUD layout still unverified |
-| Android APK rebuild after changes | **VERIFIED (pre-P0-4 artifacts)** — `Build Finished, Result: Success`; APK rebuilt 2026-12-31 09:11 (111,882,633 bytes); permissions/targetSdk/ABI verified via `aapt2` (§2.5). **Not rebuilt after P0-4**, so the APK lacks protocol v3/snapshot v5/prediction and cannot interoperate with current source builds |
-| WebGL rebuild after changes | **VERIFIED (pre-P0-4 artifacts)** — `Build Finished, Result: Success`; `docs/play` updated; headless-Chrome smoke test booted menu and loaded offline match (§2.5). Not rebuilt after P0-4 (WebGL is offline-only) |
-| Windows standalone rebuild + two-process LAN | **VERIFIED (desktop, pre-P0-4 artifacts)** — rebuilt; separate host/client processes joined over Wi-Fi IP `192.168.8.148` manual IP; UDP broadcast discovery replied; snapshots/inputs replicated (§2.5). Not rebuilt/re-run after P0-4 |
-| Physical Android device offline play | **UNVERIFIED** — no Android device attached and no emulator/AVD installed in this environment |
-| 2+ Android devices hotspot LAN discovery/manual IP/match | **UNVERIFIED (device)** — desktop two-process LAN + broadcast discovery verified, but no Android hotspot / multicast-lock / firewall test possible without devices |
-| 8–16 player LAN load / soak / disconnect / rejoin | **VERIFIED on loopback (Unity PlayMode)** — 16-player FFA 3 s soak, 0 rejected inputs, disconnect bot takeover, rejoin slot reclaim (§2.5). Android hotspot/phone load remains **UNVERIFIED** |
-| Touch controls + compact mobile HUD in network mode on device | **Partially verified** — PlayMode input mapping passed; physical-device touch, HUD layout/readability and LAN play remain **UNVERIFIED**; full HUD parity remains P0-5 |
+| Android APK rebuild after changes | **VERIFIED (build) - succeeded 2027-01-01** after clearing stale `game/.utmp/RelWithDebInfo`; `game/Builds/Android/ChaosDoom.apk` 111,936,177 bytes (2027-01-01 09:03), `aapt2` package/version/targetSdk 36/`arm64-v8a`/four LAN permissions verified. **Install/run on physical device UNVERIFIED** (attached device `320545251032` was `unauthorized`). |
+| WebGL rebuild after changes | **VERIFIED for 2026-12-31 artifacts only** - `docs/play` updated and headless-Chrome menu/offline-match smoke test passed (section 2.5). **Not rebuilt after P0-4/P0-5**; WebGL is offline-only and excludes `ChaosDoom.Networking`. |
+| Windows standalone rebuild + two-process LAN | **VERIFIED (fresh P0-5 build, 2027-01-01)** - `Build Finished, Result: Success`; fresh `ChaosDoom.Core.dll`/`ChaosDoom.Networking.dll`; two processes connected with protocol v4 and replicated snapshots/inputs; host kill -> client logged `CONNECTION LOST`; invalid/refused/unreachable/busy-port failure logs checked (section 2.6). Desktop overlays/buttons were not visually inspected; those are PlayMode-verified. |
+| Physical Android device offline play | **UNVERIFIED** - one device appeared in `adb devices` (`320545251032`, `Z2352N`) but stayed `unauthorized`; no emulator/AVD installed. Fresh APK was not installed/run. |
+| 2+ Android devices hotspot LAN discovery/manual IP/match | **UNVERIFIED (device)** - only one attached device and it was `unauthorized`; no two-device hotspot run. Desktop two-process LAN (fresh P0-5 Windows build) + PlayMode loopback verified protocol/session behavior. |
+| Touch controls + compact mobile HUD + P0-5 overlays in network mode on device | **Partially verified** - PlayMode input mapping and overlay state flow pass; physical-device touch, overlay layout/readability, lobby/rematch/failure dialogs remain **UNVERIFIED**. |
 | Client prediction/reconciliation/interpolation | **VERIFIED in core + Unity PlayMode loopback** — P0-4: core `PredictionTests` + 396/396 suite; `LanClient_PredictsReconcilesAndInterpolatesUnderLatencyJitterReorder` passes with injected latency/jitter/reorder; headless replay hash `0xE1973B8B` MATCH and pinned core hash `0xB94E9BDD` MATCH |
-| Device 2-phone comparison (P0-4 test requirement: local response, correction feel, remote smoothness) | **UNVERIFIED** — no physical Android device or emulator available in this environment (`adb devices` empty, no AVDs, host virtualization disabled) |
+| Device 2-phone comparison (P0-4 test requirement: local response, correction feel, remote smoothness) | **UNVERIFIED** - no usable physical Android device (one `unauthorized` device, no emulator/AVD, host virtualization disabled). |
 | iOS build/test | **UNVERIFIED** — not attempted; no macOS/Xcode in this environment |
 | Store signing/AAB/privacy review | **UNVERIFIED** — P1-1 (APK debug/non-AAB build remains) |
 | On-device performance/FPS/thermal/memory | **UNVERIFIED** — P1-2; only desktop MatchSim/PlayMode reference numbers collected (§2.5) |
-| Core `dotnet test` after final edits | **VERIFIED — 396 passed, 0 failed, 0 skipped** (269 ms, after P0-4) |
+| Core `dotnet test` after final edits | **VERIFIED - 437 passed, 0 failed, 0 skipped** (350 ms, after P0-5) |
 
 ---
 
@@ -252,3 +302,16 @@ First P0-4 compile-check attempt caught missing `ChaosDoom.Core.Numerics`/`Repli
 - `dotnet run --project tools/MatchSim -c Release -- --count 100` → balance report unchanged (close 61%, 0% timeout, A/B 53/47).
 - Not run after P0-4: Android/WebGL/Windows rebuilds, two-process desktop LAN re-run, Android device/two-phone tests (`UNVERIFIED`).
 - New run artifacts: `game/unity-editmode-p04.xml`, `game/unity-playmode-p04.xml` (gitignored); logs `unity-editmode-p04.log`, `unity-playmode-p04.log` at repo root (gitignored).
+
+
+**P0-5 commands/results (2027-01-01, working tree on top of `0ff953b`):**
+- `dotnet test tests/ChaosDoom.Core.Tests --no-restore -v q` -> **Passed! Failed: 0, Passed: 437, Skipped: 0, Total: 437, Duration: 350 ms**.
+- `dotnet run --project tools/MatchSim -c Release -- --netcode` -> 7,245 ticks (241.5 s); keyframe 583 B; delta avg 257.4 B / median 245 B / p95 397 B / peak 587 B; 4,830 packets; bandwidth 5,568 B/s (44.5 kbit/s) per client; receiver 80 keyframes / 4,750 deltas / 0 rejected; reassembly 7,245 / 7,245 MATCH; replay hash `0xE1973B8B` (live `0xE1973B8B`) MATCH.
+- `dotnet run --project tools/MatchSim -c Release -- --count 100` -> average 215.7 s, median 216.0 s, shortest/longest 178.0/250.5 s, close matches 61%, 0% hit limit, Team A/B/draw 53%/47%/0%.
+- Unity EditMode batch run (`-testResults unity-editmode-p05-final.xml`) -> **result=Passed total=42 passed=42 failed=0 skipped=0**.
+- Unity PlayMode batch run (`-testResults unity-playmode-p05-final.xml`) -> **result=Passed total=25 passed=22 failed=0 skipped=3** (3 pre-existing `[Explicit]` Fusion cloud skips). New P0-5 loopback tests passed: invalid address -> recoverable Failed state + Retry; refused host -> recovery + Retry connects; host close -> client HostClosed notification + Retry reconnects; full session -> SessionRejected(SessionFull) without staying connected; busy port -> HostStartFailed then Retry recovers; host+client rematch -> fresh simulation/seed and client reset.
+- `git status`/diff review confirmed temporary test outputs are gitignored; `game/ProjectSettings/ProjectSettings.asset` modifications from test/build runs were reverted.
+- Fresh builds: Android first attempt failed on stale `game/.utmp/RelWithDebInfo` CMake cache; cleared it and `BuildAndroid` succeeded (`unity-android-p05b.log`, APK 111,936,177 bytes, 2027-01-01 09:03:56; `aapt2` targetSdk 36/`arm64-v8a`/LAN permissions verified). `BuildWindows` succeeded (`unity-windows-p05.log`, 272 MB, fresh Core/Networking DLLs). WebGL not rebuilt after P0-5.
+- Fresh Windows desktop two-process (P0-5 build): host+client protocol v4 connection replicated (`players 2`, host tick 12/snapshots 8/packets 9, client tick 150/keyframes 2/deltas 99/ack 149/pred 1p 49r 2s, 0 rejected), host kill produced client `CONNECTION LOST`; invalid address (`999.1.1.1:47850`, `host:47850:extra`), refused host (`127.0.0.1:47849`), unreachable (`10.255.255.1:47850`) and busy host port (47860) each logged the expected classified failure. Detailed in section 2.6.
+- Device install/run remains `UNVERIFIED`: attached device `320545251032` stayed `unauthorized`; no emulator/AVD available.
+- `game/ProjectSettings/ProjectSettings.asset` modifications after test/build runs were reverted.

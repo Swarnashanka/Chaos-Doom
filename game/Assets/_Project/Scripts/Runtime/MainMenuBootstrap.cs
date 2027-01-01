@@ -63,6 +63,7 @@ namespace ChaosDoom.Runtime
         private string _sessionName = string.Empty;
         private string _lanHostAddress = string.Empty;
         private string _lanMessage = string.Empty;
+        private bool _lanHasFailure;
         private bool _lanDiscoveryStarted;
         private float _nextLanScanTime;
         private readonly List<LanDiscoveredHost> _lanHosts = new();
@@ -338,6 +339,9 @@ namespace ChaosDoom.Runtime
             _pendingPlay = false;
             _pendingRole = "offline";
             _page = MenuPage.Main;
+            _lanMessage = string.Empty;
+            _lanHasFailure = false;
+            MatchLaunchSettings.ClearLastLanFailure();
             StopLanDiscovery();
 
             MatchLaunchSettings.RequestLaunch(
@@ -391,8 +395,23 @@ namespace ChaosDoom.Runtime
                 // MatchBootstrap destroyed itself (Main Menu from the pause
                 // overlay or the result screen): rebuild the front-end.
                 _inMatch = false;
-                _page = MenuPage.Main;
                 _lastHoverId = 0;
+                string lanFailure = MatchLaunchSettings.ConsumeLastLanFailure();
+                if (!string.IsNullOrEmpty(lanFailure))
+                {
+                    _page = MenuPage.Lan;
+                    _lanMessage = lanFailure;
+                    _lanHasFailure = true;
+                    string savedHost = MatchLaunchSettings.SavedLanHost;
+                    if (!string.IsNullOrWhiteSpace(savedHost))
+                    {
+                        _lanHostAddress = savedHost;
+                    }
+                }
+                else
+                {
+                    _page = MenuPage.Main;
+                }
                 BuildBackdrop();
                 _sfx?.PlayLoop(SfxKind.MenuMusic, 0.30f);
             }
@@ -436,7 +455,10 @@ namespace ChaosDoom.Runtime
             if (!_lanDiscoveryStarted)
             {
                 _lanDiscoveryStarted = true;
-                _lanMessage = "Scanning the local hotspot/LAN...";
+                if (!_lanHasFailure)
+                {
+                    _lanMessage = "Scanning the local hotspot/LAN...";
+                }
                 _lanHosts.Clear();
                 _nextLanScanTime = 0f;
                 LanDiscoveryBridge.Start?.Invoke();
@@ -456,6 +478,7 @@ namespace ChaosDoom.Runtime
             if (_lanHosts.Count > 0 && string.Equals(_lanMessage, "Scanning the local hotspot/LAN...", StringComparison.Ordinal))
             {
                 _lanMessage = string.Empty;
+                _lanHasFailure = false;
             }
         }
 
@@ -1969,11 +1992,13 @@ namespace ChaosDoom.Runtime
                 if (!LanDiscoveryProtocol.TryParseHostPort(address, LanDiscoveryProtocol.DefaultTcpPort, out _, out _))
                 {
                     _lanMessage = "Enter the host IP (like 192.168.43.1) or pick a discovered host.";
+                    _lanHasFailure = true;
                     PlayUi(SfxKind.UiError, 0.4f);
                 }
                 else
                 {
                     _lanHostAddress = address;
+                    _lanHasFailure = false;
                     _pendingRole = "lanclient";
                     _pendingPlay = true;
                 }
@@ -2126,6 +2151,7 @@ namespace ChaosDoom.Runtime
             if (Button(scanRect, "SCAN LAN", _buttonSmall!, SfxKind.UiToggle))
             {
                 StopLanDiscovery();
+                _lanHasFailure = false;
                 _lanMessage = "Scanning the local hotspot/LAN...";
                 EnsureLanDiscovery();
             }
@@ -2158,6 +2184,7 @@ namespace ChaosDoom.Runtime
                             selected ? _selectedButtonSmall! : _buttonSmall!))
                     {
                         _lanHostAddress = endpoint;
+                        _lanHasFailure = false;
                         _lanMessage = $"Selected {host.Address} - press JOIN HOTSPOT.";
                     }
                 }

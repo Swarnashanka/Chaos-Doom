@@ -43,6 +43,8 @@ namespace ChaosDoom.Networking
         private const int KeyframeEverySnapshots = SnapshotRate * 3;
         private const float InterpolationDelayTicks = 1.5f;
         private const float ReorderExtraDelaySeconds = 0.08f;
+        private const float ClientConnectTimeoutSeconds = 5f;
+        private const float ClientJoinTimeoutSeconds = 8f;
 
         private static readonly ReliableKey SnapshotKey = ReliableKey.FromInts(100, 0, 0, 0);
         private static readonly ReliableKey InputKey = ReliableKey.FromInts(101, 0, 0, 0);
@@ -73,6 +75,7 @@ namespace ChaosDoom.Networking
         private readonly SnapshotReceiver _receiver = new();
         private HeroCatalogData? _heroes;
         private WeaponCatalogData? _weapons;
+        private AbilityCatalogData? _abilities;
         private ClientPrediction? _prediction;
         private float _weaponMoveSpeedMultiplier = 1f;
         private float _renderTick;
@@ -141,10 +144,17 @@ namespace ChaosDoom.Networking
         private bool _ffaMode;
         private string _localHeroId = "hero.rook";
         private string _gameModeId = "mode.tdm";
+        private readonly NetworkSessionFlow _flow = new();
         private string _lanHost = string.Empty;
         private string _lanLocalAddress = string.Empty;
+        private string _retryAddress = string.Empty;
+        private float _stateEnteredAt;
+        private bool _rematchRequested;
         private int _lanPort = LanDiscoveryProtocol.DefaultTcpPort;
         private int _lanDiscoveryPort = LanDiscoveryProtocol.DefaultDiscoveryPort;
+        private int _scoreLimit;
+        private int _matchNumber;
+        private string _assignedHeroId = string.Empty;
         private float _durationSeconds = 300f;
         private readonly Dictionary<PlayerRef, float> _pendingJoins = new();
         private readonly Dictionary<PlayerRef, string> _requestedHeroes = new();
@@ -173,6 +183,13 @@ namespace ChaosDoom.Networking
         private GUIStyle? _hudStatus;
         private GUIStyle? _hudSmall;
         private GUIStyle? _hudScore;
+        private GUIStyle? _overlayTitle;
+        private GUIStyle? _overlaySub;
+        private GUIStyle? _overlayScore;
+        private GUIStyle? _overlayBody;
+        private GUIStyle? _overlayHint;
+        private GUIStyle? _overlayButton;
+        private GUIStyle? _overlayField;
         private string _status = "idle";
 
         public NetworkRunner? Runner => _runner;
@@ -189,9 +206,24 @@ namespace ChaosDoom.Networking
         public int RejectedInputs => _rejectedInputs;
         public long BytesSent => _bytesSent;
         public string Status => _status;
+        public NetworkSessionFlow Flow => _flow;
+        public NetworkSessionState SessionState => _flow.State;
+        public NetworkSessionFailure Failure => _flow.Failure;
+        public bool CanRetry => _flow.CanRetry;
+        public string RetryAddress
+        {
+            get => _retryAddress;
+            set => _retryAddress = value ?? string.Empty;
+        }
         public bool IsLanSession => _lanMode;
         public string LanLocalAddress => _lanLocalAddress;
         public int LanPort => _lanPort;
+        public int MatchNumber => _matchNumber;
+        public int Seed => _seed;
+        public bool RematchRequested => _rematchRequested;
+        public float StateAgeSeconds => Time.unscaledTime - _stateEnteredAt;
+        public bool InLobby =>
+            _lanMode && role == MatchNetworkRole.Host && _flow.State == NetworkSessionState.Connected;
         public int ConnectedPlayers => ConnectedPlayerCount;
         public TouchControls? Touch => _touch;
         public ClientPrediction? Prediction => _prediction;
@@ -236,6 +268,7 @@ namespace ChaosDoom.Networking
             _seed = request.Seed;
             _heroes = request.Heroes;
             _weapons = request.Weapons;
+            _abilities = request.Abilities;
             string requestedMode = (request.Config.Mode ?? string.Empty).Trim().ToLowerInvariant();
             _lanMode = requestedMode is "lanhost" or "lanclient";
             _dedicated = string.Equals(requestedMode, "server", StringComparison.OrdinalIgnoreCase);
@@ -274,6 +307,7 @@ namespace ChaosDoom.Networking
                 : Mathf.Clamp(request.Config.DurationSeconds, 60f, 600f);
             _durationSeconds = durationSeconds;
             int scoreLimit = Math.Max(0, request.Config.ScoreLimit);
+            _scoreLimit = scoreLimit;
 
             if (role == MatchNetworkRole.Host)
             {
@@ -295,6 +329,14 @@ namespace ChaosDoom.Networking
             _status = _lanMode
                 ? $"starting LAN {role.ToString().ToLowerInvariant()}..."
                 : $"starting {(_dedicated ? "server" : role.ToString().ToLowerInvariant())}...";
+
+            _matchNumber = 0;
+            _rematchRequested = false;
+            _retryAddress = string.Empty;
+            _flow.Reset();
+            _flow.BeginConnecting();
+            _stateEnteredAt = Time.unscaledTime;
+
             if (_lanMode)
             {
                 StartLanSession();
@@ -319,7 +361,11 @@ namespace ChaosDoom.Networking
 
         private bool StartLanHost()
         {
-            if (_simulation is null || _broadcaster is null) return false;
+            if (_simulation is null || _broadcaster is null)
+            {
+                FailSession(NetworkSessionFailure.HostStartFailed, "Host simulation is unavailable.");
+                return false;
+            }
 
             var transport = new LanTransport(isHost: true);
             if (!transport.StartHost(
@@ -330,14 +376,16 @@ namespace ChaosDoom.Networking
                     _lanPort,
                     _lanDiscoveryPort))
             {
+                string detail = NetworkSessionFlow.DefaultDetailFor(NetworkSessionFailure.HostStartFailed);
                 while (transport.TryDequeueEvent(out LanTransportEvent failure))
                 {
                     if (failure.Kind == LanTransportEventKind.Error && !string.IsNullOrWhiteSpace(failure.Message))
                     {
-                        _status = failure.Message;
+                        detail = failure.Message;
                     }
                 }
                 transport.Dispose();
+                FailSession(NetworkSessionFailure.HostStartFailed, detail);
                 Debug.LogError($"Chaos Doom LAN host failed: {_status}");
                 return false;
             }
@@ -346,6 +394,8 @@ namespace ChaosDoom.Networking
             _lanLocalAddress = LanTransport.GetLocalIPv4Address();
             _connected = true;
             HandlePlayerJoined(LocalPlayer);
+            _flow.MarkConnected();
+            _stateEnteredAt = Time.unscaledTime;
             _status = $"LAN host {_lanLocalAddress}:{_lanPort} ready; waiting for players";
             UpdateLanAdvertisedCount();
             Debug.Log($"Chaos Doom LAN host '{sessionName}' listening on {_lanLocalAddress}:{_lanPort}");
@@ -356,16 +406,24 @@ namespace ChaosDoom.Networking
         {
             if (!LanDiscoveryProtocol.TryParseHostPort(_lanHost, _lanPort, out string host, out int port))
             {
-                _status = "LAN join needs a host IP (for example 192.168.43.1 or 192.168.43.1:47800)";
-                Debug.LogWarning($"Chaos Doom LAN join failed: {_status}");
+                string message = "LAN join needs a host IP (for example 192.168.43.1 or 192.168.43.1:47800).";
+                _retryAddress = _lanHost?.Trim() ?? string.Empty;
+                FailSession(NetworkSessionFailure.InvalidAddress, message);
+                Debug.LogWarning($"Chaos Doom LAN join failed: {message}");
                 return false;
             }
 
             _lanHost = host;
             _lanPort = port;
+            _retryAddress = port == LanDiscoveryProtocol.DefaultTcpPort
+                ? host
+                : $"{host}:{port}";
+            MatchLaunchSettings.SaveLanHost(_retryAddress);
             var transport = new LanTransport(isHost: false);
             _lanTransport = transport;
             _status = $"connecting to LAN host {host}:{port}...";
+            _flow.BeginConnecting();
+            _stateEnteredAt = Time.unscaledTime;
             transport.StartClient(host, port);
             return true;
         }
@@ -417,52 +475,336 @@ namespace ChaosDoom.Networking
 
         private void ProcessLanEvents()
         {
-            if (!_lanMode || _lanTransport is null) return;
+            if (!_lanMode) return;
 
-            while (_lanTransport.TryDequeueEvent(out LanTransportEvent transportEvent))
+            LanTransport? transport = _lanTransport;
+            if (transport is not null)
             {
-                switch (transportEvent.Kind)
+                while (transport.TryDequeueEvent(out LanTransportEvent transportEvent))
                 {
-                    case LanTransportEventKind.Connected:
-                        if (role == MatchNetworkRole.Host)
-                        {
-                            HandlePlayerJoined(PlayerRef.FromIndex(transportEvent.PeerId));
-                            UpdateLanAdvertisedCount();
-                        }
-                        else
-                        {
-                            _connected = true;
-                            _status = $"connected to LAN host {_lanHost}:{_lanPort}";
-                            SendPacketToServer(MatchProtocol.EncodeHeroSelect(_localHeroId));
-                        }
-                        break;
-
-                    case LanTransportEventKind.Data:
-                        EnqueueOrDeliverLanData(transportEvent.PeerId, transportEvent.Payload);
-                        break;
-
-                    case LanTransportEventKind.Disconnected:
-                        if (role == MatchNetworkRole.Host)
-                        {
-                            HandlePlayerLeft(PlayerRef.FromIndex(transportEvent.PeerId));
-                            UpdateLanAdvertisedCount();
-                        }
-                        else
-                        {
-                            _connected = false;
-                            _status = "disconnected from LAN host";
-                        }
-                        break;
-
-                    case LanTransportEventKind.Error:
-                        _connected = false;
-                        _status = transportEvent.Message;
-                        Debug.LogWarning($"[ChaosDoom] {_status}");
-                        break;
+                    HandleLanEvent(transportEvent);
                 }
             }
 
-            DeliverDueLanPackets();
+            if (!_flow.IsTerminal)
+            {
+                DeliverDueLanPackets();
+            }
+        }
+
+        private void HandleLanEvent(in LanTransportEvent transportEvent)
+        {
+            switch (transportEvent.Kind)
+            {
+                case LanTransportEventKind.Connected:
+                    if (role == MatchNetworkRole.Host)
+                    {
+                        if (transportEvent.PeerId <= 0 || _flow.IsTerminal) break;
+                        HandlePlayerJoined(PlayerRef.FromIndex(transportEvent.PeerId));
+                        UpdateLanAdvertisedCount();
+                        if (_flow.State == NetworkSessionState.Connected)
+                        {
+                            StartHostMatchInternal();
+                        }
+                    }
+                    else
+                    {
+                        if (_flow.State != NetworkSessionState.Connecting) break;
+                        _connected = true;
+                        _flow.MarkConnected();
+                        _stateEnteredAt = Time.unscaledTime;
+                        _status = $"connected to LAN host {_lanHost}:{_lanPort}; joining...";
+                        SendPacketToServer(MatchProtocol.EncodeHeroSelect(_localHeroId));
+                    }
+                    break;
+
+                case LanTransportEventKind.Data:
+                    if (_flow.IsTerminal || !_connected) break;
+                    EnqueueOrDeliverLanData(transportEvent.PeerId, transportEvent.Payload);
+                    break;
+
+                case LanTransportEventKind.Disconnected:
+                    if (role == MatchNetworkRole.Host)
+                    {
+                        if (transportEvent.PeerId <= 0 || _flow.IsTerminal) break;
+                        HandlePlayerLeft(PlayerRef.FromIndex(transportEvent.PeerId));
+                        UpdateLanAdvertisedCount();
+                        if (_flow.State is NetworkSessionState.InMatch or NetworkSessionState.MatchOver)
+                        {
+                            _status = $"player {transportEvent.PeerId} disconnected; bot takes over";
+                        }
+                    }
+                    else
+                    {
+                        if (_flow.IsTerminal || _flow.State == NetworkSessionState.Connecting) break;
+                        DisconnectSession(
+                            NetworkSessionFailure.ConnectionLost,
+                            "Connection to the host was lost.");
+                    }
+                    break;
+
+                case LanTransportEventKind.Error:
+                    if (_flow.IsTerminal) break;
+                    NetworkSessionFailure failure = transportEvent.Failure == NetworkSessionFailure.None
+                        ? NetworkSessionFailure.ConnectionFailed
+                        : transportEvent.Failure;
+                    string detail = string.IsNullOrWhiteSpace(transportEvent.Message)
+                        ? NetworkSessionFlow.DefaultDetailFor(failure)
+                        : transportEvent.Message;
+                    FailSession(failure, detail);
+                    break;
+            }
+        }
+
+        private void CloseLanTransport()
+        {
+            LanTransport? transport = _lanTransport;
+            _lanTransport = null;
+            if (transport is null) return;
+            try
+            {
+                transport.Dispose();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[ChaosDoom] LAN transport dispose failed: {exception.Message}");
+            }
+        }
+
+        private void FailSession(NetworkSessionFailure failure, string? detail = null)
+        {
+            if (_flow.IsTerminal) return;
+            _flow.Fail(failure, detail);
+            AfterTerminalTransition();
+            Debug.LogWarning($"[ChaosDoom] LAN session failed: {_flow.Message}");
+        }
+
+        private void DisconnectSession(NetworkSessionFailure failure, string? detail = null)
+        {
+            if (_flow.IsTerminal) return;
+            _flow.Disconnect(failure, detail);
+            AfterTerminalTransition();
+            Debug.LogWarning($"[ChaosDoom] LAN session ended: {_flow.Message}");
+        }
+
+        private void AfterTerminalTransition()
+        {
+            _stateEnteredAt = Time.unscaledTime;
+            _connected = false;
+            _rematchRequested = false;
+            _status = _flow.Message;
+            _delayedLanPackets.Clear();
+            ClearPendingPresses();
+            _touch?.ResetInput();
+            CloseLanTransport();
+        }
+
+        /// <summary>Starts the match from the host LAN lobby (or joins as first client).</summary>
+        public bool StartHostMatch()
+        {
+            if (!_lanMode || role != MatchNetworkRole.Host || _flow.State != NetworkSessionState.Connected)
+            {
+                return false;
+            }
+
+            StartHostMatchInternal();
+            return true;
+        }
+
+        private void StartHostMatchInternal()
+        {
+            _flow.MarkInMatch();
+            _stateEnteredAt = Time.unscaledTime;
+            _status = "match live";
+            _serverAccumulator = 0f;
+            _snapshotAccumulator = 0f;
+            _lastKeyframeRequest = -10f;
+            ClearPendingPresses();
+            _touch?.ResetInput();
+        }
+
+        /// <summary>
+        /// Clears client-only transport state before a retry or rematch so stale
+        /// snapshots and predictions cannot leak into the new session.
+        /// </summary>
+        private void ResetClientConnectionState()
+        {
+            _localCombatantId = -1;
+            _assignedHeroId = string.Empty;
+            _receiver.Reset();
+            _latestSnapshot = null;
+            _prediction = null;
+            _remoteInterpolation.Clear();
+            _renderClockInitialized = false;
+            _renderTick = 0f;
+            _clientAccumulator = 0f;
+            _lastKeyframeRequest = -10f;
+            _weaponMoveSpeedMultiplier = 1f;
+            _matchNumber = 0;
+        }
+
+        /// <summary>
+        /// Retries the failed/disconnected LAN session. The old transport is
+        /// disposed before the new socket or listener is created so retries never
+        /// leak sockets or bind the same port twice.
+        /// </summary>
+        public bool Retry()
+        {
+            if (!_lanMode || !_flow.CanRetry) return false;
+
+            CloseLanTransport();
+            _delayedLanPackets.Clear();
+            _connected = false;
+            _rematchRequested = false;
+            _touch?.ResetInput();
+            ClearPendingPresses();
+
+            if (role == MatchNetworkRole.Client)
+            {
+                string candidate = _retryAddress?.Trim() ?? string.Empty;
+                if (candidate.Length > 0) _lanHost = candidate;
+                ResetClientConnectionState();
+            }
+
+            _flow.BeginConnecting();
+            _stateEnteredAt = Time.unscaledTime;
+            if (role == MatchNetworkRole.Host)
+            {
+                return StartLanHost() && !_flow.IsTerminal;
+            }
+
+            _status = $"connecting to LAN host {_lanHost}:{_lanPort}...";
+            return StartLanClient() && !_flow.IsTerminal;
+        }
+
+        /// <summary>
+        /// Requests a fresh match. The host starts it immediately (new seed) and
+        /// broadcasts a restart; clients ask the host and wait for that restart.
+        /// </summary>
+        public bool RequestRematch()
+        {
+            if (!_lanMode) return false;
+            if (role == MatchNetworkRole.Host)
+            {
+                if (_flow.State != NetworkSessionState.MatchOver && !IsMatchOver()) return false;
+                StartHostRematch();
+                return true;
+            }
+
+            if (_flow.State != NetworkSessionState.MatchOver) return false;
+            if (_rematchRequested) return true;
+            if (!SendPacketToServer(MatchProtocol.EncodeRematchRequest()))
+            {
+                _status = "rematch request could not be sent";
+                return false;
+            }
+
+            _rematchRequested = true;
+            _status = "rematch requested; waiting for host...";
+            return true;
+        }
+
+        private void StartHostRematch()
+        {
+            if (role != MatchNetworkRole.Host ||
+                _simulation is null ||
+                _heroes is null ||
+                _weapons is null ||
+                _abilities is null)
+            {
+                return;
+            }
+
+            _matchNumber++;
+            _seed = unchecked(_seed + 7919 * _matchNumber);
+            _simulation = MatchRoster.CreateSimulation(
+                _seed,
+                _heroes,
+                _weapons,
+                _abilities,
+                scoreLimit: _scoreLimit,
+                durationSeconds: _durationSeconds,
+                ffaMode: _ffaMode,
+                localHeroId: _localHeroId);
+            _broadcaster = new SnapshotBroadcaster
+            {
+                KeyframeInterval = Math.Max(1, KeyframeEverySnapshots)
+            };
+            foreach (KeyValuePair<PlayerRef, int> pair in _playerCombatant)
+            {
+                if (pair.Key != LocalPlayer)
+                {
+                    _broadcaster.AddPlayer(pair.Key.PlayerId);
+                }
+            }
+
+            _remoteInputs.Clear();
+            _remoteLastReceivedSequence.Clear();
+            _remoteInputSequence.Clear();
+            _remoteAppliedAck.Clear();
+            _pendingJoins.Clear();
+            _remoteInterpolation.Clear();
+            _latestSnapshot = null;
+            _serverAccumulator = 0f;
+            _snapshotAccumulator = 0f;
+            _lastKeyframeRequest = -10f;
+            _delayedLanPackets.Clear();
+            _simulationRandomState = 0x9E3779B9u;
+            _yaw = 90f;
+            _pitch = 0f;
+            _rematchRequested = false;
+            ClearPendingPresses();
+            _touch?.ResetInput();
+
+            byte[] restart = MatchProtocol.EncodeMatchRestart(_seed);
+            foreach (KeyValuePair<PlayerRef, int> pair in _playerCombatant)
+            {
+                if (pair.Key == LocalPlayer) continue;
+                if (SendPacketToPlayer(pair.Key, restart))
+                {
+                    _bytesSent += restart.Length;
+                }
+            }
+
+            BroadcastSnapshot(forceKeyframe: true);
+            _flow.MarkInMatch();
+            _stateEnteredAt = Time.unscaledTime;
+            _status = $"rematch {_matchNumber} started";
+            Debug.Log($"[ChaosDoom] LAN rematch {_matchNumber} started with seed {_seed}");
+        }
+
+        private void OnHostMatchRestart(int seed)
+        {
+            if (role == MatchNetworkRole.Host) return;
+
+            _seed = seed;
+            _matchNumber++;
+            _rematchRequested = false;
+            _delayedLanPackets.Clear();
+            _receiver.Reset();
+            _latestSnapshot = null;
+            _remoteInterpolation.Clear();
+            _renderClockInitialized = false;
+            _renderTick = 0f;
+            _clientAccumulator = 0f;
+            _lastKeyframeRequest = Time.unscaledTime;
+            _weaponMoveSpeedMultiplier = 1f;
+            ClearPendingPresses();
+            _touch?.ResetInput();
+
+            if (_localCombatantId >= 0)
+            {
+                ResetClientPrediction(
+                    _localCombatantId,
+                    string.IsNullOrWhiteSpace(_assignedHeroId)
+                        ? ResolveHeroIdFallback(_localCombatantId)
+                        : _assignedHeroId);
+            }
+
+            _flow.MarkInMatch();
+            _stateEnteredAt = Time.unscaledTime;
+            _status = $"rematch {_matchNumber} started";
+            Debug.Log($"[ChaosDoom] LAN client reset for rematch {_matchNumber} (seed {seed})");
         }
 
         private void EnqueueOrDeliverLanData(int peerId, byte[] payload)
@@ -584,11 +926,18 @@ namespace ChaosDoom.Networking
                 if (!result.Ok)
                 {
                     _status = $"Fusion {role} failed: {result.ShutdownReason}";
+                    if (!_flow.IsTerminal)
+                    {
+                        _flow.Fail(NetworkSessionFailure.ConnectionFailed, _status);
+                        _stateEnteredAt = Time.unscaledTime;
+                    }
                     Debug.LogError($"Chaos Doom Fusion session failed: {_status}");
                     return;
                 }
 
                 _connected = true;
+                _flow.MarkConnected();
+                _stateEnteredAt = Time.unscaledTime;
                 if (role == MatchNetworkRole.Client)
                 {
                     _runner.SendReliableDataToServer(
@@ -603,12 +952,23 @@ namespace ChaosDoom.Networking
                     OnPlayerJoined(_runner, _runner.LocalPlayer);
                 }
 
+                if (role == MatchNetworkRole.Host || _dedicated)
+                {
+                    _flow.MarkInMatch();
+                    _stateEnteredAt = Time.unscaledTime;
+                }
+
                 _status = $"{role} '{sessionName}' as {_runner.LocalPlayer}";
                 Debug.Log($"Chaos Doom {(_dedicated ? "Server" : role.ToString())} session: {_status}");
             }
             catch (Exception exception)
             {
                 _status = $"Fusion error: {exception.Message}";
+                if (!_flow.IsTerminal)
+                {
+                    _flow.Fail(NetworkSessionFailure.ConnectionFailed, _status);
+                    _stateEnteredAt = Time.unscaledTime;
+                }
                 Debug.LogException(exception);
             }
         }
@@ -630,10 +990,10 @@ namespace ChaosDoom.Networking
             _initialized = false;
             _connected = false;
             _status = "session closed";
+            _flow.Close();
+            _delayedLanPackets.Clear();
 
-            LanTransport? transport = _lanTransport;
-            _lanTransport = null;
-            transport?.Dispose();
+            CloseLanTransport();
 
             _touch?.Dispose();
             _touch = null;
@@ -667,9 +1027,8 @@ namespace ChaosDoom.Networking
             _shutdownRequested = true;
             _initialized = false;
             _connected = false;
-            LanTransport? transport = _lanTransport;
-            _lanTransport = null;
-            transport?.Dispose();
+            _flow.Close();
+            CloseLanTransport();
 
             _touch?.Dispose();
             _touch = null;
@@ -689,6 +1048,14 @@ namespace ChaosDoom.Networking
                 Cursor.visible = true;
             }
 
+            UpdateFlowTransitions();
+
+            if (_flow.IsTerminal)
+            {
+                _touch?.ResetInput();
+                return;
+            }
+
             if (!_connected)
             {
                 _touch?.ResetInput();
@@ -696,9 +1063,13 @@ namespace ChaosDoom.Networking
             }
             if (!_lanMode && _runner is null) return;
 
+            bool hostLobby = InLobby;
+            bool matchOver = _flow.State == NetworkSessionState.MatchOver;
+            bool activePlay = !matchOver && !hostLobby;
+
             if (!_dedicated)
             {
-                if (IsMatchOver())
+                if (!activePlay)
                 {
                     _touch?.ResetInput();
                 }
@@ -721,13 +1092,18 @@ namespace ChaosDoom.Networking
 
             if (role == MatchNetworkRole.Host)
             {
-                FlushPendingJoins();
-                // A dedicated server has no local view or combatant; it only
-                // accepts remote input and advances the simulation.
-                if (!_dedicated) UpdateAim();
-                TickServer(deltaTime);
+                // The host waits in the LAN lobby until the host starts the
+                // match or the first client joins (which starts it immediately).
+                if (!hostLobby)
+                {
+                    FlushPendingJoins();
+                    // A dedicated server has no local view or combatant; it only
+                    // accepts remote input and advances the simulation.
+                    if (!_dedicated && activePlay) UpdateAim();
+                    TickServer(deltaTime);
+                }
             }
-            else
+            else if (activePlay)
             {
                 UpdateAim();
                 SendClientInput(deltaTime);
@@ -742,6 +1118,28 @@ namespace ChaosDoom.Networking
             }
 
             LogTelemetry();
+        }
+
+        private void UpdateFlowTransitions()
+        {
+            if (_flow.State == NetworkSessionState.InMatch && IsMatchOver())
+            {
+                _flow.MarkMatchOver();
+                _stateEnteredAt = Time.unscaledTime;
+                _rematchRequested = false;
+                ClearPendingPresses();
+                _touch?.ResetInput();
+                _status = "match over";
+            }
+
+            if (_lanMode && role == MatchNetworkRole.Client &&
+                _flow.State == NetworkSessionState.Connected &&
+                Time.unscaledTime - _stateEnteredAt > ClientJoinTimeoutSeconds)
+            {
+                FailSession(
+                    NetworkSessionFailure.Timeout,
+                    "Host accepted the connection but did not send match state.");
+            }
         }
 
         /// <summary>
@@ -1271,6 +1669,43 @@ namespace ChaosDoom.Networking
 
         private void HandleIncomingPacket(PlayerRef player, byte[] packet)
         {
+            if (packet is null || packet.Length < MatchProtocol.HeaderBytes)
+            {
+                _status = "discarded short packet";
+                return;
+            }
+
+            if (packet[1] != MatchProtocol.Version)
+            {
+                if (role == MatchNetworkRole.Client)
+                {
+                    if (_lanMode)
+                    {
+                        FailSession(
+                            NetworkSessionFailure.ProtocolMismatch,
+                            $"Host uses protocol v{packet[1]}; this build uses v{MatchProtocol.Version}.");
+                    }
+                    else
+                    {
+                        _status = $"protocol mismatch: host v{packet[1]}, local v{MatchProtocol.Version}";
+                    }
+                }
+                else if (_lanMode)
+                {
+                    byte[] rejection = MatchProtocol.EncodeSessionRejected(
+                        NetworkSessionFailure.ProtocolMismatch,
+                        $"Host uses protocol v{MatchProtocol.Version}; client uses v{packet[1]}.");
+                    SendPacketToPlayer(player, rejection);
+                    _lanTransport?.DisconnectPeer(player.PlayerId);
+                    _status = $"rejected incompatible client (protocol v{packet[1]})";
+                }
+                else
+                {
+                    _status = $"discarded incompatible packet (protocol v{packet[1]})";
+                }
+                return;
+            }
+
             try
             {
                 MatchMessageKind kind = MatchProtocol.ReadKind(packet);
@@ -1309,6 +1744,21 @@ namespace ChaosDoom.Networking
                 return;
             }
 
+            if (kind == MatchMessageKind.RematchRequest)
+            {
+                MatchProtocol.IsRematchRequest(packet);
+                if (_flow.State == NetworkSessionState.MatchOver || IsMatchOver())
+                {
+                    StartHostRematch();
+                }
+                return;
+            }
+
+            if (kind is MatchMessageKind.SessionRejected or MatchMessageKind.HostClosing or MatchMessageKind.MatchRestart)
+            {
+                return;
+            }
+
             if (!_playerCombatant.TryGetValue(player, out int assignedId)) return;
 
             if (kind == MatchMessageKind.Input)
@@ -1339,6 +1789,44 @@ namespace ChaosDoom.Networking
 
         private void HandleClientPacket(MatchMessageKind kind, byte[] packet)
         {
+            if (kind == MatchMessageKind.SessionRejected)
+            {
+                SessionRejectedMessage rejected = MatchProtocol.ReadSessionRejected(packet);
+                if (_lanMode)
+                {
+                    FailSession(
+                        rejected.Reason,
+                        string.IsNullOrWhiteSpace(rejected.Detail) ? null : rejected.Detail);
+                }
+                else
+                {
+                    _status = $"session rejected: {rejected.Reason}";
+                    if (!_flow.IsTerminal)
+                    {
+                        _flow.Fail(rejected.Reason, rejected.Detail);
+                        _stateEnteredAt = Time.unscaledTime;
+                    }
+                }
+                return;
+            }
+
+            if (kind == MatchMessageKind.HostClosing)
+            {
+                MatchProtocol.IsHostClosing(packet);
+                if (_lanMode)
+                {
+                    DisconnectSession(NetworkSessionFailure.HostClosed, "The host closed the session.");
+                }
+                return;
+            }
+
+            if (kind == MatchMessageKind.MatchRestart)
+            {
+                int restartSeed = MatchProtocol.ReadMatchRestart(packet);
+                OnHostMatchRestart(restartSeed);
+                return;
+            }
+
             if (kind == MatchMessageKind.Welcome)
             {
                 WelcomeMessage welcome = MatchProtocol.ReadWelcome(packet);
@@ -1347,6 +1835,7 @@ namespace ChaosDoom.Networking
                 string heroId = !string.IsNullOrWhiteSpace(welcome.HeroId)
                     ? welcome.HeroId
                     : ResolveHeroIdFallback(welcome.CombatantId);
+                _assignedHeroId = heroId;
                 if (assignmentChanged || _prediction is null)
                 {
                     ResetClientPrediction(welcome.CombatantId, heroId);
@@ -1358,6 +1847,11 @@ namespace ChaosDoom.Networking
                 _clientAccumulator = MatchSimulation.TickSeconds;
                 _status = $"joined as combatant {welcome.CombatantId}";
                 _lastKeyframeRequest = Time.unscaledTime;
+                if (_flow.State is NetworkSessionState.Connecting or NetworkSessionState.Connected)
+                {
+                    _flow.MarkInMatch();
+                    _stateEnteredAt = Time.unscaledTime;
+                }
                 return;
             }
 
@@ -1367,6 +1861,11 @@ namespace ChaosDoom.Networking
                 _latestSnapshot = _receiver.Current;
                 if (result == SnapshotApplyResult.Applied && _latestSnapshot is not null)
                 {
+                    if (_flow.State is NetworkSessionState.Connecting or NetworkSessionState.Connected)
+                    {
+                        _flow.MarkInMatch();
+                        _stateEnteredAt = Time.unscaledTime;
+                    }
                     OnClientSnapshotApplied(_latestSnapshot);
                     _status = $"snapshot tick {_latestSnapshot.Tick}";
                 }
@@ -2119,26 +2618,323 @@ namespace ChaosDoom.Networking
             float viewW = Screen.width / ui;
             float viewH = Screen.height / ui;
 
-            bool touchUi = _touch is not null && _touch.UiVisible;
-            if (touchUi)
+            NetworkSessionState state = _flow.State;
+            if (state is NetworkSessionState.Failed or NetworkSessionState.Disconnected or NetworkSessionState.Closed)
             {
-                DrawTouchHud(viewW, viewH);
+                DrawFailureOverlay(viewW, viewH);
+            }
+            else if (InLobby)
+            {
+                DrawLobbyOverlay(viewW, viewH);
+            }
+            else if (state == NetworkSessionState.Connecting ||
+                     (state == NetworkSessionState.Connected && _lanMode && role == MatchNetworkRole.Client))
+            {
+                DrawConnectingOverlay(viewW, viewH);
+            }
+            else if (state == NetworkSessionState.MatchOver)
+            {
+                bool touchUiOver = _touch is not null && _touch.UiVisible;
+                if (touchUiOver) DrawTouchHud(viewW, viewH); else DrawDebugPanel();
+                DrawMatchOverOverlay(viewW, viewH);
             }
             else
             {
-                DrawDebugPanel();
-            }
+                bool touchUi = _touch is not null && _touch.UiVisible;
+                if (touchUi)
+                {
+                    DrawTouchHud(viewW, viewH);
+                }
+                else
+                {
+                    DrawDebugPanel();
+                }
 
-            // Gameplay controls sit above the HUD only while the match is live;
-            // the status panel's LEAVE MATCH button stays available when the
-            // match ends or the connection drops.
-            if (touchUi && _connected && !IsMatchOver())
-            {
-                _touch!.ShowRematch = false;
-                _touch.Draw();
+                // Gameplay controls sit above the HUD only while the match is live;
+                // the status panel's LEAVE MATCH button stays available when the
+                // match ends or the connection drops.
+                if (touchUi && _connected && state == NetworkSessionState.InMatch && !IsMatchOver())
+                {
+                    _touch!.ShowRematch = false;
+                    _touch.Draw();
+                }
             }
 
             GUI.matrix = previousMatrix;
+        }
+
+        private static void DrawOverlayDim(float viewW, float viewH, float alpha)
+        {
+            Color previous = GUI.color;
+            GUI.color = new Color(0.02f, 0.03f, 0.05f, alpha);
+            GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        private bool DrawOverlayButton(Rect rect, string label, bool primary = true)
+        {
+            Color previous = GUI.backgroundColor;
+            if (primary) GUI.backgroundColor = new Color(1f, 0.58f, 0.24f, 1f);
+            bool clicked = GUI.Button(rect, label, _overlayButton!);
+            GUI.backgroundColor = previous;
+            return clicked;
+        }
+
+        private void DrawLobbyOverlay(float viewW, float viewH)
+        {
+            DrawOverlayDim(viewW, viewH, 0.88f);
+            float panelW = Mathf.Min(780f, viewW - 48f);
+            float panelH = Mathf.Min(540f, viewH - 40f);
+            float x = (viewW - panelW) * 0.5f;
+            float y = (viewH - panelH) * 0.5f;
+            GUI.Box(new Rect(x, y, panelW, panelH), GUIContent.none);
+
+            float pad = 28f;
+            float w = panelW - pad * 2f;
+            float cy = y + 22f;
+            GUI.Label(new Rect(x + pad, cy, w, 44f), "LAN HOST LOBBY", _overlayTitle!);
+            cy += 48f;
+            GUI.Label(new Rect(x + pad, cy, w, 26f),
+                "SHARE THIS ADDRESS WITH PLAYERS ON THE SAME HOTSPOT / WI-FI", _overlaySub!);
+            cy += 34f;
+            GUI.Label(new Rect(x + pad, cy, w, 54f), $"{_lanLocalAddress}:{_lanPort}", _overlayScore!);
+            cy += 60f;
+            GUI.Label(new Rect(x + pad, cy, w, 28f),
+                $"PLAYERS {ConnectedPlayerCount}/{maxPlayers}   SESSION {sessionName}", _overlayBody!);
+            cy += 42f;
+
+            string instructions =
+                "1. Both devices join the same Wi-Fi hotspot (no internet needed).\n" +
+                "2. Other players tap JOIN HOTSPOT, then enter the address above or pick it from SCAN LAN.\n" +
+                "3. Tap START MATCH now, or the match starts automatically when the first player joins.";
+            GUI.Label(new Rect(x + pad, cy, w, 110f), instructions, _overlayHint!);
+            cy += 120f;
+            GUI.Label(new Rect(x + pad, cy, w, 24f), _status, _overlayBody!);
+
+            float buttonY = y + panelH - 86f;
+            float gap = 14f;
+            float buttonW = (w - gap) * 0.5f;
+            if (DrawOverlayButton(new Rect(x + pad, buttonY, buttonW, 56f), "START MATCH"))
+            {
+                StartHostMatch();
+            }
+            if (DrawOverlayButton(new Rect(x + pad + buttonW + gap, buttonY, buttonW, 56f), "LEAVE LOBBY", primary: false))
+            {
+                RequestLeaveMatch();
+            }
+        }
+
+        private void DrawConnectingOverlay(float viewW, float viewH)
+        {
+            DrawOverlayDim(viewW, viewH, 0.88f);
+            float panelW = Mathf.Min(660f, viewW - 48f);
+            float panelH = Mathf.Min(360f, viewH - 40f);
+            float x = (viewW - panelW) * 0.5f;
+            float y = (viewH - panelH) * 0.5f;
+            GUI.Box(new Rect(x, y, panelW, panelH), GUIContent.none);
+
+            float pad = 28f;
+            float w = panelW - pad * 2f;
+            float cy = y + 24f;
+            bool joining = _flow.State == NetworkSessionState.Connected;
+            GUI.Label(new Rect(x + pad, cy, w, 44f), joining ? "JOINING MATCH" : "CONNECTING TO HOST", _overlayTitle!);
+            cy += 52f;
+            string target = _lanMode ? $"{_lanHost}:{_lanPort}" : sessionName;
+            GUI.Label(new Rect(x + pad, cy, w, 40f), target, _overlayScore!);
+            cy += 48f;
+
+            int dots = 1 + ((int)(Time.unscaledTime * 3f) % 3);
+            string progress = new string('.', dots);
+            float limit = joining ? ClientJoinTimeoutSeconds : ClientConnectTimeoutSeconds;
+            float remaining = Mathf.Max(0f, limit - StateAgeSeconds);
+            GUI.Label(new Rect(x + pad, cy, w, 26f),
+                $"{_status} {progress}   TIMEOUT IN {remaining:0.0}s", _overlayBody!);
+            cy += 34f;
+            GUI.Label(new Rect(x + pad, cy, w, 52f),
+                "Both devices must be on the same Wi-Fi or hotspot. If this fails you can retry or edit the host IP.",
+                _overlayHint!);
+
+            float buttonY = y + panelH - 84f;
+            if (DrawOverlayButton(new Rect(x + pad, buttonY, w, 54f), "CANCEL", primary: false))
+            {
+                RequestLeaveMatch();
+            }
+        }
+
+        private void DrawFailureOverlay(float viewW, float viewH)
+        {
+            DrawOverlayDim(viewW, viewH, 0.9f);
+            bool client = _lanMode && role == MatchNetworkRole.Client;
+            float panelW = Mathf.Min(720f, viewW - 48f);
+            float panelH = Mathf.Min(client ? 520f : 430f, viewH - 36f);
+            float x = (viewW - panelW) * 0.5f;
+            float y = (viewH - panelH) * 0.5f;
+            GUI.Box(new Rect(x, y, panelW, panelH), GUIContent.none);
+
+            float pad = 28f;
+            float w = panelW - pad * 2f;
+            float cy = y + 22f;
+            GUI.Label(new Rect(x + pad, cy, w, 46f), _flow.Title, _overlayTitle!);
+            cy += 54f;
+
+            string detail = string.IsNullOrWhiteSpace(_flow.Detail) ? _status : _flow.Detail;
+            GUI.Label(new Rect(x + pad, cy, w, 60f), detail, _overlayBody!);
+            cy += 66f;
+            string hint = _flow.RecoveryHint;
+            if (!string.IsNullOrWhiteSpace(hint))
+            {
+                GUI.Label(new Rect(x + pad, cy, w, 60f), hint, _overlayHint!);
+                cy += 66f;
+            }
+
+            if (client)
+            {
+                GUI.Label(new Rect(x + pad, cy, w, 22f), "HOST IP / ADDRESS (editable)", _overlaySub!);
+                cy += 28f;
+                string edited = GUI.TextField(
+                    new Rect(x + pad, cy, w, 46f),
+                    _retryAddress ?? string.Empty,
+                    64,
+                    _overlayField!);
+                if (!string.Equals(edited, _retryAddress, StringComparison.Ordinal))
+                {
+                    _retryAddress = edited;
+                }
+                cy += 56f;
+            }
+
+            float buttonY = y + panelH - 84f;
+            float gap = 14f;
+            bool canRetry = _flow.CanRetry && _lanMode;
+            if (canRetry && client)
+            {
+                float buttonW = (w - gap) * 0.5f;
+                if (DrawOverlayButton(new Rect(x + pad, buttonY, buttonW, 56f), "RETRY"))
+                {
+                    Retry();
+                }
+                if (DrawOverlayButton(new Rect(x + pad + buttonW + gap, buttonY, buttonW, 56f), "LEAVE TO LOBBY", primary: false))
+                {
+                    RequestLeaveMatch();
+                }
+            }
+            else if (canRetry)
+            {
+                float buttonW = (w - gap) * 0.5f;
+                if (DrawOverlayButton(new Rect(x + pad, buttonY, buttonW, 56f), "RETRY"))
+                {
+                    Retry();
+                }
+                if (DrawOverlayButton(new Rect(x + pad + buttonW + gap, buttonY, buttonW, 56f), "LEAVE TO LOBBY", primary: false))
+                {
+                    RequestLeaveMatch();
+                }
+            }
+            else
+            {
+                if (DrawOverlayButton(new Rect(x + pad, buttonY, w, 56f), "LEAVE TO LOBBY", primary: false))
+                {
+                    RequestLeaveMatch();
+                }
+            }
+        }
+
+        private void DrawMatchOverOverlay(float viewW, float viewH)
+        {
+            DrawOverlayDim(viewW, viewH, 0.74f);
+            float panelW = Mathf.Min(700f, viewW - 48f);
+            float panelH = Mathf.Min(450f, viewH - 40f);
+            float x = (viewW - panelW) * 0.5f;
+            float y = (viewH - panelH) * 0.5f;
+            GUI.Box(new Rect(x, y, panelW, panelH), GUIContent.none);
+
+            float pad = 28f;
+            float w = panelW - pad * 2f;
+            float cy = y + 22f;
+            GUI.Label(new Rect(x + pad, cy, w, 46f), "MATCH OVER", _overlayTitle!);
+            cy += 58f;
+
+            BuildMatchResultLines(out string scoreLine, out string winnerLine);
+            GUI.Label(new Rect(x + pad, cy, w, 44f), scoreLine, _overlayScore!);
+            cy += 48f;
+            GUI.Label(new Rect(x + pad, cy, w, 34f), winnerLine, _overlaySub!);
+            cy += 44f;
+
+            string hint = role == MatchNetworkRole.Host
+                ? "Start a fresh rematch for everyone connected to this lobby."
+                : _rematchRequested
+                    ? "Rematch requested. Waiting for the host to start a fresh match..."
+                    : "Request a rematch from the host, or leave to the lobby.";
+            GUI.Label(new Rect(x + pad, cy, w, 48f), hint, _overlayHint!);
+            cy += 58f;
+            GUI.Label(new Rect(x + pad, cy, w, 24f), _status, _overlayBody!);
+
+            float buttonY = y + panelH - 86f;
+            float gap = 14f;
+            float buttonW = (w - gap) * 0.5f;
+            string rematchLabel = role == MatchNetworkRole.Host
+                ? "REMATCH"
+                : _rematchRequested ? "WAITING FOR HOST..." : "REQUEST REMATCH";
+            if (role == MatchNetworkRole.Host || !_rematchRequested)
+            {
+                if (DrawOverlayButton(new Rect(x + pad, buttonY, buttonW, 56f), rematchLabel))
+                {
+                    RequestRematch();
+                }
+            }
+            else
+            {
+                DrawOverlayButton(new Rect(x + pad, buttonY, buttonW, 56f), rematchLabel, primary: false);
+            }
+
+            if (DrawOverlayButton(new Rect(x + pad + buttonW + gap, buttonY, buttonW, 56f), "LEAVE TO LOBBY", primary: false))
+            {
+                RequestLeaveMatch();
+            }
+        }
+
+        private void BuildMatchResultLines(out string scoreLine, out string winnerLine)
+        {
+            MatchSnapshot? snapshot = _latestSnapshot;
+            if (snapshot is null && _simulation is not null)
+            {
+                snapshot = SnapshotCapture.From(_simulation);
+            }
+
+            if (snapshot is null)
+            {
+                scoreLine = "NO RESULT";
+                winnerLine = "MATCH OVER";
+                return;
+            }
+
+            if (_ffaMode)
+            {
+                int topKills = 0;
+                int topId = -1;
+                for (int i = 0; i < snapshot.Combatants.Count; i++)
+                {
+                    CombatantSnapshot c = snapshot.Combatants[i];
+                    if (c.Kills > topKills)
+                    {
+                        topKills = c.Kills;
+                        topId = c.Id;
+                    }
+                }
+                int localKills = snapshot.Find(_localCombatantId)?.Kills ?? 0;
+                scoreLine = topId >= 0
+                    ? $"YOU {localKills} KILLS   -   LEADER C{topId} {topKills} KILLS"
+                    : $"YOU {localKills} KILLS";
+                winnerLine = topKills <= 0
+                    ? "DRAW"
+                    : topId == _localCombatantId ? "YOU WIN" : $"PLAYER C{topId} WINS";
+                return;
+            }
+
+            scoreLine = $"TEAM A {snapshot.TeamAScore}  -  {snapshot.TeamBScore} TEAM B";
+            if (snapshot.TeamAScore > snapshot.TeamBScore) winnerLine = "TEAM A WINS";
+            else if (snapshot.TeamBScore > snapshot.TeamAScore) winnerLine = "TEAM B WINS";
+            else winnerLine = "DRAW";
         }
 
         private void DrawTouchHud(float viewW, float viewH)
@@ -2449,6 +3245,22 @@ namespace ChaosDoom.Networking
 
         private void RequestLeaveMatch()
         {
+            if (_lanMode &&
+                _flow.State is NetworkSessionState.Failed or NetworkSessionState.Disconnected)
+            {
+                if (role == MatchNetworkRole.Client)
+                {
+                    string address = !string.IsNullOrWhiteSpace(_retryAddress)
+                        ? _retryAddress
+                        : _lanHost;
+                    if (!string.IsNullOrWhiteSpace(address))
+                    {
+                        MatchLaunchSettings.SaveLanHost(address);
+                    }
+                }
+                MatchLaunchSettings.SetLastLanFailure(_flow.Message);
+            }
+
             MatchBootstrap? match = UnityEngine.Object.FindAnyObjectByType<MatchBootstrap>();
             if (match != null)
             {
@@ -2502,10 +3314,69 @@ namespace ChaosDoom.Networking
                 wordWrap = false,
                 normal = { textColor = new Color(1f, 0.88f, 0.72f) }
             };
+
+            _overlayTitle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 32,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.88f, 0.72f) }
+            };
+
+            _overlaySub = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 17,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true,
+                normal = { textColor = new Color(0.58f, 0.9f, 0.96f) }
+            };
+
+            _overlayScore = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 28,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.66f, 0.28f) }
+            };
+
+            _overlayBody = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 16,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true,
+                normal = { textColor = new Color(0.9f, 0.93f, 0.98f) }
+            };
+
+            _overlayHint = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true,
+                normal = { textColor = new Color(1f, 0.82f, 0.5f) }
+            };
+
+            _overlayButton = new GUIStyle(GUI.skin.button)
+            {
+                fontSize = 20,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false
+            };
+
+            _overlayField = new GUIStyle(GUI.skin.textField)
+            {
+                fontSize = 20,
+                alignment = TextAnchor.MiddleLeft
+            };
         }
 
         public void OnConnectedToServer(NetworkRunner runner)
         {
+            _flow.MarkConnected();
+            _stateEnteredAt = Time.unscaledTime;
             _status = "connected to server";
         }
 
@@ -2513,6 +3384,11 @@ namespace ChaosDoom.Networking
         {
             _connected = false;
             _status = $"disconnected: {reason}";
+            if (!_shutdownRequested && !_flow.IsTerminal)
+            {
+                _flow.Disconnect(NetworkSessionFailure.ConnectionLost, _status);
+                _stateEnteredAt = Time.unscaledTime;
+            }
         }
 
         public void OnConnectRequest(
@@ -2528,6 +3404,11 @@ namespace ChaosDoom.Networking
             NetConnectFailedReason reason)
         {
             _status = $"connect failed: {reason}";
+            if (!_shutdownRequested && !_flow.IsTerminal)
+            {
+                _flow.Fail(NetworkSessionFailure.ConnectionFailed, _status);
+                _stateEnteredAt = Time.unscaledTime;
+            }
         }
 
         public void OnInput(NetworkRunner runner, NetworkInput input)
@@ -2542,6 +3423,11 @@ namespace ChaosDoom.Networking
         {
             _connected = false;
             _status = $"shutdown: {shutdownReason}";
+            if (!_shutdownRequested && !_flow.IsTerminal)
+            {
+                _flow.Disconnect(NetworkSessionFailure.ConnectionLost, _status);
+                _stateEnteredAt = Time.unscaledTime;
+            }
         }
 
         public void OnObjectEnterAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player)

@@ -140,6 +140,37 @@ namespace ChaosDoom.Runtime
 
         public static string SavedLanHost => PlayerPrefs.GetString(LanHostKey, string.Empty);
 
+        /// <summary>Remembers the last manual host address for retry/menu prefill.</summary>
+        public static void SaveLanHost(string? address)
+        {
+            string normalized = address?.Trim() ?? string.Empty;
+            PlayerPrefs.SetString(LanHostKey, normalized);
+            PlayerPrefs.Save();
+        }
+
+        private static string _lastLanFailure = string.Empty;
+
+        /// <summary>
+        /// Records a LAN failure so the front-end can reopen the LAN page with
+        /// the failure message instead of dropping the player on a blank menu.
+        /// </summary>
+        public static void SetLastLanFailure(string? message)
+        {
+            _lastLanFailure = message?.Trim() ?? string.Empty;
+        }
+
+        public static string ConsumeLastLanFailure()
+        {
+            string message = _lastLanFailure;
+            _lastLanFailure = string.Empty;
+            return message;
+        }
+
+        public static void ClearLastLanFailure()
+        {
+            _lastLanFailure = string.Empty;
+        }
+
         public static float SavedDurationSeconds => Mathf.Clamp(
             PlayerPrefs.GetFloat(DurationKey, DefaultDurationSeconds),
             MinDurationSeconds,

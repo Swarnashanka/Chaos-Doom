@@ -28,7 +28,11 @@ namespace ChaosDoom.Networking
             if (Object.FindAnyObjectByType<FusionMatchSession>() is not null) return true;
 
             var host = new GameObject("Chaos Doom Network Session");
-            host.AddComponent<FusionMatchSession>().Initialize(request);
+            var session = host.AddComponent<FusionMatchSession>();
+            session.Initialize(request);
+            // LAN startup failures are surfaced by the session's own recovery
+            // overlay (retry / edit IP / leave), so the session object stays alive
+            // instead of silently dropping to an offline match.
             return true;
         }
 

@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Globalization;
+using System.Net;
 using ChaosDoom.Core.Replication;
 
 namespace ChaosDoom.Core.Networking
@@ -255,23 +257,81 @@ namespace ChaosDoom.Core.Networking
             if (text.Length == 0) return false;
 
             int colon = text.LastIndexOf(':');
-            if (colon >= 0 && text.IndexOf(':') == colon)
+            int firstColon = text.IndexOf(':');
+            bool hasPort = colon >= 0 && firstColon == colon;
+            if (hasPort)
             {
                 string portText = text.Substring(colon + 1);
                 text = text.Substring(0, colon).Trim();
-                if (!int.TryParse(portText, out port) || port <= 0 || port > 65535)
+                if (portText.Length == 0 ||
+                    !int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out port) ||
+                    port <= 0 || port > 65535)
                 {
                     return false;
                 }
             }
 
             if (text.Length == 0) return false;
+            if (HasWhitespace(text)) return false;
+            if (IsNumericIpv4Like(text) && !IsValidIpv4(text)) return false;
+            if (!hasPort && firstColon >= 0)
+            {
+                // Multiple colons without a port split are only valid for an
+                // IPv6 literal (for example ::1); reject host:port:extra junk.
+                if (!IPAddress.TryParse(text, out IPAddress? ipv6) ||
+                    ipv6.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+                {
+                    return false;
+                }
+            }
             if (defaultPort <= 0 || defaultPort > 65535)
             {
                 return false;
             }
 
             host = text;
+            return true;
+        }
+
+        private static bool HasWhitespace(string value)
+        {
+            for (int i = 0; i < value.Length; i++)
+            {
+                if (char.IsWhiteSpace(value[i])) return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsNumericIpv4Like(string value)
+        {
+            bool hasDot = false;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '.')
+                {
+                    hasDot = true;
+                    continue;
+                }
+
+                if (c < '0' || c > '9') return false;
+            }
+
+            return hasDot;
+        }
+
+        private static bool IsValidIpv4(string value)
+        {
+            string[] parts = value.Split('.');
+            if (parts.Length != 4) return false;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i];
+                if (part.Length == 0 || part.Length > 3) return false;
+                if (!int.TryParse(part, out int octet) || octet < 0 || octet > 255) return false;
+            }
+
             return true;
         }
 

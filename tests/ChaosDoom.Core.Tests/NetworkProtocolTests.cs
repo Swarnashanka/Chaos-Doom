@@ -1,4 +1,5 @@
 using ChaosDoom.Core.Modes;
+using ChaosDoom.Core.Networking;
 using ChaosDoom.Core.Numerics;
 using ChaosDoom.Core.Replication;
 using ChaosDoom.Core.Simulation;
@@ -213,15 +214,123 @@ public sealed class NetworkProtocolTests
     [Fact]
     public void Protocol_RejectsUnknownVersion()
     {
+        Assert.Equal(4, MatchProtocol.Version);
+
         byte[] packet = MatchProtocol.EncodeKeyframeRequest();
         packet[1] = 9;
 
         Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(packet));
 
-        // Legacy protocol version 2 (no input sequence/ack framing) is rejected.
-        byte[] legacy = MatchProtocol.EncodeKeyframeRequest();
-        legacy[1] = 2;
-        Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(legacy));
+        // Legacy protocol versions 2 and 3 are rejected: P0-5 requires all
+        // devices on the same build/protocol version.
+        foreach (byte legacyVersion in new byte[] { 1, 2, 3 })
+        {
+            byte[] legacy = MatchProtocol.EncodeKeyframeRequest();
+            legacy[1] = legacyVersion;
+            Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(legacy));
+            Assert.Throws<FormatException>(() => MatchProtocol.IsKeyframeRequest(legacy));
+        }
+    }
+
+    [Fact]
+    public void Protocol_EveryMessageKindRoundTripsOnVersion4()
+    {
+        byte[][] packets =
+        {
+            MatchProtocol.EncodeKeyframeRequest(),
+            MatchProtocol.EncodeHeroSelect("hero.wisp"),
+            MatchProtocol.EncodeInput(new InputCommand(1, 0f, 0f, 0f, 0f)),
+            MatchProtocol.EncodeWelcome(3, 12, "hero.wisp"),
+            MatchProtocol.EncodeSessionRejected(NetworkSessionFailure.SessionFull, "full"),
+            MatchProtocol.EncodeHostClosing(),
+            MatchProtocol.EncodeMatchRestart(42),
+            MatchProtocol.EncodeRematchRequest()
+        };
+
+        foreach (byte[] packet in packets)
+        {
+            Assert.Equal(MatchProtocol.Version, packet[1]);
+            MatchMessageKind kind = MatchProtocol.ReadKind(packet);
+            Assert.InRange((int)kind, 1, 10);
+        }
+
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(new byte[] { 0, MatchProtocol.Version }));
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadKind(new byte[] { 11, MatchProtocol.Version }));
+    }
+
+    [Fact]
+    public void Protocol_SessionRejectedRoundTripsReasonAndDetail()
+    {
+        byte[] packet = MatchProtocol.EncodeSessionRejected(
+            NetworkSessionFailure.SessionFull,
+            "The host has no free player slots.");
+
+        Assert.Equal(MatchMessageKind.SessionRejected, MatchProtocol.ReadKind(packet));
+        SessionRejectedMessage rejected = MatchProtocol.ReadSessionRejected(packet);
+        Assert.Equal(NetworkSessionFailure.SessionFull, rejected.Reason);
+        Assert.Equal("The host has no free player slots.", rejected.Detail);
+
+        SessionRejectedMessage plain = MatchProtocol.ReadSessionRejected(
+            MatchProtocol.EncodeSessionRejected(NetworkSessionFailure.ProtocolMismatch));
+        Assert.Equal(NetworkSessionFailure.ProtocolMismatch, plain.Reason);
+        Assert.Equal(string.Empty, plain.Detail);
+
+        // None is coerced to a concrete failure instead of an unactionable reason.
+        SessionRejectedMessage coerced = MatchProtocol.ReadSessionRejected(
+            MatchProtocol.EncodeSessionRejected(NetworkSessionFailure.None));
+        Assert.Equal(NetworkSessionFailure.ConnectionFailed, coerced.Reason);
+
+        // An unknown reason byte from a future build still decodes to a safe failure.
+        byte[] unknownReason = MatchProtocol.EncodeSessionRejected(NetworkSessionFailure.SessionFull, "x");
+        unknownReason[2] = 200;
+        Assert.Equal(
+            NetworkSessionFailure.ConnectionFailed,
+            MatchProtocol.ReadSessionRejected(unknownReason).Reason);
+
+        byte[] trailing = packet.Concat(new byte[] { 0 }).ToArray();
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadSessionRejected(trailing));
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadSessionRejected(MatchProtocol.EncodeHostClosing()));
+    }
+
+    [Fact]
+    public void Protocol_HostClosingAndRematchRequestAreHeaderOnly()
+    {
+        byte[] closing = MatchProtocol.EncodeHostClosing();
+        Assert.Equal(MatchProtocol.HeaderBytes, closing.Length);
+        Assert.Equal(MatchMessageKind.HostClosing, MatchProtocol.ReadKind(closing));
+        Assert.True(MatchProtocol.IsHostClosing(closing));
+
+        byte[] rematch = MatchProtocol.EncodeRematchRequest();
+        Assert.Equal(MatchProtocol.HeaderBytes, rematch.Length);
+        Assert.Equal(MatchMessageKind.RematchRequest, MatchProtocol.ReadKind(rematch));
+        Assert.True(MatchProtocol.IsRematchRequest(rematch));
+
+        Assert.Throws<FormatException>(() => MatchProtocol.IsHostClosing(rematch));
+        Assert.Throws<FormatException>(() => MatchProtocol.IsRematchRequest(closing));
+        Assert.Throws<FormatException>(() =>
+            MatchProtocol.IsHostClosing(closing.Concat(new byte[] { 0 }).ToArray()));
+        Assert.Throws<FormatException>(() =>
+            MatchProtocol.IsRematchRequest(rematch.Concat(new byte[] { 0 }).ToArray()));
+    }
+
+    [Fact]
+    public void Protocol_MatchRestartCarriesSeed()
+    {
+        foreach (int seed in new[] { 0, 1, -1, 20261227, int.MaxValue, int.MinValue })
+        {
+            byte[] packet = MatchProtocol.EncodeMatchRestart(seed);
+            Assert.Equal(MatchMessageKind.MatchRestart, MatchProtocol.ReadKind(packet));
+            Assert.Equal(seed, MatchProtocol.ReadMatchRestart(packet));
+        }
+
+        byte[] packetWithTrailing = MatchProtocol.EncodeMatchRestart(7).Concat(new byte[] { 0 }).ToArray();
+        Assert.Throws<FormatException>(() => MatchProtocol.ReadMatchRestart(packetWithTrailing));
+        Assert.Throws<FormatException>(() =>
+            MatchProtocol.ReadMatchRestart(MatchProtocol.EncodeHostClosing()));
+
+        byte[] truncated = MatchProtocol.EncodeMatchRestart(20261227);
+        Assert.Throws<FormatException>(() =>
+            MatchProtocol.ReadMatchRestart(truncated.AsSpan(0, truncated.Length - 1).ToArray()));
     }
 
     [Fact]
