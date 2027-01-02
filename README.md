@@ -107,6 +107,8 @@ These are non-negotiable for v1.0 unless the game is re-approved at a milestone 
 | [09 — Roadmap & Production Plan](docs/09_Roadmap_Production.md) | 3-month MVP, full launch roadmap, budget, risks, KPIs |
 | [10 — Data Appendix](docs/10_Data_Appendix.md) | Formulas, schemas, balance tables, launch checklist |
 | [UI Wireframes (HTML)](docs/wireframes/index.html) | Visual low-fidelity prototypes of Home, HUD, Hero Select, Results, Pass, Social |
+| [Mini Militia Reference Analysis](docs/MINI_MILITIA_REFERENCE_ANALYSIS.md) | Installed Mini Militia 4.2.8 mod: nature, menu/connection model, comparison and Chaos Doom change ideas |
+| [Mobile UI Settings References](docs/MOBILE_UI_SETTINGS_REFERENCES.md) | BombSquad and Honor of Kings main-menu/settings UX patterns and prioritized Chaos Doom improvements |
 | [Generated Balance Report](docs/generated/BalanceReport.md) | TTK, hero stats, progression, ranks, capacity — rebuilt from the catalog by code |
 
 ---
@@ -225,7 +227,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (382 tests at time of writing)
+# Run the rules and content tests (437 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -252,10 +254,30 @@ dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 # This needs an administrator prompt; the script re-launches itself elevated.
 powershell -ExecutionPolicy Bypass -File tools/android/Install-UnityAndroidModule.ps1
 
-# Build the Android APK into game/Builds/Android/ChaosDoom.apk
+# Android release builds require a release keystore kept outside this repo.
+# Generate one once with Unity's bundled keytool (or Android Studio) and export
+# the paths/passwords into the shell. Never commit the keystore or passwords;
+# .gitignore excludes *.keystore, *.jks and *.p12.
+$ks = "$env:USERPROFILE\keys\chaosdoom-release.p12"
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Data\PlaybackEngines\AndroidPlayer\OpenJDK\bin\keytool.exe" `
+  -genkeypair -v -keystore $ks -storetype PKCS12 -alias chaosdoom `
+  -keyalg RSA -keysize 2048 -validity 10000
+$env:CHAOSDOOM_ANDROID_KEYSTORE = $ks
+$env:CHAOSDOOM_ANDROID_KEYSTORE_PASSWORD = "<keystore password>"
+$env:CHAOSDOOM_ANDROID_KEYALIAS = "chaosdoom"
+$env:CHAOSDOOM_ANDROID_KEYALIAS_PASSWORD = "<key password>"  # optional; defaults to keystore password
+$env:CHAOSDOOM_VERSION = "0.1.0"       # default 0.1.0; -chaosVersion also accepted
+$env:CHAOSDOOM_VERSION_CODE = "1"      # default 1; -chaosVersionCode also accepted
+
+# Build the signed release APK into game/Builds/Android/ChaosDoom.apk
 & "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
   -batchmode -nographics -quit -buildTarget Android -projectPath game `
   -executeMethod ChaosDoom.Editor.BuildScript.BuildAndroid -logFile unity-android-build.log
+
+# Build the signed release App Bundle (AAB) into game/Builds/Android/ChaosDoom.aab
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" `
+  -batchmode -nographics -quit -buildTarget Android -projectPath game `
+  -executeMethod ChaosDoom.Editor.BuildScript.BuildAndroidAppBundle -logFile unity-android-aab.log
 
 # Regenerate the balance report from the catalogs
 dotnet run --project tools/BalanceReport
@@ -272,6 +294,29 @@ dotnet run --project tools/MatchSim -- --netcode
 # Build everything
 dotnet build ChaosDoom.slnx -c Release
 ```
+
+Android release builds (`BuildAndroid` / `BuildAndroidAppBundle`; also under the
+Unity menu **Chaos Doom**) use IL2CPP + `arm64-v8a` only, minSdk 26, targetSdk
+36, managed stripping **Medium** (`Assets/_Project/link.xml` preserves the
+Newtonsoft-deserialized `ChaosDoom.Core.Content` DTOs and the
+`UnityEngine.PhysicsModule` colliders, `SphereCollider`/`CapsuleCollider`/
+`BoxCollider`/`MeshCollider`, that `GameObject.CreatePrimitive` adds at runtime
+and that device QA showed being stripped before the fix), IL2CPP `OptimizeSize`,
+and R8 minification for release. They apply the adaptive Android launcher icon
+and branded splash from `game/Assets/_Project/Branding/Android/`, set
+`allowBackup=false` and `usesCleartextTraffic=false` in the generated manifest,
+and restore signing fields after the build so credentials are never written to
+tracked `ProjectSettings.asset`. Signing env vars are
+`CHAOSDOOM_ANDROID_KEYSTORE`, `CHAOSDOOM_ANDROID_KEYSTORE_PASSWORD`,
+`CHAOSDOOM_ANDROID_KEYALIAS`, optional `CHAOSDOOM_ANDROID_KEYALIAS_PASSWORD`
+(command-line equivalents: `-chaosAndroidKeystore`,
+`-chaosAndroidKeystorePassword`, `-chaosAndroidKeyalias`,
+`-chaosAndroidKeyaliasPassword`). Missing signing credentials fail the build
+with an explicit error. Verify release artifacts with `aapt2 dump
+badging/permissions`, `apksigner verify --verbose --print-certs --min-sdk-version
+26`, `zipalign -c -v 4`, and `bundletool validate --bundle` (bundletool ships
+under Unity's AndroidPlayer tools). `BuildScript.ConfigureAndroidRelease`
+re-applies the saved release settings without building or signing.
 
 The Windows player output lands in `game/Builds/Windows/ChaosDoom.exe`. To run a
 two-process playtest on one machine:
@@ -363,7 +408,8 @@ The mobile-playable demo is published from `docs/play/` with GitHub Pages:
   choices because the netcode assembly (Fusion and the local socket transport)
   is excluded from WebGL. Android
   Build Support is installed through `tools/android/Install-UnityAndroidModule.ps1`,
-  and `BuildScript.BuildAndroid` writes `game/Builds/Android/ChaosDoom.apk`.
+  `BuildScript.BuildAndroid` writes `game/Builds/Android/ChaosDoom.apk`, and
+  `BuildScript.BuildAndroidAppBundle` writes `game/Builds/Android/ChaosDoom.aab`.
   PlayFab login is attempted in the background and never blocks play.
 - Add `?touch=1` to the URL (or `-chaosTouch` to a desktop player) to force the
   touch HUD and buttons on a non-touch screen for testing.

@@ -1867,11 +1867,11 @@ namespace ChaosDoom.Networking
                         _stateEnteredAt = Time.unscaledTime;
                     }
                     OnClientSnapshotApplied(_latestSnapshot);
-                    _status = $"snapshot tick {_latestSnapshot.Tick}";
+                    _status = "match live";
                 }
                 else if (result != SnapshotApplyResult.Stale)
                 {
-                    _status = $"snapshot {result.ToString().ToLowerInvariant()}; requesting keyframe";
+                    _status = "re-syncing match...";
                 }
             }
         }
@@ -2635,7 +2635,7 @@ namespace ChaosDoom.Networking
             else if (state == NetworkSessionState.MatchOver)
             {
                 bool touchUiOver = _touch is not null && _touch.UiVisible;
-                if (touchUiOver) DrawTouchHud(viewW, viewH); else DrawDebugPanel();
+                if (touchUiOver) DrawTouchHud(viewW, viewH); else DrawDesktopHud();
                 DrawMatchOverOverlay(viewW, viewH);
             }
             else
@@ -2647,7 +2647,7 @@ namespace ChaosDoom.Networking
                 }
                 else
                 {
-                    DrawDebugPanel();
+                    DrawDesktopHud();
                 }
 
                 // Gameplay controls sit above the HUD only while the match is live;
@@ -3087,7 +3087,7 @@ namespace ChaosDoom.Networking
             return Mathf.Max(160f, Mathf.Min(target, gap - 20f));
         }
 
-        private void DrawDebugPanel()
+        private void DrawDesktopHud()
         {
             float width = 460f;
             float leaveButtonY = _lanMode ? 266f : 244f;
@@ -3120,14 +3120,14 @@ namespace ChaosDoom.Networking
                     int localKills = snapshot.Find(_localCombatantId)?.Kills ?? 0;
                     scoreLine = bestId >= 0
                         ? $"FFA  You {localKills}  Leader C{bestId} {bestKills}   " +
-                          $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}"
+                          $"Time {FormatClock(snapshot.RemainingSeconds)}"
                         : $"FFA  You {localKills}   " +
-                          $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}";
+                          $"Time {FormatClock(snapshot.RemainingSeconds)}";
                 }
                 else
                 {
                     scoreLine = $"A {snapshot.TeamAScore} - {snapshot.TeamBScore} B   " +
-                                $"Time {FormatClock(snapshot.RemainingSeconds)}   Tick {snapshot.Tick:N0}";
+                                $"Time {FormatClock(snapshot.RemainingSeconds)}";
                 }
 
                 GUI.Label(new Rect(24f, 46f, width - 24f, 20f), scoreLine, _small!);
@@ -3135,25 +3135,8 @@ namespace ChaosDoom.Networking
 
             GUI.Label(new Rect(24f, 68f, width - 24f, 20f),
                 $"Players {ConnectedPlayerCount}/{maxPlayers}   " +
-                $"Combatant {_localCombatantId}   {(role == MatchNetworkRole.Client ? "snapshot client" : "authoritative host")}",
+                $"{(role == MatchNetworkRole.Client ? "LAN client" : "Host")}",
                 _small!);
-
-            if (role == MatchNetworkRole.Client)
-            {
-                GUI.Label(new Rect(24f, 90f, width - 24f, 20f),
-                    $"Snap {_receiver.KeyframesApplied}K/{_receiver.DeltasApplied}D" +
-                    $"  Rej {_receiver.RejectedPackets}" +
-                    $"  Pred {_prediction?.PendingCount ?? 0}p/{_prediction?.HardSnapCount ?? 0}s" +
-                    $"  Ack {_receiver.CurrentAckSequence}",
-                    _small!);
-            }
-            else
-            {
-                GUI.Label(new Rect(24f, 90f, width - 24f, 20f),
-                    $"Snapshots {_snapshotsCaptured:N0}   Packets {_snapshotPacketsSent:N0}   " +
-                    $"TX {_bytesSent:N0} B",
-                    _small!);
-            }
 
             string playerLine = "No local combatant";
             string weaponLine = "Weapon —";

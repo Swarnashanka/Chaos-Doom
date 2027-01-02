@@ -49,6 +49,11 @@ game/Assets/StreamingAssets/Data.meta
 *.unitypackage
 *.app
 
+# Android signing material must stay outside the repository
+*.keystore
+*.jks
+*.p12
+
 # OS
 .DS_Store
 Thumbs.db

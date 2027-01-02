@@ -10,9 +10,11 @@ namespace ChaosDoom.Editor
     /// <summary>
     /// Adds the Wi-Fi multicast/state permissions required by the hotspot LAN
     /// discovery socket (Android WifiManager.MulticastLock) to the generated
-    /// Gradle manifests. INTERNET and ACCESS_NETWORK_STATE already come from the
-    /// default player manifest, so only these extra permissions are injected.
-    /// Works for export and direct APK builds without maintaining a full custom
+    /// Gradle manifests, and applies release privacy defaults to the
+    /// application element (no cloud/adb backup, no cleartext HTTP traffic).
+    /// INTERNET and ACCESS_NETWORK_STATE already come from the default player
+    /// manifest, so only these extra permissions are injected. Works for export
+    /// and direct APK/AAB builds without maintaining a full custom
     /// AndroidManifest.xml tied to one Unity activity template.
     /// </summary>
     public sealed class AndroidLanManifest : IPostGenerateGradleAndroidProject
@@ -47,11 +49,11 @@ namespace ChaosDoom.Editor
                     if (PatchManifest(fullPath)) patched++;
                 }
 
-                Debug.Log($"[ChaosDoom] Android LAN manifest permissions checked/patched: {patched} manifest(s) under {root}");
+                Debug.Log($"[ChaosDoom] Android LAN manifest permissions/privacy checked/patched: {patched} manifest(s) under {root}");
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[ChaosDoom] Could not add Android LAN manifest permissions: {exception.Message}");
+                Debug.LogWarning($"[ChaosDoom] Could not patch Android LAN manifest permissions/privacy: {exception.Message}");
             }
         }
 
@@ -92,9 +94,32 @@ namespace ChaosDoom.Editor
                 changed = true;
             }
 
+            XElement? application = manifest.Element("application");
+            if (application is not null)
+            {
+                changed |= SetAndroidAttribute(application, android + "allowBackup", "false");
+                changed |= SetAndroidAttribute(
+                    application, android + "usesCleartextTraffic", "false");
+            }
+
             if (!changed) return false;
             document.Save(manifestPath);
-            Debug.Log($"[ChaosDoom] Added Android LAN permissions to {manifestPath}");
+            Debug.Log($"[ChaosDoom] Updated Android manifest {manifestPath}");
+            return true;
+        }
+
+        private static bool SetAndroidAttribute(XElement element, XName name, string value)
+        {
+            XAttribute? attribute = element.Attribute(name);
+            if (attribute is not null &&
+                string.Equals(attribute.Value, value, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            element.SetAttributeValue(name, value);
+            Debug.Log(
+                $"[ChaosDoom] Set {name.LocalName}={value} on <{element.Name.LocalName}>");
             return true;
         }
     }

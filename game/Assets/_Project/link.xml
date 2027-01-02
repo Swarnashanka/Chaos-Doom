@@ -1,0 +1,13 @@
+<linker>
+  <!-- ContentCatalog deserializes these DTOs with Newtonsoft.Json via reflection. -->
+  <assembly fullname="ChaosDoom.Core">
+    <namespace fullname="ChaosDoom.Core.Content" preserve="all"/>
+  </assembly>
+  <!-- GameObject.CreatePrimitive resolves collider classes at runtime; keep them under engine stripping. -->
+  <assembly fullname="UnityEngine.PhysicsModule">
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all"/>
+    <type fullname="UnityEngine.SphereCollider" preserve="all"/>
+    <type fullname="UnityEngine.BoxCollider" preserve="all"/>
+    <type fullname="UnityEngine.MeshCollider" preserve="all"/>
+  </assembly>
+</linker>

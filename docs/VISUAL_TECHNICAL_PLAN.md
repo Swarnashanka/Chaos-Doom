@@ -32,7 +32,7 @@
 
 - Active menu: IMGUI (`MainMenuBootstrap`) with custom `ChaosDoomBrand` palette/textures, key art, logo, loading screen, graphics preset page, hotspot LAN page (discovery list + manual IP), all generated in logical 720-height space using `TouchControls.UiScale`.
 - In-match HUD: IMGUI `MatchBootstrap` with center-bottom health/fuel bars, transparent 3D weapon preview via RenderTexture + dedicated camera, toggled score sheet, touch controls overlay (`TouchControls`), pause/result overlays.
-- Network HUD: `FusionMatchSession` now scales by `TouchControls.UiScale`; non-touch keeps the debug/status IMGUI panel, touch-visible builds draw a compact status/score/health/shield/fuel/ammo HUD with LEAVE MATCH plus the shared `TouchControls` overlay during live play. Still lacks offline parity (weapon preview, ability/cooldown cluster, score sheet, match-over/rematch) and is **UNVERIFIED** on device.
+- Network HUD: `FusionMatchSession` now scales by `TouchControls.UiScale`; non-touch keeps the debug/status IMGUI panel, touch-visible builds draw a compact status/score/health/shield/fuel/ammo HUD with LEAVE MATCH plus the shared `TouchControls` overlay during live play. Still lacks offline parity (weapon preview, ability/cooldown cluster, score sheet, match-over/rematch); offline touch HUD rendered on physical ZTE Z2352N during P1-1 smoke, while networked touch HUD/overlays on device are **UNVERIFIED**.
 - Audio: `ProceduralSfx` synthesizes fallback clips and loads imported Earshot clips; 29 WAV + 3 OGG assets; spatial/feedback hooks driven by simulation events (`MatchBootstrap.TickFeedback`). Audio settings UI not evidenced for release polish.
 
 ### 1.4 Asset budget snapshot (VERIFIED file sizes on disk)
