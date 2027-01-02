@@ -85,6 +85,7 @@ namespace ChaosDoom.Runtime
         private GUIStyle? _small;
         private GUIStyle? _centerLabel;
         private GUIStyle? _centerSmall;
+        private GUIStyle? _fpsLabel;
         private GUIStyle? _bannerStyle;
         private GUIStyle? _pauseButton;
         private GUIStyle? _hudPillButton;
@@ -170,6 +171,9 @@ namespace ChaosDoom.Runtime
         private float _loadingStartedAt;
 
         private bool _paused;
+        private bool _pauseSettings;
+        private GraphicsPreset? _pendingPauseGraphics;
+        private float _smoothedFps = 60f;
         private bool _pendingPause;
         private bool _pendingResume;
         private bool _pendingRestart;
@@ -529,6 +533,7 @@ namespace ChaosDoom.Runtime
         {
             if (_paused == paused) return;
             _paused = paused;
+            _pauseSettings = false;
             if (paused) _showScoreSheet = false;
             _touch.ResetInput();
             ClearPendingPresses();
@@ -582,6 +587,18 @@ namespace ChaosDoom.Runtime
 
         private void Update()
         {
+            float fpsDelta = Time.unscaledDeltaTime;
+            if (fpsDelta > 0.0001f)
+            {
+                _smoothedFps = Mathf.Lerp(_smoothedFps, 1f / fpsDelta, 0.08f);
+            }
+
+            if (_pendingPauseGraphics.HasValue)
+            {
+                AppSettings.Graphics = _pendingPauseGraphics.Value;
+                _pendingPauseGraphics = null;
+            }
+
             // The networked session owns its own input and HUD; this bootstrap
             // only hosts the scene/camera and waits to be torn down.
             if (_networkSessionActive) return;
@@ -617,7 +634,8 @@ namespace ChaosDoom.Runtime
             {
                 if (!TouchMode && Input.GetKeyDown(KeyCode.Escape))
                 {
-                    SetPaused(false);
+                    if (_pauseSettings) _pauseSettings = false;
+                    else SetPaused(false);
                 }
                 return;
             }
@@ -985,8 +1003,9 @@ namespace ChaosDoom.Runtime
                 return;
             }
 
-            float mouseX = Input.GetAxisRaw("Mouse X") * mouseSensitivity;
-            float mouseY = Input.GetAxisRaw("Mouse Y") * mouseSensitivity;
+            float sensitivity = mouseSensitivity * AppSettings.AimSensitivity;
+            float mouseX = Input.GetAxisRaw("Mouse X") * sensitivity;
+            float mouseY = Input.GetAxisRaw("Mouse Y") * sensitivity;
             _yaw = InputCommand.NormalizeYaw(_yaw + mouseX);
             _pitch = Mathf.Clamp(_pitch + mouseY, -80f, 80f);
         }
@@ -995,6 +1014,7 @@ namespace ChaosDoom.Runtime
         {
             seed = newSeed;
             _paused = false;
+            _pauseSettings = false;
             _pendingPause = false;
             _pendingResume = false;
             _pendingRestart = false;
@@ -3003,7 +3023,20 @@ namespace ChaosDoom.Runtime
                 DrawPause(viewW, viewH);
             }
 
+            DrawFpsCounter(viewW);
             GUI.matrix = previousMatrix;
+        }
+
+        private void DrawFpsCounter(float viewW)
+        {
+            if (!AppSettings.ShowFps || _fpsLabel is null) return;
+            const float w = 92f;
+            var rect = new Rect(viewW * 0.5f - w * 0.5f, 12f, w, 24f);
+            Color previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.45f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+            GUI.Label(rect, $"{Mathf.RoundToInt(_smoothedFps)} FPS", _fpsLabel);
         }
 
         private void DrawHud(float viewW, float viewH)
@@ -3352,6 +3385,12 @@ namespace ChaosDoom.Runtime
 
         private void DrawPause(float viewW, float viewH)
         {
+            if (_pauseSettings)
+            {
+                DrawPauseSettings(viewW, viewH);
+                return;
+            }
+
             float cx = viewW * 0.5f;
             float cy = viewH * 0.5f;
 
@@ -3360,30 +3399,174 @@ namespace ChaosDoom.Runtime
             GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
             GUI.color = previous;
 
-            GUI.Box(new Rect(cx - 230f, cy - 170f, 460f, 336f), GUIContent.none);
-            GUI.Label(new Rect(cx - 210f, cy - 154f, 420f, 42f), "PAUSED", _centerLabel);
-            GUI.Label(new Rect(cx - 210f, cy - 108f, 420f, 24f),
+            GUI.Box(new Rect(cx - 230f, cy - 198f, 460f, 396f), GUIContent.none);
+            GUI.Label(new Rect(cx - 210f, cy - 182f, 420f, 42f), "PAUSED", _centerLabel);
+            GUI.Label(new Rect(cx - 210f, cy - 136f, 420f, 24f),
                 _ffaMode ? "Riftyard  ·  16-Player Free For All" : "Riftyard  ·  4v4 Team Deathmatch",
                 _centerSmall);
 
-            if (GUI.Button(new Rect(cx - 150f, cy - 66f, 300f, 50f), "RESUME", _pauseButton))
+            if (GUI.Button(new Rect(cx - 150f, cy - 92f, 300f, 50f), "RESUME", _pauseButton))
             {
                 _sfx?.Play(SfxKind.UiClick, 0.38f, 0.03f);
                 _pendingResume = true;
             }
-            if (GUI.Button(new Rect(cx - 150f, cy - 4f, 300f, 50f), "RESTART MATCH", _pauseButton))
+            if (GUI.Button(new Rect(cx - 150f, cy - 30f, 300f, 50f), "SETTINGS", _pauseButton))
+            {
+                _sfx?.Play(SfxKind.UiOpen, 0.38f, 0.03f);
+                _pauseSettings = true;
+            }
+            if (GUI.Button(new Rect(cx - 150f, cy + 32f, 300f, 50f), "RESTART MATCH", _pauseButton))
             {
                 _sfx?.Play(SfxKind.UiToggle, 0.38f, 0.03f);
                 _pendingRestart = true;
             }
-            if (GUI.Button(new Rect(cx - 150f, cy + 58f, 300f, 50f), "MAIN MENU", _pauseButton))
+            if (GUI.Button(new Rect(cx - 150f, cy + 94f, 300f, 50f), "MAIN MENU", _pauseButton))
             {
                 _sfx?.Play(SfxKind.UiBack, 0.38f, 0.03f);
                 _pendingExitToMenu = true;
             }
-            GUI.Label(new Rect(cx - 210f, cy + 128f, 420f, 22f),
+            GUI.Label(new Rect(cx - 210f, cy + 156f, 420f, 22f),
                 TouchMode ? "Tap a button to continue" : "Esc  resume",
                 _centerSmall);
+        }
+
+        private bool PauseSegment(Rect rect, string label, bool selected)
+        {
+            Color previous = GUI.backgroundColor;
+            if (selected) GUI.backgroundColor = new Color(1f, 0.66f, 0.28f, 1f);
+            bool clicked = GUI.Button(rect, label, _pauseButton);
+            GUI.backgroundColor = previous;
+            return clicked;
+        }
+
+        private void DrawPauseSettings(float viewW, float viewH)
+        {
+            float cx = viewW * 0.5f;
+            float cy = viewH * 0.5f;
+
+            Color previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.68f);
+            GUI.DrawTexture(new Rect(0f, 0f, viewW, viewH), Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            const float w = 640f;
+            const float h = 486f;
+            float x = cx - w * 0.5f;
+            float y = cy - h * 0.5f;
+            GUI.Box(new Rect(x, y, w, h), GUIContent.none);
+            GUI.Label(new Rect(x + 30f, y + 16f, w - 60f, 40f), "SETTINGS", _centerLabel);
+            GUI.Label(new Rect(x + 30f, y + 56f, w - 60f, 22f),
+                "Paused match - changes apply immediately", _centerSmall);
+
+            float px = x + 40f;
+            float pw = w - 80f;
+            float rowY = y + 96f;
+            const float rowH = 52f;
+
+            // Graphics preset.
+            GUI.Label(new Rect(px, rowY + 8f, 240f, 24f), "GRAPHICS PRESET", _small);
+            float gx = px + pw - 292f;
+            GraphicsPreset currentGraphics = AppSettings.Graphics;
+            for (int i = 0; i <= (int)GraphicsPreset.High; i++)
+            {
+                GraphicsPreset preset = (GraphicsPreset)i;
+                if (PauseSegment(new Rect(gx + i * 100f, rowY, 92f, 38f), AppSettings.DisplayName(preset), preset == currentGraphics))
+                {
+                    _pendingPauseGraphics = preset;
+                }
+            }
+            rowY += rowH;
+
+            // Aim sensitivity.
+            GUI.Label(new Rect(px, rowY + 8f, 240f, 24f), "AIM SENSITIVITY", _small);
+            if (PauseSegment(new Rect(px + pw - 190f, rowY, 48f, 38f), "-", false))
+            {
+                AppSettings.AimSensitivity = Mathf.Clamp(
+                    AppSettings.AimSensitivity - 0.1f,
+                    AppSettings.MinAimSensitivity,
+                    AppSettings.MaxAimSensitivity);
+            }
+            GUI.Label(new Rect(px + pw - 138f, rowY, 84f, 38f),
+                $"{AppSettings.AimSensitivity:0.0}x", _centerSmall);
+            if (PauseSegment(new Rect(px + pw - 50f, rowY, 48f, 38f), "+", false))
+            {
+                AppSettings.AimSensitivity = Mathf.Clamp(
+                    AppSettings.AimSensitivity + 0.1f,
+                    AppSettings.MinAimSensitivity,
+                    AppSettings.MaxAimSensitivity);
+            }
+            rowY += rowH;
+
+            // Touch button size.
+            GUI.Label(new Rect(px, rowY + 8f, 240f, 24f), "BUTTON SIZE", _small);
+            if (PauseSegment(new Rect(px + pw - 190f, rowY, 48f, 38f), "-", false))
+            {
+                AppSettings.TouchButtonScale = Mathf.Clamp(
+                    AppSettings.TouchButtonScale - 0.05f,
+                    AppSettings.MinTouchButtonScale,
+                    AppSettings.MaxTouchButtonScale);
+            }
+            GUI.Label(new Rect(px + pw - 138f, rowY, 84f, 38f),
+                $"{Mathf.RoundToInt(AppSettings.TouchButtonScale * 100f)}%", _centerSmall);
+            if (PauseSegment(new Rect(px + pw - 50f, rowY, 48f, 38f), "+", false))
+            {
+                AppSettings.TouchButtonScale = Mathf.Clamp(
+                    AppSettings.TouchButtonScale + 0.05f,
+                    AppSettings.MinTouchButtonScale,
+                    AppSettings.MaxTouchButtonScale);
+            }
+            rowY += rowH;
+
+            // Touch button opacity.
+            GUI.Label(new Rect(px, rowY + 8f, 240f, 24f), "BUTTON OPACITY", _small);
+            if (PauseSegment(new Rect(px + pw - 190f, rowY, 48f, 38f), "-", false))
+            {
+                AppSettings.TouchButtonOpacity = Mathf.Clamp(
+                    AppSettings.TouchButtonOpacity - 0.1f,
+                    AppSettings.MinTouchButtonOpacity,
+                    AppSettings.MaxTouchButtonOpacity);
+            }
+            GUI.Label(new Rect(px + pw - 138f, rowY, 84f, 38f),
+                $"{Mathf.RoundToInt(AppSettings.TouchButtonOpacity * 100f)}%", _centerSmall);
+            if (PauseSegment(new Rect(px + pw - 50f, rowY, 48f, 38f), "+", false))
+            {
+                AppSettings.TouchButtonOpacity = Mathf.Clamp(
+                    AppSettings.TouchButtonOpacity + 0.1f,
+                    AppSettings.MinTouchButtonOpacity,
+                    AppSettings.MaxTouchButtonOpacity);
+            }
+            rowY += rowH;
+
+            // Left-handed toggle.
+            GUI.Label(new Rect(px, rowY + 8f, 240f, 24f), "LEFT-HANDED LAYOUT", _small);
+            bool left = AppSettings.LeftHanded;
+            if (PauseSegment(new Rect(px + pw - 160f, rowY, 76f, 38f), "RIGHT", !left))
+            {
+                AppSettings.LeftHanded = false;
+            }
+            if (PauseSegment(new Rect(px + pw - 76f, rowY, 76f, 38f), "LEFT", left))
+            {
+                AppSettings.LeftHanded = true;
+            }
+            rowY += rowH;
+
+            // Show FPS toggle.
+            GUI.Label(new Rect(px, rowY + 8f, 240f, 24f), "SHOW FPS", _small);
+            bool showFps = AppSettings.ShowFps;
+            if (PauseSegment(new Rect(px + pw - 160f, rowY, 76f, 38f), "OFF", !showFps))
+            {
+                AppSettings.ShowFps = false;
+            }
+            if (PauseSegment(new Rect(px + pw - 76f, rowY, 76f, 38f), "ON", showFps))
+            {
+                AppSettings.ShowFps = true;
+            }
+
+            if (GUI.Button(new Rect(cx - 150f, y + h - 58f, 300f, 44f), "BACK", _pauseButton))
+            {
+                _sfx?.Play(SfxKind.UiBack, 0.38f, 0.03f);
+                _pauseSettings = false;
+            }
         }
 
         private void DrawResult(float viewW, float viewH)
@@ -4025,6 +4208,15 @@ namespace ChaosDoom.Runtime
             {
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false
+            };
+
+            _fpsLabel = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.9f, 0.78f) }
             };
 
             _bannerStyle = new GUIStyle(_small)

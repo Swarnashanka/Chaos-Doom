@@ -73,6 +73,8 @@ namespace ChaosDoom.Runtime
         private float _width = 1280f;
         private float _height = LogicalHeight;
         private Vector2 _stickHome = new Vector2(137.5f, 196f);
+        private float _appliedButtonScale = -1f;
+        private bool _appliedLeftHanded;
         private bool _uiVisible;
         private bool _forced;
         private bool _showRematch;
@@ -209,6 +211,7 @@ namespace ChaosDoom.Runtime
             _width = Mathf.Max(Screen.width / _scale, 320f);
             float w = _width;
             float h = LogicalHeight;
+            float sizeScale = AppSettings.TouchButtonScale;
 
             if (w >= 1400f)
             {
@@ -218,22 +221,22 @@ namespace ChaosDoom.Runtime
                 // A2 - ULT, with FIRE - JUMP - JET stacked along the right
                 // edge. x is a fraction of the logical width, y of the height.
                 _stickHome = new Vector2(0.11f * w, 0.175f * h);
-                Place(_fire, 0.935f * w, 0.135f * h, 84f, w);
+                Place(_fire, 0.935f * w, 0.135f * h, 84f * sizeScale, w);
                 // Left-side second FIRE sits just above the movement circle so
                 // the left thumb can shoot while the right thumb aims/fires.
-                Place(_fire2, _stickHome.x, 0.44f * h, 60f, w);
-                Place(_jump, 0.950f * w, 0.345f * h, 56f, w);
-                Place(_jet, 0.960f * w, 0.530f * h, 56f, w);
-                Place(_reload, 0.615f * w, 0.125f * h, 46f, w);
-                Place(_swap, 0.83f * w, 0.125f * h, 50f, w);
+                Place(_fire2, _stickHome.x, 0.44f * h, 60f * sizeScale, w);
+                Place(_jump, 0.950f * w, 0.345f * h, 56f * sizeScale, w);
+                Place(_jet, 0.960f * w, 0.530f * h, 56f * sizeScale, w);
+                Place(_reload, 0.615f * w, 0.125f * h, 46f * sizeScale, w);
+                Place(_swap, 0.83f * w, 0.125f * h, 50f * sizeScale, w);
                 // MELEE sits left of centre so the centre-bottom HUD
                 // (weapon preview + health/fuel bars) stays clear.
-                Place(_melee, 0.30f * w, 0.16f * h, 54f, w);
-                Place(_grenade, 0.50f * w, 0.40f * h, 52f, w);
-                Place(_slam, 0.47f * w, 0.62f * h, 46f, w);
-                Place(_ability1, 0.705f * w, 0.205f * h, 54f, w);
-                Place(_ability2, 0.755f * w, 0.415f * h, 54f, w);
-                Place(_ultimate, 0.845f * w, 0.575f * h, 60f, w);
+                Place(_melee, 0.30f * w, 0.16f * h, 54f * sizeScale, w);
+                Place(_grenade, 0.50f * w, 0.40f * h, 52f * sizeScale, w);
+                Place(_slam, 0.47f * w, 0.62f * h, 46f * sizeScale, w);
+                Place(_ability1, 0.705f * w, 0.205f * h, 54f * sizeScale, w);
+                Place(_ability2, 0.755f * w, 0.415f * h, 54f * sizeScale, w);
+                Place(_ultimate, 0.845f * w, 0.575f * h, 60f * sizeScale, w);
             }
             else
             {
@@ -242,21 +245,48 @@ namespace ChaosDoom.Runtime
                 // in the bottom-right corner and MELEE just right of the stick,
                 // leaving the centre-bottom HUD clear.
                 _stickHome = new Vector2(0.1375f * w, 0.272f * h);
-                Place(_fire, w - 118f, 198f, 88f, w);
-                Place(_fire2, _stickHome.x, 0.56f * h, 60f, w);
-                Place(_jump, w - 272f, 112f, 62f, w);
-                Place(_jet, w - 208f, 352f, 62f, w);
-                Place(_reload, w - 342f, 246f, 48f, w);
-                Place(_melee, _stickHome.x + 250f, 96f, 54f, w);
-                Place(_grenade, 0.33f * w, 240f, 50f, w);
-                Place(_slam, 0.40f * w, 350f, 46f, w);
-                Place(_swap, w - 76f, 52f, 42f, w);
-                Place(_ability1, w - 438f, 110f, 56f, w);
-                Place(_ability2, w - 454f, 256f, 56f, w);
-                Place(_ultimate, w - 366f, 390f, 64f, w);
+                Place(_fire, w - 118f, 198f, 88f * sizeScale, w);
+                Place(_fire2, _stickHome.x, 0.56f * h, 60f * sizeScale, w);
+                Place(_jump, w - 272f, 112f, 62f * sizeScale, w);
+                Place(_jet, w - 208f, 352f, 62f * sizeScale, w);
+                Place(_reload, w - 342f, 246f, 48f * sizeScale, w);
+                Place(_melee, _stickHome.x + 250f, 96f, 54f * sizeScale, w);
+                Place(_grenade, 0.33f * w, 240f, 50f * sizeScale, w);
+                Place(_slam, 0.40f * w, 350f, 46f * sizeScale, w);
+                Place(_swap, w - 76f, 52f, 42f * sizeScale, w);
+                Place(_ability1, w - 438f, 110f, 56f * sizeScale, w);
+                Place(_ability2, w - 454f, 256f, 56f * sizeScale, w);
+                Place(_ultimate, w - 366f, 390f, 64f * sizeScale, w);
             }
 
-            _rematch.X = w * 0.5f; _rematch.Y = 230f; _rematch.R = 92f;
+            _rematch.X = w * 0.5f; _rematch.Y = 230f; _rematch.R = 92f * sizeScale;
+
+            // Left-handed mode mirrors the whole touch layout horizontally
+            // (stick on the right, action cluster on the left).
+            if (AppSettings.LeftHanded)
+            {
+                _stickHome.x = w - _stickHome.x;
+                MirrorForLeftHanded(_fire, w);
+                MirrorForLeftHanded(_fire2, w);
+                MirrorForLeftHanded(_jump, w);
+                MirrorForLeftHanded(_jet, w);
+                MirrorForLeftHanded(_reload, w);
+                MirrorForLeftHanded(_swap, w);
+                MirrorForLeftHanded(_melee, w);
+                MirrorForLeftHanded(_grenade, w);
+                MirrorForLeftHanded(_slam, w);
+                MirrorForLeftHanded(_ability1, w);
+                MirrorForLeftHanded(_ability2, w);
+                MirrorForLeftHanded(_ultimate, w);
+            }
+
+            _appliedButtonScale = sizeScale;
+            _appliedLeftHanded = AppSettings.LeftHanded;
+        }
+
+        private static void MirrorForLeftHanded(TouchButton button, float width)
+        {
+            button.X = width - button.X;
         }
 
         /// <summary>Places a button in logical (bottom-origin) coordinates, kept fully on screen.</summary>
@@ -276,7 +306,9 @@ namespace ChaosDoom.Runtime
             }
 
             if (Mathf.Abs(Screen.height / UiScale - _height) > 0.5f ||
-                Mathf.Abs(Screen.width / UiScale - _width) > 0.5f)
+                Mathf.Abs(Screen.width / UiScale - _width) > 0.5f ||
+                Mathf.Abs(AppSettings.TouchButtonScale - _appliedButtonScale) > 0.001f ||
+                AppSettings.LeftHanded != _appliedLeftHanded)
             {
                 Layout();
             }
@@ -367,8 +399,11 @@ namespace ChaosDoom.Runtime
                 return;
             }
 
+            bool inStickZone = AppSettings.LeftHanded
+                ? position.x > _width * (1f - StickZoneWidth)
+                : position.x < _width * StickZoneWidth;
             if (_stickFinger < 0 &&
-                position.x < _width * StickZoneWidth &&
+                inStickZone &&
                 position.y < _height * StickZoneHeight)
             {
                 _stickFinger = fingerId;
@@ -410,8 +445,9 @@ namespace ChaosDoom.Runtime
                 // Touch positions and deltas are measured from the bottom of
                 // the screen: dragging up (positive delta.y) looks up, and
                 // dragging right (positive delta.x) turns right.
-                _lookYaw += delta.x * LookDegreesPerUnit;
-                _lookPitch += delta.y * LookDegreesPerUnit;
+                float sensitivity = AppSettings.AimSensitivity;
+                _lookYaw += delta.x * LookDegreesPerUnit * sensitivity;
+                _lookPitch += delta.y * LookDegreesPerUnit * sensitivity;
             }
         }
 
@@ -536,12 +572,13 @@ namespace ChaosDoom.Runtime
                 return;
             }
 
-            // Floating left stick: its base sits where the thumb first landed.
+            // Floating stick: its base sits where the thumb first landed.
+            float opacity = AppSettings.TouchButtonOpacity;
             Vector2 baseCentre = _stickFinger >= 0 ? _stickBase : _stickHome;
-            DrawDisc(baseCentre, 118f, new Color(1f, 1f, 1f, 0.08f), _disc!);
-            DrawDisc(baseCentre, 118f, new Color(1f, 1f, 1f, 0.32f), _ring!);
-            DrawDisc(baseCentre + _stickOffset, 48f, new Color(1f, 1f, 1f, 0.34f), _disc!);
-            DrawDisc(baseCentre + _stickOffset, 48f, new Color(1f, 1f, 1f, 0.62f), _ring!);
+            DrawDisc(baseCentre, 118f, new Color(1f, 1f, 1f, 0.08f * opacity), _disc!);
+            DrawDisc(baseCentre, 118f, new Color(1f, 1f, 1f, 0.32f * opacity), _ring!);
+            DrawDisc(baseCentre + _stickOffset, 48f, new Color(1f, 1f, 1f, 0.34f * opacity), _disc!);
+            DrawDisc(baseCentre + _stickOffset, 48f, new Color(1f, 1f, 1f, 0.62f * opacity), _ring!);
 
             if (_showRematch)
             {
@@ -558,9 +595,10 @@ namespace ChaosDoom.Runtime
         private void DrawButton(TouchButton button, bool large)
         {
             Color tint = button.Tint;
-            float alpha = button.Held ? 0.66f : 0.34f;
+            float opacity = AppSettings.TouchButtonOpacity;
+            float alpha = (button.Held ? 0.66f : 0.34f) * opacity;
             DrawDisc(new Vector2(button.X, button.Y), button.R, new Color(tint.r, tint.g, tint.b, alpha), _disc!);
-            DrawDisc(new Vector2(button.X, button.Y), button.R, new Color(1f, 1f, 1f, 0.55f), _ring!);
+            DrawDisc(new Vector2(button.X, button.Y), button.R, new Color(1f, 1f, 1f, 0.55f * opacity), _ring!);
 
             int fontSize = large ? 26 : Mathf.Clamp(Mathf.RoundToInt(button.R * 0.34f), 13, 20);
             _labelStyle!.fontSize = fontSize;

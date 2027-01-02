@@ -27,9 +27,16 @@ namespace ChaosDoom.Runtime
         private enum MenuPage
         {
             Main,
-            Controls,
-            Graphics,
+            Settings,
             Lan
+        }
+
+        private enum SettingsCategory
+        {
+            Graphics,
+            Controls,
+            Audio,
+            InMatch
         }
 
         private const float LogicalHeight = TouchControls.LogicalHeight;
@@ -42,6 +49,7 @@ namespace ChaosDoom.Runtime
         private static readonly Color Hot = ChaosDoomBrand.AmberHot;
 
         private MenuPage _page = MenuPage.Main;
+        private SettingsCategory _settingsCategory = SettingsCategory.Graphics;
         private bool _inMatch;
         private GameObject? _matchObject;
         private GameObject? _backdrop;
@@ -1201,13 +1209,9 @@ namespace ChaosDoom.Runtime
 
             switch (_page)
             {
-                case MenuPage.Controls:
-                    DrawSubpageFrame(viewW, viewH, "CONTROLS", "Keyboard + mouse on desktop, on-screen touch controls on phones and tablets.");
-                    DrawControls(viewW, viewH);
-                    break;
-                case MenuPage.Graphics:
-                    DrawSubpageFrame(viewW, viewH, "GRAPHICS", "Performance is local to this device. Every player still sees the same arena, heroes and weapons.");
-                    DrawGraphics(viewW, viewH);
+                case MenuPage.Settings:
+                    DrawSubpageFrame(viewW, viewH, "SETTINGS", "Graphics, touch layout, audio and in-match options. Saved on this device.");
+                    DrawSettings(viewW, viewH);
                     break;
                 case MenuPage.Lan:
                     DrawSubpageFrame(viewW, viewH, "HOTSPOT LAN", "Host or join over the same Wi-Fi hotspot or local network - no internet, no cloud relay.");
@@ -1451,7 +1455,7 @@ namespace ChaosDoom.Runtime
             var gearRect = new Rect(right - gearSize, top + 18f, gearSize, gearSize);
             if (Button(gearRect, GUIContent.none, _tileButton!, SfxKind.UiToggle))
             {
-                _page = MenuPage.Graphics;
+                _page = MenuPage.Settings;
             }
 
             DrawIcon(_iconGear, new Rect(gearRect.x + 10f, gearRect.y + 10f, 24f, 24f), Cream);
@@ -1608,8 +1612,8 @@ namespace ChaosDoom.Runtime
                 new Color(0.09f, 0.035f, 0.010f, 0.94f));
             GUI.Label(new Rect(rect.x + 78f, rect.y + 13f, rect.width - 150f, 56f), "PLAY", _playTitle!);
             string caption = SelectedGameModeId == "mode.ffa"
-                ? "SOLO VS BOTS  /  16P FFA"
-                : "SOLO VS BOTS  /  4v4 TDM";
+                ? "OFFLINE BOTS  /  16P FFA"
+                : "OFFLINE BOTS  /  4v4 TDM";
             GUI.Label(new Rect(rect.x + 80f, rect.y + 72f, rect.width - 150f, 18f), caption, _playCaption!);
             DrawIcon(_iconRight, new Rect(rect.xMax - 48f, rect.y + rect.height * 0.5f - 13f, 26f, 26f),
                 new Color(0.09f, 0.035f, 0.010f, 0.70f));
@@ -1619,27 +1623,21 @@ namespace ChaosDoom.Runtime
         private void DrawNavTiles(Rect rect)
         {
 #if UNITY_WEBGL
-            const int count = 3;
+            const int count = 2;
 #else
-            const int count = 4;
+            const int count = 3;
 #endif
             const float gap = 10f;
             float w = (rect.width - gap * (count - 1)) / count;
             float tx = rect.x;
 
-            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconGamepad, "CONTROLS", "KEYBOARD / TOUCH", ChaosDoomBrand.CyanHot))
+            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconSliders, "SETTINGS", "GRAPHICS / TOUCH / AUDIO", Amber))
             {
-                _page = MenuPage.Controls;
+                _page = MenuPage.Settings;
             }
 
             tx += w + gap;
-            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconSliders, "GRAPHICS", "VISUAL PRESET", Amber))
-            {
-                _page = MenuPage.Graphics;
-            }
-
-            tx += w + gap;
-            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconWifi, "HOTSPOT LAN", "NO INTERNET", Cyan))
+            if (DrawIconTile(new Rect(tx, rect.y, w, rect.height), _iconWifi, "HOTSPOT LAN", "NO INTERNET NEEDED", Cyan))
             {
                 _page = MenuPage.Lan;
             }
@@ -1788,133 +1786,109 @@ namespace ChaosDoom.Runtime
         }
 
         // ------------------------------------------------------------------
-        // Controls page
+        // Unified Settings hub: left category sidebar + content pane.
         // ------------------------------------------------------------------
 
-        private void DrawControls(float viewW, float viewH)
+        private void DrawSettings(float viewW, float viewH)
         {
             GetSubpageContent(viewW, viewH, out float contentX, out float contentY, out float contentW, out float contentH, out _, out _, out _, out _);
 
-            float gap = 20f;
-            float colW = (contentW - gap) * 0.5f;
-            float colH = contentH;
-            DrawControlColumn(new Rect(contentX, contentY, colW, colH), "DESKTOP", "13 BINDINGS", DesktopControls);
-            DrawControlColumn(new Rect(contentX + colW + gap, contentY, colW, colH), "TOUCH", "12 BINDINGS", TouchControlRows);
+            float sideW = Mathf.Clamp(contentW * 0.22f, 176f, 224f);
+            const float gap = 18f;
+            float paneW = contentW - sideW - gap;
+
+            DrawSettingsSidebar(new Rect(contentX, contentY, sideW, contentH));
+            var pane = new Rect(contentX + sideW + gap, contentY, paneW, contentH);
+            switch (_settingsCategory)
+            {
+                case SettingsCategory.Controls:
+                    DrawTouchLayoutPanel(pane);
+                    break;
+                case SettingsCategory.Audio:
+                    DrawAudioPanel(pane);
+                    break;
+                case SettingsCategory.InMatch:
+                    DrawInMatchPanel(pane);
+                    break;
+                default:
+                    DrawGraphicsPanel(pane);
+                    break;
+            }
 
             GUI.Label(new Rect(contentX, contentY + contentH + 12f, contentW, 20f),
-                "ESC  BACK    /    On touch devices the on-screen controls replace the keyboard layout automatically.",
+                "ESC  BACK    /    Changes save automatically and apply immediately    /    " + ChaosDoomBrand.VersionLabel,
                 _footer!);
         }
 
-        private static readonly string[,] DesktopControls =
-        {
-            { "W A S D", "Move" },
-            { "Mouse", "Aim" },
-            { "Left click", "Fire" },
-            { "Space", "Jump" },
-            { "Shift", "Jetpack" },
-            { "Q / E / F", "Ability 1 / 2 / Ultimate" },
-            { "R", "Reload" },
-            { "V / hold V", "Rift Fist light combo / heavy" },
-            { "G (hold)", "Cook grenade, release to throw" },
-            { "C", "Air slam while airborne" },
-            { "Tab / 1 / 2", "Swap primary and sidearm" },
-            { "Enter", "Rematch after the match" },
-            { "Esc", "Pause menu" }
-        };
-
-        private static readonly string[,] TouchControlRows =
-        {
-            { "Left stick", "Move" },
-            { "Drag screen", "Aim" },
-            { "FIRE (both)", "Shoot, hold + drag" },
-            { "JUMP / JET", "Jump / jetpack" },
-            { "RELOAD / SWAP", "Reload / swap weapon" },
-            { "MELEE", "Rift Fist combo (hold = heavy)" },
-            { "GRENADE", "Hold to cook, release to throw" },
-            { "SLAM", "Air slam while airborne" },
-            { "A1 / A2 / ULT", "Abilities and ultimate" },
-            { "MENU", "Pause menu (top-left HUD)" },
-            { "REMATCH", "Shown after the match ends" },
-            { "Orientation", "Landscape only" }
-        };
-
-        private void DrawControlColumn(Rect rect, string title, string countLabel, string[,] rows)
+        private void DrawSettingsSidebar(Rect rect)
         {
             GUI.Box(rect, GUIContent.none, _cardBox!);
+            float x = rect.x + 14f;
+            float y = rect.y + 14f;
+            float w = rect.width - 28f;
 
-            float x = rect.x + 20f;
-            float y = rect.y + 16f;
-            float width = rect.width - 40f;
-            GUI.Label(new Rect(x, y, width - 110f, 22f), title, _subheading!);
-            GUI.Label(new Rect(x + width - 110f, y + 2f, 110f, 18f), countLabel, _hintCyan!);
-            DrawDivider(x, y + 28f, width, _dividerCyan, 0.7f);
+            GUI.Label(new Rect(x, y, w, 18f), "CATEGORIES", _subheadingSmall!);
+            DrawDivider(x, y + 24f, w, _dividerCyan, 0.7f);
 
-            float keyW = Mathf.Min(160f, width * 0.42f);
-            float rowH = 34f;
-            float rowY = y + 40f;
-            Color previous = GUI.color;
-            for (int i = 0; i < rows.GetLength(0); i++)
+            string[] labels = { "GRAPHICS", "CONTROLS", "AUDIO", "IN-MATCH" };
+            string[] subs = { "PRESET / PERFORMANCE", "LAYOUT / BINDINGS", "MASTER / MUSIC / SFX", "FPS / SCREEN / RESET" };
+            float rowY = y + 36f;
+            for (int i = 0; i < labels.Length; i++)
             {
-                if ((i & 1) == 0)
+                bool selected = (int)_settingsCategory == i;
+                var row = new Rect(x, rowY, w, 62f);
+                if (Button(row, GUIContent.none, selected ? _selectedButton! : _button!, SfxKind.UiToggle))
                 {
-                    GUI.color = new Color(1f, 1f, 1f, 0.028f);
-                    GUI.DrawTexture(new Rect(x - 6f, rowY - 2f, width + 12f, rowH - 2f), Texture2D.whiteTexture);
-                    GUI.color = previous;
+                    _settingsCategory = (SettingsCategory)i;
                 }
 
-                GUI.Label(new Rect(x, rowY + 5f, keyW, 22f), rows[i, 0], _key!);
-                GUI.Label(new Rect(x + keyW + 10f, rowY + 5f, width - keyW - 10f, 22f),
-                    Fit(rows[i, 1], _value!, width - keyW - 10f),
-                    _value);
-                rowY += rowH;
+                GUI.Label(new Rect(row.x + 10f, row.y + 10f, row.width - 20f, 20f), labels[i],
+                    selected ? _subheading! : _subheadingSmall!);
+                GUI.Label(new Rect(row.x + 10f, row.y + 34f, row.width - 20f, 16f),
+                    Fit(subs[i], _small!, row.width - 20f), _small!);
+                rowY += 70f;
             }
+
+            GUI.Label(new Rect(x, rect.yMax - 34f, w, 20f), "SAVED ON THIS DEVICE", _eyebrow!);
         }
 
-        // ------------------------------------------------------------------
-        // Graphics page
-        // ------------------------------------------------------------------
-
-        private void DrawGraphics(float viewW, float viewH)
+        private void DrawGraphicsPanel(Rect pane)
         {
-            GetSubpageContent(viewW, viewH, out float contentX, out float contentY, out float contentW, out float contentH, out _, out _, out _, out _);
-
-            const float gap = 16f;
-            float cardW = (contentW - gap * 2f) / 3f;
-            float cardH = 282f;
+            const float gap = 12f;
+            float cardW = (pane.width - gap * 2f) / 3f;
+            float cardH = Mathf.Min(282f, pane.height - 150f);
             GraphicsPreset current = AppSettings.Graphics;
 
             for (int i = 0; i <= (int)GraphicsPreset.High; i++)
             {
                 GraphicsPreset preset = (GraphicsPreset)i;
                 bool selected = preset == current;
-                var rect = new Rect(contentX + i * (cardW + gap), contentY + 2f, cardW, cardH);
+                var rect = new Rect(pane.x + i * (cardW + gap), pane.y + 2f, cardW, cardH);
                 GUI.Box(rect, GUIContent.none, selected ? _cardSelectedBox! : _cardBox!);
 
-                float ix = rect.x + 20f;
-                float iy = rect.y + 18f;
-                float iw = rect.width - 40f;
+                float ix = rect.x + 16f;
+                float iy = rect.y + 14f;
+                float iw = rect.width - 32f;
 
                 Color previous = GUI.color;
                 GUI.color = selected ? Color.white : new Color(1f, 1f, 1f, 0.35f);
                 Texture2D? accentTex = selected ? _cyanSolid : _creamSolid;
                 if (accentTex is not null)
                 {
-                    GUI.DrawTexture(new Rect(ix, iy, 36f, 3f), accentTex);
+                    GUI.DrawTexture(new Rect(ix, iy, 32f, 3f), accentTex);
                 }
-
                 GUI.color = previous;
 
-                GUI.Label(new Rect(ix, iy + 12f, iw, 16f), $"PRESET 0{i + 1}", _eyebrow!);
-                GUI.Label(new Rect(ix, iy + 30f, iw, 42f), AppSettings.DisplayName(preset),
+                GUI.Label(new Rect(ix, iy + 10f, iw, 16f), $"PRESET 0{i + 1}", _eyebrow!);
+                GUI.Label(new Rect(ix, iy + 26f, iw, 38f), AppSettings.DisplayName(preset),
                     selected ? _presetNameSelected! : _presetName!);
 
-                DrawPill(new Rect(ix, iy + 78f, 104f, 24f),
+                DrawPill(new Rect(ix, iy + 72f, 96f, 24f),
                     selected ? "ACTIVE" : "AVAILABLE",
                     selected ? Cyan : Muted,
                     _pillLabel);
 
-                GUI.Label(new Rect(ix, iy + 114f, iw, 88f), AppSettings.Describe(preset), _bodyMutedWrap!);
+                GUI.Label(new Rect(ix, iy + 106f, iw, 88f), AppSettings.Describe(preset), _bodyMutedWrap!);
 
                 string target = preset switch
                 {
@@ -1922,40 +1896,381 @@ namespace ChaosDoom.Runtime
                     GraphicsPreset.Medium => "DEFAULT / MOST DEVICES",
                     _ => "DESKTOPS + FLAGSHIPS"
                 };
-                DrawDivider(ix, rect.y + cardH - 58f, iw, selected ? _dividerCyan : _dividerAmber, 0.7f);
-                GUI.Label(new Rect(ix, rect.y + cardH - 44f, iw, 18f), target, _smallCaps!);
-                GUI.Label(new Rect(ix, rect.y + cardH - 28f, iw, 18f),
-                    selected ? "Selected for this device" : "Tap to apply", _small);
+                DrawDivider(ix, rect.y + cardH - 54f, iw, selected ? _dividerCyan : _dividerAmber, 0.7f);
+                GUI.Label(new Rect(ix, rect.y + cardH - 42f, iw, 18f), target, _smallCaps!);
+                GUI.Label(new Rect(ix, rect.y + cardH - 26f, iw, 18f),
+                    selected ? "Selected for this device" : "Tap to apply", _small!);
 
-                // Invisible hit target drawn last so the whole card is clickable.
                 if (Button(rect, GUIContent.none, _invisibleButton!, SfxKind.UiToggle))
                 {
                     _pendingGraphics = preset;
                 }
             }
 
-            float infoY = contentY + cardH + 18f;
-            float infoH = Mathf.Min(118f, contentH - cardH - 32f);
-            if (infoH > 70f)
+            float infoY = pane.y + cardH + 16f;
+            float infoH = Mathf.Min(118f, pane.y + pane.height - infoY);
+            if (infoH > 64f)
             {
-                var infoRect = new Rect(contentX, infoY, contentW, infoH);
+                var infoRect = new Rect(pane.x, infoY, pane.width, infoH);
                 GUI.Box(infoRect, GUIContent.none, _cardBox!);
                 Color previous = GUI.color;
                 GUI.color = Amber;
-                if (_amberSolid is not null) GUI.DrawTexture(new Rect(infoRect.x + 18f, infoRect.y + 18f, 4f, infoH - 36f), _amberSolid);
+                if (_amberSolid is not null) GUI.DrawTexture(new Rect(infoRect.x + 18f, infoRect.y + 16f, 4f, infoH - 32f), _amberSolid);
                 GUI.color = previous;
 
-                GUI.Label(new Rect(infoRect.x + 34f, infoRect.y + 16f, infoRect.width - 54f, 16f),
+                GUI.Label(new Rect(infoRect.x + 34f, infoRect.y + 14f, infoRect.width - 54f, 16f),
                     "INSTANT APPLY", _eyebrow!);
-                GUI.Label(new Rect(infoRect.x + 34f, infoRect.y + 36f, infoRect.width - 54f, 46f),
+                GUI.Label(new Rect(infoRect.x + 34f, infoRect.y + 34f, infoRect.width - 54f, 46f),
                     "Changing the preset applies immediately and also affects an active match. It only changes visual cost - every player sees the same arena, heroes and weapons.",
                     _bodyMutedWrap!);
-                GUI.Label(new Rect(infoRect.x + 34f, infoRect.y + infoH - 30f, infoRect.width - 54f, 18f),
-                    "Saved automatically and reused on the next launch.", _small);
+                GUI.Label(new Rect(infoRect.x + 34f, infoRect.y + infoH - 28f, infoRect.width - 54f, 18f),
+                    "Saved automatically and reused on the next launch.", _small!);
+            }
+        }
+
+        private static readonly string[,] BindingRows =
+        {
+            { "Move", "W A S D", "Left stick" },
+            { "Aim", "Mouse", "Drag / FIRE + drag" },
+            { "Fire", "Left click", "FIRE (both sides)" },
+            { "Jump / Jetpack", "Space / Shift", "JUMP / JET" },
+            { "Abilities", "Q / E / F", "A1 / A2 / ULT" },
+            { "Reload", "R", "RELOAD" },
+            { "Rift Fist", "V / hold V", "MELEE" },
+            { "Grenade", "G hold, release", "GRENADE hold" },
+            { "Air Slam", "C", "SLAM" },
+            { "Swap weapon", "Tab / 1 / 2", "SWAP" },
+            { "Rematch", "Enter", "REMATCH" },
+            { "Pause / Menu", "Esc", "MENU (top-left)" }
+        };
+
+        private void DrawTouchLayoutPanel(Rect pane)
+        {
+            const float gap = 16f;
+            float leftW = Mathf.Clamp(pane.width * 0.38f, 248f, 330f);
+            float rightW = pane.width - leftW - gap;
+            var leftRect = new Rect(pane.x, pane.y, leftW, pane.height);
+            var rightRect = new Rect(pane.x + leftW + gap, pane.y, rightW, pane.height);
+
+            DrawTouchTuningCard(leftRect);
+            DrawBindingsCard(rightRect);
+        }
+
+        private void DrawTouchTuningCard(Rect rect)
+        {
+            GUI.Box(rect, GUIContent.none, _cardBox!);
+            float x = rect.x + 16f;
+            float y = rect.y + 14f;
+            float w = rect.width - 32f;
+
+            GUI.Label(new Rect(x, y, w - 80f, 18f), "TOUCH CONTROLS", _subheading!);
+            GUI.Label(new Rect(x + w - 80f, y + 2f, 80f, 16f), "LIVE", _hintCyan!);
+            DrawDivider(x, y + 26f, w, _dividerCyan, 0.7f);
+            float rowY = y + 38f;
+
+            int sensitivityStep = DrawStepperRow(new Rect(x, rowY, w, 72f), "LOOK SENSITIVITY",
+                $"{AppSettings.AimSensitivity:0.0}x", "Touch drag and mouse look speed.");
+            if (sensitivityStep != 0)
+            {
+                AppSettings.AimSensitivity = Mathf.Clamp(
+                    AppSettings.AimSensitivity + sensitivityStep * 0.1f,
+                    AppSettings.MinAimSensitivity,
+                    AppSettings.MaxAimSensitivity);
+            }
+            rowY += 74f;
+
+            int scaleStep = DrawStepperRow(new Rect(x, rowY, w, 72f), "BUTTON SIZE",
+                $"{Mathf.RoundToInt(AppSettings.TouchButtonScale * 100f)}%", "Scales every on-screen button.");
+            if (scaleStep != 0)
+            {
+                AppSettings.TouchButtonScale = Mathf.Clamp(
+                    AppSettings.TouchButtonScale + scaleStep * 0.05f,
+                    AppSettings.MinTouchButtonScale,
+                    AppSettings.MaxTouchButtonScale);
+            }
+            rowY += 74f;
+
+            int opacityStep = DrawStepperRow(new Rect(x, rowY, w, 72f), "BUTTON OPACITY",
+                $"{Mathf.RoundToInt(AppSettings.TouchButtonOpacity * 100f)}%", "Lower keeps more of the arena visible.");
+            if (opacityStep != 0)
+            {
+                AppSettings.TouchButtonOpacity = Mathf.Clamp(
+                    AppSettings.TouchButtonOpacity + opacityStep * 0.1f,
+                    AppSettings.MinTouchButtonOpacity,
+                    AppSettings.MaxTouchButtonOpacity);
+            }
+            rowY += 74f;
+
+            GUI.Label(new Rect(x, rowY, w, 16f), "HANDEDNESS", _subheadingSmall!);
+            float btnW = (w - 8f) * 0.5f;
+            bool left = AppSettings.LeftHanded;
+            if (Button(new Rect(x, rowY + 22f, btnW, 36f), "RIGHT-HAND", left ? _buttonSmall! : _selectedButtonSmall!, SfxKind.UiToggle))
+            {
+                AppSettings.LeftHanded = false;
+            }
+            if (Button(new Rect(x + btnW + 8f, rowY + 22f, btnW, 36f), "LEFT-HAND", left ? _selectedButtonSmall! : _buttonSmall!, SfxKind.UiToggle))
+            {
+                AppSettings.LeftHanded = true;
+            }
+            rowY += 70f;
+
+            float noteH = rect.yMax - 14f - rowY;
+            if (noteH > 64f)
+            {
+                DrawDivider(x, rowY, w, _dividerAmber, 0.6f);
+                GUI.Label(new Rect(x, rowY + 8f, w, 16f), "LIVE LAYOUT PREVIEW", _eyebrow!);
+                float previewH = Mathf.Clamp(noteH - 34f, 54f, 88f);
+                float previewW = Mathf.Min(w * 0.62f, previewH * 16f / 9f);
+                var previewRect = new Rect(x, rowY + 28f, previewW, previewH);
+                DrawTouchLayoutPreview(previewRect);
+                float captionX = previewRect.xMax + 10f;
+                float captionW = x + w - captionX;
+                if (captionW > 48f)
+                {
+                    GUI.Label(new Rect(captionX, previewRect.y + 2f, captionW, previewH - 4f),
+                        "Mirrors live with hand, size and opacity settings.",
+                        _bodyMutedWrap!);
+                }
+            }
+        }
+
+        private void DrawTouchLayoutPreview(Rect rect)
+        {
+            if (rect.width < 24f || rect.height < 16f) return;
+
+            Color previous = GUI.color;
+            GUI.color = new Color(0.02f, 0.04f, 0.06f, 0.86f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            bool left = AppSettings.LeftHanded;
+            float opacity = AppSettings.TouchButtonOpacity;
+            float pixelRatio = rect.height / TouchControls.LogicalHeight;
+
+            float MapX(float nx) => left ? 1f - nx : nx;
+            float X(float nx) => rect.x + MapX(nx) * rect.width;
+            float Y(float ny) => rect.yMax - ny * rect.height;
+
+            if (_dotTex is not null)
+            {
+                // Movement stick (ring + inner nub).
+                float stickR = 118f * pixelRatio;
+                float sx = X(0.11f);
+                float sy = Y(0.175f);
+                GUI.color = new Color(1f, 1f, 1f, 0.10f * opacity);
+                GUI.DrawTexture(new Rect(sx - stickR, sy - stickR, stickR * 2f, stickR * 2f), _dotTex);
+                GUI.color = new Color(1f, 1f, 1f, 0.42f * opacity);
+                GUI.DrawTexture(new Rect(sx - stickR, sy - stickR, stickR * 2f, stickR * 2f), _dotTex);
+                float innerR = stickR * 0.78f;
+                GUI.color = new Color(0.02f, 0.04f, 0.06f, 0.95f);
+                GUI.DrawTexture(new Rect(sx - innerR, sy - innerR, innerR * 2f, innerR * 2f), _dotTex);
+                float nubR = 48f * pixelRatio;
+                GUI.color = new Color(1f, 1f, 1f, 0.52f * opacity);
+                GUI.DrawTexture(new Rect(sx - nubR, sy - nubR, nubR * 2f, nubR * 2f), _dotTex);
+
+                // Action cluster from the wide (18:9+) layout; mirrored when left-handed.
+                DrawPreviewButton(rect, 0.935f, 0.135f, 84f, new Color(1f, 0.42f, 0.16f));
+                DrawPreviewButton(rect, 0.11f, 0.44f, 60f, new Color(1f, 0.42f, 0.16f));
+                DrawPreviewButton(rect, 0.950f, 0.345f, 56f, new Color(0.30f, 0.55f, 0.95f));
+                DrawPreviewButton(rect, 0.960f, 0.530f, 56f, new Color(0.30f, 0.75f, 0.80f));
+                DrawPreviewButton(rect, 0.615f, 0.125f, 46f, new Color(0.55f, 0.55f, 0.60f));
+                DrawPreviewButton(rect, 0.830f, 0.125f, 50f, new Color(0.82f, 0.74f, 0.52f));
+                DrawPreviewButton(rect, 0.300f, 0.160f, 54f, new Color(0.35f, 0.80f, 0.62f));
+                DrawPreviewButton(rect, 0.500f, 0.400f, 52f, new Color(0.95f, 0.52f, 0.22f));
+                DrawPreviewButton(rect, 0.470f, 0.620f, 46f, new Color(0.92f, 0.36f, 0.62f));
+                DrawPreviewButton(rect, 0.705f, 0.205f, 54f, new Color(0.95f, 0.78f, 0.25f));
+                DrawPreviewButton(rect, 0.755f, 0.415f, 54f, new Color(0.75f, 0.45f, 0.95f));
+                DrawPreviewButton(rect, 0.845f, 0.575f, 60f, new Color(1f, 0.25f, 0.35f));
             }
 
-            GUI.Label(new Rect(contentX, contentY + contentH + 12f, contentW, 20f),
-                "ESC  BACK    /    Changes save for the next launch", _footer!);
+            GUI.color = previous;
+        }
+
+        private void DrawPreviewButton(Rect rect, float nx, float ny, float logicalRadius, Color tint)
+        {
+            bool left = AppSettings.LeftHanded;
+            float scale = AppSettings.TouchButtonScale;
+            float opacity = AppSettings.TouchButtonOpacity;
+            float pixelRatio = rect.height / TouchControls.LogicalHeight;
+            if (left) nx = 1f - nx;
+
+            float x = rect.x + nx * rect.width;
+            float y = rect.yMax - ny * rect.height;
+            float r = logicalRadius * pixelRatio * scale;
+            GUI.color = new Color(tint.r, tint.g, tint.b, 0.62f * opacity);
+            GUI.DrawTexture(new Rect(x - r, y - r, r * 2f, r * 2f), _dotTex!);
+        }
+
+        private int DrawStepperRow(Rect rect, string label, string value, string sub)
+        {
+            GUI.Label(new Rect(rect.x, rect.y, rect.width, 16f), label, _subheadingSmall!);
+            var minusRect = new Rect(rect.x, rect.y + 22f, 44f, 34f);
+            var plusRect = new Rect(rect.xMax - 44f, rect.y + 22f, 44f, 34f);
+            var valueRect = new Rect(rect.x + 48f, rect.y + 22f, rect.width - 96f, 34f);
+            int step = 0;
+            if (Button(minusRect, "-", _buttonSmall!, SfxKind.UiToggle)) step = -1;
+            GUI.Label(valueRect, value, _centerValue!);
+            if (Button(plusRect, "+", _buttonSmall!, SfxKind.UiToggle)) step = 1;
+            GUI.Label(new Rect(rect.x, rect.y + 56f, rect.width, 14f), Fit(sub, _small!, rect.width), _small!);
+            return step;
+        }
+
+        private void DrawBindingsCard(Rect rect)
+        {
+            GUI.Box(rect, GUIContent.none, _cardBox!);
+            float x = rect.x + 16f;
+            float y = rect.y + 14f;
+            float w = rect.width - 32f;
+
+            GUI.Label(new Rect(x, y, w - 130f, 18f), "CONTROLS & BINDINGS", _subheading!);
+            GUI.Label(new Rect(x + w - 130f, y + 2f, 130f, 16f), "DESKTOP  /  TOUCH", _hintCyan!);
+            DrawDivider(x, y + 26f, w, _dividerCyan, 0.7f);
+
+            float actionW = w * 0.28f;
+            float desktopW = w * 0.36f;
+            float touchX = x + actionW + desktopW + 10f;
+            float touchW = w - actionW - desktopW - 10f;
+            float headerY = y + 34f;
+            GUI.Label(new Rect(x, headerY, actionW, 16f), "ACTION", _smallCaps!);
+            GUI.Label(new Rect(x + actionW + 4f, headerY, desktopW, 16f), "KEYBOARD + MOUSE", _smallCaps!);
+            GUI.Label(new Rect(touchX, headerY, touchW, 16f), "TOUCH", _smallCaps!);
+
+            float rowH = 27f;
+            float rowY = headerY + 22f;
+            Color previous = GUI.color;
+            for (int i = 0; i < BindingRows.GetLength(0); i++)
+            {
+                if ((i & 1) == 0)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, 0.028f);
+                    GUI.DrawTexture(new Rect(x - 6f, rowY - 1f, w + 12f, rowH - 2f), Texture2D.whiteTexture);
+                    GUI.color = previous;
+                }
+
+                GUI.Label(new Rect(x, rowY + 3f, actionW, 20f),
+                    Fit(BindingRows[i, 0], _value!, actionW - 4f), _value!);
+                GUI.Label(new Rect(x + actionW + 4f, rowY + 3f, desktopW - 6f, 20f),
+                    Fit(BindingRows[i, 1], _key!, desktopW - 6f), _key!);
+                GUI.Label(new Rect(touchX, rowY + 3f, touchW, 20f),
+                    Fit(BindingRows[i, 2], _bodyMuted!, touchW), _bodyMuted!);
+                rowY += rowH;
+            }
+
+            GUI.Label(new Rect(x, rect.yMax - 32f, w, 18f),
+                Fit("Touch controls replace the keyboard layout automatically on phones and tablets.", _small!, w),
+                _small!);
+        }
+
+        private void DrawAudioPanel(Rect rect)
+        {
+            float cardW = Mathf.Min(rect.width, 760f);
+            var card = new Rect(rect.x, rect.y, cardW, Mathf.Min(rect.height, 392f));
+            GUI.Box(card, GUIContent.none, _cardBox!);
+            float x = card.x + 18f;
+            float y = card.y + 16f;
+            float w = card.width - 36f;
+
+            GUI.Label(new Rect(x, y, w - 140f, 18f), "AUDIO", _subheading!);
+            GUI.Label(new Rect(x + w - 140f, y + 2f, 140f, 16f), "APPLIES IMMEDIATELY", _hintCyan!);
+            DrawDivider(x, y + 26f, w, _dividerCyan, 0.7f);
+            float rowY = y + 38f;
+
+            int master = DrawVolumeRow(new Rect(x, rowY, w, 92f), "MASTER VOLUME", "Overall gain for music and effects.", AppSettings.MasterVolume);
+            if (master >= 0) AppSettings.MasterVolume = master / 100f;
+            rowY += 96f;
+
+            int music = DrawVolumeRow(new Rect(x, rowY, w, 92f), "MUSIC", "Menu music bed.", AppSettings.MusicVolume);
+            if (music >= 0) AppSettings.MusicVolume = music / 100f;
+            rowY += 96f;
+
+            int sfx = DrawVolumeRow(new Rect(x, rowY, w, 92f), "SOUND EFFECTS", "Weapons, abilities, footsteps and UI blips.", AppSettings.SfxVolume);
+            if (sfx >= 0) AppSettings.SfxVolume = sfx / 100f;
+
+            float actionsY = card.yMax - 58f;
+            // The button helper plays the success blip itself at the current
+            // master/SFX volume, so it doubles as the level preview.
+            _ = Button(new Rect(x, actionsY, 184f, 38f), "TEST SOUND", _buttonSmall!, SfxKind.UiSuccess);
+
+            GUI.Label(new Rect(x + 200f, actionsY + 8f, w - 200f, 20f),
+                "Volume changes affect the active menu loop and in-match audio.", _small!);
+        }
+
+        private int DrawVolumeRow(Rect rect, string label, string sub, float value)
+        {
+            int currentPercent = Mathf.Clamp(Mathf.RoundToInt(value * 100f), 0, 100);
+            GUI.Label(new Rect(rect.x, rect.y, rect.width - 100f, 16f), label, _subheadingSmall!);
+            GUI.Label(new Rect(rect.x + rect.width - 100f, rect.y + 1f, 100f, 16f),
+                $"{currentPercent}%", _hintCyan!);
+
+            int[] steps = { 0, 25, 50, 75, 100 };
+            const float gap = 8f;
+            float bw = (rect.width - gap * (steps.Length - 1)) / steps.Length;
+            int chosen = -1;
+            for (int i = 0; i < steps.Length; i++)
+            {
+                bool selected = currentPercent == steps[i];
+                var btn = new Rect(rect.x + i * (bw + gap), rect.y + 24f, bw, 36f);
+                if (Button(btn, $"{steps[i]}%", selected ? _selectedButtonSmall! : _buttonSmall!, SfxKind.UiToggle))
+                {
+                    chosen = steps[i];
+                }
+            }
+
+            GUI.Label(new Rect(rect.x, rect.y + 66f, rect.width, 14f), Fit(sub, _small!, rect.width), _small!);
+            return chosen;
+        }
+
+        private void DrawInMatchPanel(Rect rect)
+        {
+            float cardW = Mathf.Min(rect.width, 760f);
+            var card = new Rect(rect.x, rect.y, cardW, 264f);
+            GUI.Box(card, GUIContent.none, _cardBox!);
+            float x = card.x + 18f;
+            float y = card.y + 16f;
+            float w = card.width - 36f;
+
+            GUI.Label(new Rect(x, y, w - 140f, 18f), "IN-MATCH", _subheading!);
+            GUI.Label(new Rect(x + w - 140f, y + 2f, 140f, 16f), "SOLO + LAN", _hintCyan!);
+            DrawDivider(x, y + 26f, w, _dividerCyan, 0.7f);
+
+            DrawToggleRow(new Rect(x, y + 42f, w, 86f), "SHOW FPS",
+                "Draws a small frame-rate counter in the corner during matches.",
+                AppSettings.ShowFps, value => AppSettings.ShowFps = value);
+            DrawToggleRow(new Rect(x, y + 138f, w, 86f), "KEEP SCREEN AWAKE",
+                "Prevents the display from sleeping during solo and LAN matches.",
+                AppSettings.KeepAwake, value => AppSettings.KeepAwake = value);
+
+            var resetCard = new Rect(rect.x, card.yMax + 16f, cardW, Mathf.Max(96f, rect.yMax - (card.yMax + 16f)));
+            GUI.Box(resetCard, GUIContent.none, _cardBox!);
+            float rx = resetCard.x + 18f;
+            float ry = resetCard.y + 14f;
+            float rw = resetCard.width - 36f;
+            GUI.Label(new Rect(rx, ry, rw, 16f), "RESTORE DEFAULTS", _eyebrow!);
+            GUI.Label(new Rect(rx, ry + 22f, rw - 190f, 42f),
+                "Resets graphics, audio, touch layout and in-match options on this device. Menu selections and LAN host history are kept.",
+                _bodyMutedWrap!);
+            if (Button(new Rect(resetCard.xMax - 190f, resetCard.y + 22f, 172f, 42f),
+                    "RESTORE", _buttonSmall!, SfxKind.UiToggle))
+            {
+                _pendingGraphics = GraphicsPreset.Medium;
+                AppSettings.ResetToDefaults();
+            }
+        }
+
+        private void DrawToggleRow(Rect rect, string label, string sub, bool current, Action<bool> apply)
+        {
+            GUI.Label(new Rect(rect.x, rect.y, rect.width - 170f, 16f), label, _subheadingSmall!);
+            float bw = 78f;
+            float bx = rect.xMax - bw * 2f - 8f;
+            if (Button(new Rect(bx, rect.y - 2f, bw, 34f), "OFF", current ? _buttonSmall! : _selectedButtonSmall!, SfxKind.UiToggle))
+            {
+                apply(false);
+            }
+            if (Button(new Rect(bx + bw + 8f, rect.y - 2f, bw, 34f), "ON", current ? _selectedButtonSmall! : _buttonSmall!, SfxKind.UiToggle))
+            {
+                apply(true);
+            }
+            GUI.Label(new Rect(rect.x, rect.y + 36f, rect.width, 34f), sub, _bodyMutedWrap!);
         }
 
         // ------------------------------------------------------------------

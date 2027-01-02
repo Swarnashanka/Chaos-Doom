@@ -1,7 +1,7 @@
 # Validation Report
 
-**Date:** 2027-01-01
-**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), **P0-5** (networked match flow, failure UX, rematch, host lobby), **P1-1** (Android release build hardening), and the build/runtime verification passes.
+**Date:** 2027-01-02
+**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), **P0-5** (networked match flow, failure UX, rematch, host lobby), **P1-1** (Android release build hardening), and the build/runtime verification passes. **2027-01-02 P2-2 slice:** persistent player settings, unified Settings hub, touch layout preview/handedness/scaling/opacity, audio volume wiring, aim sensitivity, pause-menu SETTINGS, optional FPS overlay and Keep Screen Awake, tests and Android rebuilds. Remaining P2-2 scope (controller/rebinding, invert look, colorblind/contrast/text size, safe-area, localization, Show Ping) is tracked in `POST_MVP_PRODUCTION_ROADMAP.md`.
 **Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`. Build/device facts are dated; see the P1-1 sections for the latest fresh release build and device limits.
 
 ---
@@ -194,6 +194,23 @@ All runs used two separate `game/Builds/Windows/ChaosDoom.exe` processes with `-
 
 ---
 
+### 2.8 P2-2 settings/accessibility slice (2027-01-02)
+
+Commands (Unity batchmode, Windows PowerShell):
+```powershell
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -projectPath "C:\My Projects\Chaos Doom\game" -runTests -testPlatform EditMode -testResults "C:\Users\swarn\AppData\Local\Temp\opencode\editmode-p22-final.xml" -logFile "C:\Users\swarn\AppData\Local\Temp\opencode\editmode-p22-final.log"
+& "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe" -batchmode -nographics -projectPath "C:\My Projects\Chaos Doom\game" -runTests -testPlatform PlayMode -testResults "C:\Users\swarn\AppData\Local\Temp\opencode\playmode-p22-final.xml" -logFile "C:\Users\swarn\AppData\Local\Temp\opencode\playmode-p22-final.log"
+dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj --nologo --verbosity minimal
+```
+Results:
+- **EditMode:** exit 0, `result=Passed total=47 passed=47 failed=0 skipped=0` (5 new `AppSettingsTests`: defaults, range clamping, PlayerPrefs persistence/reload, reset-to-defaults, out-of-range persisted values clamped on load; tests snapshot/restore PlayerPrefs, quality settings and `Screen.sleepTimeout`).
+- **PlayMode:** exit 0, `result=Passed total=29 passed=26 failed=0 skipped=3` (the 3 skips are the pre-existing `[Explicit]` Fusion cloud tests). 4 new `TouchSettingsPlayModeTests` passed: left-handed mirroring of stick and FIRE, button-scale radius + clamp, drag look sensitivity scaling (yaw/pitch), mirrored stick input zone. All prior 22 LAN/bootstrap tests still passed.
+- **Core .NET:** `Passed! - Failed: 0, Passed: 437, Skipped: 0, Total: 437` (no core files changed in this slice).
+- **Signed Android release builds (temporary local test key outside repo, restored after build):**
+  - APK: `game/Builds/Android/ChaosDoom.apk`, 101,958,289 bytes (97.24 MiB), 2027-01-02 07:00:58, SHA-256 `0B4B9C356E98CB7E433B8AE2DB0E040493699BEACD2E4234A44B432F987D796D`; `Build Finished, Result: Success`; `apksigner verify --min-sdk-version 26` -> `Verifies`, v2 scheme true, 1 signer; `zipalign -c 4` -> exit 0; `aapt2 dump badging` -> `com.chaosdoom.game` version 0.1.0 (code 1), minSdk 26, targetSdk 36, LAN permissions present.
+  - AAB: `game/Builds/Android/ChaosDoom.aab`, 102,311,928 bytes (97.57 MiB), 2027-01-02 07:04:29, SHA-256 `A2B3AF0590CBAD51EA02818ABB5798F534962DF0656EBB7D87732C67B4DBA525`; `Build Finished, Result: Success`. AAB bundletool validation was not re-run for this pass.
+- **Not run / UNVERIFIED after P2-2:** no device install or on-device UI/persistence/audio/touch/FPS smoke (attached ZTE Z2352N `320545251032` reported `unauthorized` after reconnect and could not be approved unattended); no Settings hub screenshot or manual visual review; no Windows/WebGL rebuild (WebGL `docs/play/` remains the 2026-12-31 offline-only artifact); no controller test; no two-phone hotspot LAN test.
+
 ## 3. Code changes in this pass
 
 ### 3.1 P0-1 — network session teardown / return-to-menu
@@ -310,6 +327,27 @@ All runs used two separate `game/Builds/Windows/ChaosDoom.exe` processes with `-
 
 ---
 
+### 3.7 P2-2 - settings/accessibility slice (2027-01-02)
+
+| File | Change |
+|---|---|
+| `game/Assets/_Project/Scripts/Runtime/AppSettings.cs` | Added persisted keys/constants/properties for master/music/SFX volume, aim sensitivity (0.4-2.5x), touch button scale (0.75-1.35) and opacity (0.4-1.0), left-handed layout, Show FPS and Keep Screen Awake; clamping, `EnsureLoaded`/`ReloadFromPlayerPrefs`, sleep-policy application, `ResetToDefaults` restoring graphics too; `Initialize` loads prefs and applies sleep policy. |
+| `game/Assets/_Project/Scripts/Runtime/ProceduralSfx.cs` | Loop voices store `Kind` and `BaseTarget`; loop targets and one-shot gains apply `MasterVolume` x (`MusicVolume` for menu music, `SfxVolume` for everything else); target updates live when settings change; `StopLoop` clears `BaseTarget`. |
+| `game/Assets/_Project/Scripts/Runtime/TouchControls.cs` | Layout scales every button (and rematch radius) by `TouchButtonScale`, mirrors all buttons/stick home horizontally for `LeftHanded`, re-layouts when scale/handedness changes, mirrors the movement stick input zone to the right edge in left-handed mode, scales drag look by `AimSensitivity`, and multiplies stick/button draw opacity by `TouchButtonOpacity`. |
+| `game/Assets/_Project/Scripts/Runtime/MainMenuBootstrap.cs` | Replaced separate Controls/Graphics pages with one Settings hub (`MenuPage.Settings`, categories Graphics / Controls / Audio / In-Match): graphics preset cards, touch tuning steppers + handedness segmented control + live touch layout preview, desktop/touch bindings table, audio volume steps + TEST SOUND, Show FPS/Keep Awake toggles, RESTORE DEFAULTS; main nav reduced to SETTINGS / HOTSPOT LAN / QUIT; gear and Escape navigation updated; offline caption says OFFLINE BOTS. |
+| `game/Assets/_Project/Scripts/Runtime/MatchBootstrap.cs` | Added pause-menu SETTINGS panel (graphics preset via deferred apply, sensitivity, button size/opacity, left-handed, Show FPS, BACK; Escape backs out one level); mouse look scaled by `AimSensitivity`; smoothed unscaled FPS counter drawn when Show FPS is on; `_pauseSettings` reset on pause/restart. |
+| `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs` | Mouse look in LAN/Fusion session scaled by `AimSensitivity`; smoothed FPS counter drawn in the networked OnGUI HUD when Show FPS is on (no ping measurement exists; Show Ping deferred). |
+| `game/Assets/_Project/Tests/EditMode/AppSettingsTests.cs` (+ `.meta`) | 5 EditMode tests for defaults, clamping, PlayerPrefs persistence/reload, reset-to-defaults and out-of-range load clamping; snapshots/restores all quality fields and sleep timeout. |
+| `game/Assets/_Project/Tests/PlayMode/TouchSettingsPlayModeTests.cs` (+ `.meta`) | 4 PlayMode tests for left-handed mirroring, button scaling + clamp, look sensitivity scaling and mirrored stick zone; snapshots/restores AppSettings. |
+| `README.md`, `docs/POST_MVP_PRODUCTION_ROADMAP.md`, `docs/VALIDATION_REPORT.md` | Documented the settings keys/ranges/behavior, UI changes, P2-2 partial status, test/build results and remaining UNVERIFIED items. |
+
+**P2-2 review notes**
+- `Show Ping` was intentionally deferred rather than faked: neither the LAN transport nor the Fusion session computes RTT, and no ping UI exists.
+- Pause SETTINGS are available in offline matches; LAN/Fusion sessions show the networked overlay and apply sensitivity/FPS settings, but do not have an in-session pause menu. Graphics changes are queued in `_pendingPauseGraphics` and applied in `Update`; main-menu graphics changes use the existing `_pendingGraphics` pattern.
+- Audio volume changes re-target active loops in the next `ProceduralSfx.Update`; one-shots use the current master/SFX gain at play time. Settings persistence uses `PlayerPrefs.Save()` on each change.
+- `MatchBootstrap` pause panel intentionally shows only the core fields listed above; Keep Awake and Restore Defaults live in the main Settings hub. No changes were made to `packages/com.chaosdoom.core`.
+- Modified/new C# files normalized to LF; new test files received Unity-generated `.meta` files; `game/ProjectSettings/ProjectSettings.asset` and `QualitySettings.asset` changes from test/build runs were reverted before commit.
+
 ## 4. What is NOT verified (explicit gaps)
 
 | Item | Status |
@@ -330,7 +368,11 @@ All runs used two separate `game/Builds/Windows/ChaosDoom.exe` processes with `-
 | Store signing/AAB/privacy review | **Build-side VERIFIED (P1-1)** - APK/AAB signed with temporary local release test key outside repo, credentials required and restored, R8 minify + stripping, `allowBackup=false`, `usesCleartextTraffic=false`, no `debuggable` manifest flag, adaptive icon/splash; **production upload key and Play Console upload UNVERIFIED** |
 | Content catalog smoke on device | **VERIFIED on ZTE Z2352N (Android 13/API 33), 2027-01-01** - final signed release APK installed and launched; all 7 JSON catalogs load from APK `assets/Data/` and drive main menu hero card + match setup (Rook, TDM 4v4, Riftyard) and offline match; 0 catalog/JSON errors in logcat |
 | On-device performance/FPS/thermal/memory | **FPS/thermal UNVERIFIED (P1-2)**; one device memory snapshot after offline match: TOTAL PSS 618,786 KB, TOTAL RSS 733,444 KB, GL mtrack 317,100 KB (not a benchmark). P1-1 APK size measured at 101,945,337 bytes |
-| Core `dotnet test` after final edits | **VERIFIED - 437 passed, 0 failed, 0 skipped** (182 ms re-run after P1-1, 2027-01-01) |
+| P2-2 persistent settings API (`AppSettings`) | **VERIFIED in EditMode tests** - defaults, clamping, PlayerPrefs persistence/reload, out-of-range load clamping, reset-to-defaults (47/47 EditMode); **UNVERIFIED on device** (no relaunch persistence check) |
+| P2-2 touch layout/sensitivity wiring | **VERIFIED in PlayMode tests** - left-handed mirroring, button scaling/clamp, drag sensitivity scaling, mirrored stick zone (PlayMode 26 passed / 0 failed / 3 skipped); **UNVERIFIED on device** (visual layout/feel) |
+| P2-2 audio/FPS/Keep Awake wiring | **Code-reviewed + compile-verified; settings values tested**; no automated audio gain test, no visual Settings hub/pause panel screenshot review, no device FPS/overlay/audio/Keep Awake check - **UNVERIFIED on device** |
+| P2-2 Android APK/AAB builds | **Build-side VERIFIED (2027-01-02)** - APK 101,958,289 bytes SHA-256 `0B4B9C35...D796D` (v2 signed, zipaligned, aapt2 checked); AAB 102,311,928 bytes SHA-256 `A2B3AF05...A525`; **device install/launch UNVERIFIED** (device unauthorized) |
+| Core `dotnet test` after final edits | **VERIFIED - 437 passed, 0 failed, 0 skipped** (927 ms re-run after P2-2, 2027-01-02; no core files changed) |
 
 ---
 
@@ -392,3 +434,13 @@ All runs used two separate `game/Builds/Windows/ChaosDoom.exe` processes with `-
 - `adb devices -l` -> device `320545251032` (`ZTE Z2352N`, Android 13/API 33) became `device` (authorized); uninstalled an earlier test-key install (different cert), installed the final signed release APK (`adb install`, success; final build reinstalled with `adb install -r`, success). Cold launch `am start -W` -> `TotalTime 600 ms` (first), `438 ms` after the collider rebuild, later relaunch `228 ms`; landscape 2400x1080. On-device smoke: main menu rendered (Rook hero card, recruit/XP bar, TDM 4v4 / FFA 16P / TIME 5:00, PLAY); touch opened the HOTSPOT LAN page (TDM/FFA, hero, duration, session name, host IP/join field, SCAN LAN, TCP 47800 / UDP 47801, HOST HOTSPOT / JOIN HOTSPOT); touch on PLAY launched an offline TDM match rendering the arena and touch HUD (FIRE/JET/JUMP/ULT/A1/A2/SLAM/GRENADE/RELOAD/SWAP/MELEE, HEALTH 280/280, FUEL 100/100, MENU/SCORE). Pre-fix logcat showed 27x `SphereCollider` + 14x `CapsuleCollider` `Can't add component because class ... doesn't exist!` from `GameObject.CreatePrimitive`; after the `link.xml` fix logcat had 0 missing-component/stripping errors, only the non-fatal Unity `ClassNotFoundException: com.google.android.play.core.assetpacks.AssetPackManager` probe and a non-fatal legacy `PlayFab login failed` warning. Memory after offline match: TOTAL PSS 618,786 KB / TOTAL RSS 733,444 KB / GL mtrack 317,100 KB. Screenshots/logs under `Temp\opencode\android-device-p11` (not repo).
 - Remaining **UNVERIFIED**: two-phone hotspot LAN, in-match touch movement/look/fire feel, networked overlay visuals on device, min-spec Android 8/API 26 device, on-device FPS/thermal/battery, production upload key/Play Console upload (sections 2.7 and 4).
 - Artifacts under `game/Builds/Android/` and logs `unity-android-p11-*.log` / `unity-android-configure.log` are gitignored; test keystore stays under `Temp\opencode\android-signing` (not repo).
+
+**P2-2 commands/results (2027-01-02, working tree on top of `f668902`):**
+- `dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj --nologo --verbosity minimal` -> **Passed! Failed: 0, Passed: 437, Skipped: 0, Total: 437** (927 ms).
+- First P2-2 EditMode run -> 47/47 passed; first PlayMode run -> 23 passed / 3 failed / 3 skipped; `TouchSettingsPlayModeTests` reflection lookup used `BindingFlags.NonPublic` only and missed public `TouchButton` fields (`X`); fixed `GetField`/`SetField` to include `BindingFlags.Public`. A subsequent quality-snapshot test-side gap (restoring only shadows/AA/mip/pixel-lights) was fixed to restore all fields set by `GraphicsQuality.Apply` (shadow resolution/distance/cascades, LOD bias, anisotropic filtering, reflection probes, vSync, targetFrameRate).
+- Final Unity EditMode run (`editmode-p22-final.xml`) -> **result=Passed total=47 passed=47 failed=0 skipped=0**.
+- Final Unity PlayMode run (`playmode-p22-final.xml`) -> **result=Passed total=29 passed=26 failed=0 skipped=3** (3 pre-existing explicit Fusion cloud skips).
+- Signed Android final builds with temporary key outside repo (test key path/password not committed): APK `BuildAndroid` -> exit 0, `Build Finished, Result: Success`, 101,958,289 bytes, SHA-256 `0B4B9C356E98CB7E433B8AE2DB0E040493699BEACD2E4234A44B432F987D796D`; AAB `BuildAndroidAppBundle` -> exit 0, `Build Finished, Result: Success`, 102,311,928 bytes, SHA-256 `A2B3AF0590CBAD51EA02818ABB5798F534962DF0656EBB7D87732C67B4DBA525`. An earlier P2-2 APK/AAB attempt was cancelled before completion so the final artifacts were rebuilt from the final source state before commit.
+- APK checks: `apksigner verify --verbose --min-sdk-version 26` -> `Verifies`, v2 true, 1 signer; `zipalign -c 4` -> exit 0; `aapt2 dump badging` -> `com.chaosdoom.game` 0.1.0 (1), minSdk 26, targetSdk 36, LAN permissions.
+- `adb devices -l` before device smoke -> `320545251032 unauthorized`; no on-device install/smoke was possible. Device artifacts/logs remain under `Temp\opencode\`; repo artifacts `game/Builds/Android/` are gitignored.
+- `git diff --check` and line-ending review performed; test/build-edited project settings reverted before commit.

@@ -16,7 +16,43 @@ namespace ChaosDoom.Runtime
     public static class AppSettings
     {
         private const string GraphicsPresetKey = "chaos.graphicsPreset";
+        private const string MasterVolumeKey = "chaos.audio.master";
+        private const string MusicVolumeKey = "chaos.audio.music";
+        private const string SfxVolumeKey = "chaos.audio.sfx";
+        private const string AimSensitivityKey = "chaos.controls.aimSensitivity";
+        private const string TouchButtonScaleKey = "chaos.controls.buttonScale";
+        private const string TouchButtonOpacityKey = "chaos.controls.buttonOpacity";
+        private const string LeftHandedKey = "chaos.controls.leftHanded";
+        private const string ShowFpsKey = "chaos.hud.showFps";
+        private const string KeepAwakeKey = "chaos.hud.keepAwake";
+
+        public const float MinAimSensitivity = 0.4f;
+        public const float MaxAimSensitivity = 2.5f;
+        public const float DefaultAimSensitivity = 1f;
+        public const float MinTouchButtonScale = 0.75f;
+        public const float MaxTouchButtonScale = 1.35f;
+        public const float DefaultTouchButtonScale = 1f;
+        public const float MinTouchButtonOpacity = 0.4f;
+        public const float MaxTouchButtonOpacity = 1f;
+        public const float DefaultTouchButtonOpacity = 1f;
+        public const float DefaultMasterVolume = 1f;
+        public const float DefaultMusicVolume = 1f;
+        public const float DefaultSfxVolume = 1f;
+        public const bool DefaultLeftHanded = false;
+        public const bool DefaultShowFps = false;
+        public const bool DefaultKeepAwake = true;
+
         private static bool _initialized;
+        private static bool _prefsLoaded;
+        private static float _masterVolume = DefaultMasterVolume;
+        private static float _musicVolume = DefaultMusicVolume;
+        private static float _sfxVolume = DefaultSfxVolume;
+        private static float _aimSensitivity = DefaultAimSensitivity;
+        private static float _touchButtonScale = DefaultTouchButtonScale;
+        private static float _touchButtonOpacity = DefaultTouchButtonOpacity;
+        private static bool _leftHanded = DefaultLeftHanded;
+        private static bool _showFps = DefaultShowFps;
+        private static bool _keepAwake = DefaultKeepAwake;
 
         public static GraphicsPreset Graphics
         {
@@ -33,6 +69,115 @@ namespace ChaosDoom.Runtime
             }
         }
 
+        public static float MasterVolume
+        {
+            get { EnsureLoaded(); return _masterVolume; }
+            set
+            {
+                EnsureLoaded();
+                _masterVolume = Mathf.Clamp01(value);
+                PlayerPrefs.SetFloat(MasterVolumeKey, _masterVolume);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static float MusicVolume
+        {
+            get { EnsureLoaded(); return _musicVolume; }
+            set
+            {
+                EnsureLoaded();
+                _musicVolume = Mathf.Clamp01(value);
+                PlayerPrefs.SetFloat(MusicVolumeKey, _musicVolume);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static float SfxVolume
+        {
+            get { EnsureLoaded(); return _sfxVolume; }
+            set
+            {
+                EnsureLoaded();
+                _sfxVolume = Mathf.Clamp01(value);
+                PlayerPrefs.SetFloat(SfxVolumeKey, _sfxVolume);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static float AimSensitivity
+        {
+            get { EnsureLoaded(); return _aimSensitivity; }
+            set
+            {
+                EnsureLoaded();
+                _aimSensitivity = Mathf.Clamp(value, MinAimSensitivity, MaxAimSensitivity);
+                PlayerPrefs.SetFloat(AimSensitivityKey, _aimSensitivity);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static float TouchButtonScale
+        {
+            get { EnsureLoaded(); return _touchButtonScale; }
+            set
+            {
+                EnsureLoaded();
+                _touchButtonScale = Mathf.Clamp(value, MinTouchButtonScale, MaxTouchButtonScale);
+                PlayerPrefs.SetFloat(TouchButtonScaleKey, _touchButtonScale);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static float TouchButtonOpacity
+        {
+            get { EnsureLoaded(); return _touchButtonOpacity; }
+            set
+            {
+                EnsureLoaded();
+                _touchButtonOpacity = Mathf.Clamp(value, MinTouchButtonOpacity, MaxTouchButtonOpacity);
+                PlayerPrefs.SetFloat(TouchButtonOpacityKey, _touchButtonOpacity);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static bool LeftHanded
+        {
+            get { EnsureLoaded(); return _leftHanded; }
+            set
+            {
+                EnsureLoaded();
+                _leftHanded = value;
+                PlayerPrefs.SetInt(LeftHandedKey, value ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static bool ShowFps
+        {
+            get { EnsureLoaded(); return _showFps; }
+            set
+            {
+                EnsureLoaded();
+                _showFps = value;
+                PlayerPrefs.SetInt(ShowFpsKey, value ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static bool KeepAwake
+        {
+            get { EnsureLoaded(); return _keepAwake; }
+            set
+            {
+                EnsureLoaded();
+                _keepAwake = value;
+                PlayerPrefs.SetInt(KeepAwakeKey, value ? 1 : 0);
+                PlayerPrefs.Save();
+                ApplySleepPolicy();
+            }
+        }
+
         /// <summary>
         /// Called by both the menu and the match bootstrap. Locks the game to
         /// landscape and applies the saved graphics preset once per launch.
@@ -40,9 +185,70 @@ namespace ChaosDoom.Runtime
         public static void Initialize()
         {
             EnforceLandscape();
+            EnsureLoaded();
+            ApplySleepPolicy();
             if (_initialized) return;
             _initialized = true;
             GraphicsQuality.Apply(Graphics);
+        }
+
+        private static void EnsureLoaded()
+        {
+            if (_prefsLoaded) return;
+            _prefsLoaded = true;
+            _masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MasterVolumeKey, DefaultMasterVolume));
+            _musicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicVolumeKey, DefaultMusicVolume));
+            _sfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(SfxVolumeKey, DefaultSfxVolume));
+            _aimSensitivity = Mathf.Clamp(
+                PlayerPrefs.GetFloat(AimSensitivityKey, DefaultAimSensitivity),
+                MinAimSensitivity,
+                MaxAimSensitivity);
+            _touchButtonScale = Mathf.Clamp(
+                PlayerPrefs.GetFloat(TouchButtonScaleKey, DefaultTouchButtonScale),
+                MinTouchButtonScale,
+                MaxTouchButtonScale);
+            _touchButtonOpacity = Mathf.Clamp(
+                PlayerPrefs.GetFloat(TouchButtonOpacityKey, DefaultTouchButtonOpacity),
+                MinTouchButtonOpacity,
+                MaxTouchButtonOpacity);
+            _leftHanded = PlayerPrefs.GetInt(LeftHandedKey, DefaultLeftHanded ? 1 : 0) != 0;
+            _showFps = PlayerPrefs.GetInt(ShowFpsKey, DefaultShowFps ? 1 : 0) != 0;
+            _keepAwake = PlayerPrefs.GetInt(KeepAwakeKey, DefaultKeepAwake ? 1 : 0) != 0;
+        }
+
+        /// <summary>Forces a re-read of PlayerPrefs; used by tests after direct prefs edits.</summary>
+        public static void ReloadFromPlayerPrefs()
+        {
+            _prefsLoaded = false;
+            EnsureLoaded();
+            ApplySleepPolicy();
+        }
+
+        private static void ApplySleepPolicy()
+        {
+            try
+            {
+                Screen.sleepTimeout = _keepAwake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
+            }
+            catch (Exception)
+            {
+                // Not every player platform exposes a sleep timeout.
+            }
+        }
+
+        /// <summary>Restores every persisted player setting to its documented default.</summary>
+        public static void ResetToDefaults()
+        {
+            Graphics = GraphicsPreset.Medium;
+            MasterVolume = DefaultMasterVolume;
+            MusicVolume = DefaultMusicVolume;
+            SfxVolume = DefaultSfxVolume;
+            AimSensitivity = DefaultAimSensitivity;
+            TouchButtonScale = DefaultTouchButtonScale;
+            TouchButtonOpacity = DefaultTouchButtonOpacity;
+            LeftHanded = DefaultLeftHanded;
+            ShowFps = DefaultShowFps;
+            KeepAwake = DefaultKeepAwake;
         }
 
         /// <summary>

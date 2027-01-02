@@ -480,15 +480,19 @@ tall, the same scale as the HUD): the prototype tank/fortress key art is
 full-bleed on the right, faded into a dark rail scrim on the left. The top HUD
 carries the prototype logo and strapline, version/graphics readout, a profile
 plate (avatar, RECRUIT, LV 1, XP bar), the hotspot/offline status pill and a
-gear shortcut to Graphics. The left rail stacks a selected-hero plate with
+gear shortcut to Settings. The left rail stacks a selected-hero plate with
 previous/next arrows and stats, a MATCH SETUP strip (TDM 4v4, 16P FFA and a
 TIME control cycling 2 / 5 / 10 minutes), a big glossy amber **PLAY** button
 with pulsing glow and play/chevron icons, and a row of icon tiles for
-Controls, Graphics, HOTSPOT LAN and (on desktop) Quit. A compact Match
+SETTINGS, HOTSPOT LAN and (on desktop) Quit. A compact Match
 Briefing card sits in the lower-right corner over the key art with the hero's
-stats, role pill, mode, timer and SOLO VS BOTS label. Controls, Graphics and
-HOTSPOT LAN subpages keep their desktop/touch reference, Low / Medium / High
-quality presets and LAN host/join form. `MatchBootstrap` shows the prototype loading art with a
+stats, role pill, mode, timer and SOLO VS BOTS label. The unified SETTINGS
+page has a category sidebar - GRAPHICS (Low / Medium / High presets),
+CONTROLS (touch look sensitivity, button size/opacity, handedness, live layout
+preview and the desktop/touch bindings table), AUDIO (master/music/SFX volume
+steps with TEST SOUND) and IN-MATCH (Show FPS, Keep Screen Awake, Restore
+Defaults). The HOTSPOT LAN subpage keeps the mode/hero/duration/session form
+and LAN host/join controls. `MatchBootstrap` shows the prototype loading art with a
 bottom gameplay-tip card, a segmented ice-to-fire progress sweep and rotating
 field notes while `ContentCatalog.Prepare` runs; the WebGL loading/start/rotate
 overlays and favicon use the same logo, key art and loading art.
@@ -547,6 +551,27 @@ anti-aliasing, texture mip limit, LOD bias, pixel light count, anisotropic
 filtering and reflection probes. The preset applies immediately, also to an
 active match, and is re-applied on every launch.
 
+`AppSettings` also persists device-local player preferences in `PlayerPrefs`
+(defaults in parentheses): master/music/effect volume `chaos.audio.*` (1.0,
+0-100% steps in the menu; music only gates the menu loop, effects include
+weapon/UI cues), aim sensitivity `chaos.controls.aimSensitivity` (1.0x, clamped
+0.4-2.5x; scales touch drag and mouse look in offline and LAN matches), touch
+button scale `chaos.controls.buttonScale` (1.0, clamped 0.75-1.35; scales all
+on-screen buttons and the rematch button), touch button opacity
+`chaos.controls.buttonOpacity` (1.0, clamped 0.4-1.0), left-handed layout
+`chaos.controls.leftHanded` (off; mirrors buttons, stick home and the movement
+stick input zone to the right edge), Show FPS `chaos.hud.showFps` (off; small
+counter in offline and LAN match HUDs) and Keep Screen Awake `chaos.hud.keepAwake`
+(on; maps to `Screen.sleepTimeout`). Offline matches expose the same controls
+from a SETTINGS button in the pause menu (graphics, sensitivity, touch layout,
+Show FPS). All values persist across launches; graphics quality is applied
+once per launch by `AppSettings.Initialize()`. IN-MATCH -> RESTORE resets every
+preference (plus the Medium graphics preset) to its default. `Show Ping` was
+deferred because there is no RTT/ping measurement in the LAN/Fusion session
+code; controller support/rebinding, look inversion,
+colorblind modes, text scaling, safe-area insets and localized strings remain
+future P2-2 work.
+
 Network and headless paths bypass the menu: `-chaosSkipMenu`, `-chaosMode
 host|client|server|lanhost|lanclient`, `-chaosHost`, `-chaosClient`,
 `-chaosServer`, `-chaosLanHost` and `-chaosLanClient` make `MatchBootstrap`
@@ -558,7 +583,8 @@ two-process playtests. `AppFlow.MenuEnabled` encapsulates this decision.
 On phones and tablets (or with `-chaosTouch` / `?touch=1`) the same match is
 driven by `TouchControls`: a floating left stick with a second FIRE button
 above it, drag-anywhere-else or right-FIRE-drag to aim, and the right-hand
-button cluster. `TouchControls.cs` holds the touch state machine;
+button cluster. The layout honours the Settings scaling, opacity and
+left-handed mirroring options. `TouchControls.cs` holds the touch state machine;
 `MatchBootstrap` merges it with the keyboard/mouse path and draws the HUD and
 controls in 720-unit logical space so they keep their physical proportions from
 a phone to a desktop monitor.

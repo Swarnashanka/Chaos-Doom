@@ -79,6 +79,8 @@ namespace ChaosDoom.Runtime
         private sealed class LoopVoice
         {
             public AudioSource Source = null!;
+            public SfxKind Kind;
+            public float BaseTarget;
             public float Volume;
             public float Target;
             public float Rate = 1f;
@@ -199,6 +201,13 @@ namespace ChaosDoom.Runtime
             {
                 LoopVoice voice = pair.Value;
                 if (voice.Source is null) continue;
+                float target = EffectiveLoopTarget(voice.Kind, voice.BaseTarget);
+                if (!Mathf.Approximately(voice.Target, target))
+                {
+                    voice.Target = target;
+                    voice.Rate = Mathf.Max(0.01f, Mathf.Abs(target - voice.Volume) / 0.2f);
+                }
+
                 if (voice.Volume == voice.Target && voice.Target <= 0f)
                 {
                     if (voice.Source.isPlaying) voice.Source.Stop();
@@ -239,7 +248,8 @@ namespace ChaosDoom.Runtime
 
             try
             {
-                _source.PlayOneShot(clip, Mathf.Clamp01(volume));
+                float gain = AppSettings.MasterVolume * AppSettings.SfxVolume;
+                _source.PlayOneShot(clip, Mathf.Clamp01(volume * gain));
             }
             catch (Exception)
             {
@@ -279,11 +289,13 @@ namespace ChaosDoom.Runtime
                 source.spatialBlend = 0f;
                 source.volume = 0f;
                 source.priority = 128;
-                voice = new LoopVoice { Source = source };
+                voice = new LoopVoice { Source = source, Kind = kind };
                 _loops[kind] = voice;
             }
 
-            float target = Mathf.Clamp01(volume);
+            voice.Kind = kind;
+            voice.BaseTarget = Mathf.Clamp01(volume);
+            float target = EffectiveLoopTarget(kind, voice.BaseTarget);
             float fade = Mathf.Max(0.01f, fadeSeconds);
             if (!voice.Source.isPlaying)
             {
@@ -291,7 +303,7 @@ namespace ChaosDoom.Runtime
                 voice.Source.volume = 0f;
                 voice.Volume = 0f;
                 voice.Target = target;
-                voice.Rate = target / fade;
+                voice.Rate = Mathf.Max(0.01f, target / fade);
                 voice.Source.Play();
                 return;
             }
@@ -304,10 +316,19 @@ namespace ChaosDoom.Runtime
             }
         }
 
+        private static float EffectiveLoopTarget(SfxKind kind, float baseVolume)
+        {
+            float category = kind == SfxKind.MenuMusic
+                ? AppSettings.MusicVolume
+                : AppSettings.SfxVolume;
+            return Mathf.Clamp01(baseVolume * AppSettings.MasterVolume * category);
+        }
+
         /// <summary>Fades out and stops a looping bed.</summary>
         public void StopLoop(SfxKind kind, float fadeSeconds = 0.25f)
         {
             if (!_loops.TryGetValue(kind, out LoopVoice? voice) || voice.Source is null) return;
+            voice.BaseTarget = 0f;
             if (!voice.Source.isPlaying)
             {
                 voice.Volume = 0f;

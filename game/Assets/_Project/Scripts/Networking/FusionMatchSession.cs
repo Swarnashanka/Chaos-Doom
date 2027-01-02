@@ -149,6 +149,7 @@ namespace ChaosDoom.Networking
         private string _lanLocalAddress = string.Empty;
         private string _retryAddress = string.Empty;
         private float _stateEnteredAt;
+        private float _smoothedFps = 60f;
         private bool _rematchRequested;
         private int _lanPort = LanDiscoveryProtocol.DefaultTcpPort;
         private int _lanDiscoveryPort = LanDiscoveryProtocol.DefaultDiscoveryPort;
@@ -190,6 +191,7 @@ namespace ChaosDoom.Networking
         private GUIStyle? _overlayHint;
         private GUIStyle? _overlayButton;
         private GUIStyle? _overlayField;
+        private GUIStyle? _fpsLabel;
         private string _status = "idle";
 
         public NetworkRunner? Runner => _runner;
@@ -1040,6 +1042,12 @@ namespace ChaosDoom.Networking
         {
             if (!_initialized) return;
 
+            float fpsDelta = Time.unscaledDeltaTime;
+            if (fpsDelta > 0.0001f)
+            {
+                _smoothedFps = Mathf.Lerp(_smoothedFps, 1f / fpsDelta, 0.08f);
+            }
+
             ProcessLanEvents();
 
             if (!_dedicated && Input.GetKeyDown(KeyCode.Escape))
@@ -1222,8 +1230,9 @@ namespace ChaosDoom.Networking
                 return;
             }
 
-            float mouseX = Input.GetAxisRaw("Mouse X") * mouseSensitivity;
-            float mouseY = Input.GetAxisRaw("Mouse Y") * mouseSensitivity;
+            float sensitivity = mouseSensitivity * AppSettings.AimSensitivity;
+            float mouseX = Input.GetAxisRaw("Mouse X") * sensitivity;
+            float mouseY = Input.GetAxisRaw("Mouse Y") * sensitivity;
             _yaw = InputCommand.NormalizeYaw(_yaw + mouseX + touchYaw);
             _pitch = Mathf.Clamp(_pitch - mouseY + touchPitch, -80f, 80f);
         }
@@ -2660,7 +2669,20 @@ namespace ChaosDoom.Networking
                 }
             }
 
+            DrawFpsCounter(viewW);
             GUI.matrix = previousMatrix;
+        }
+
+        private void DrawFpsCounter(float viewW)
+        {
+            if (!AppSettings.ShowFps || _fpsLabel is null) return;
+            const float w = 92f;
+            var rect = new Rect(viewW * 0.5f - w * 0.5f, 12f, w, 24f);
+            Color previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.45f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+            GUI.Label(rect, $"{Mathf.RoundToInt(_smoothedFps)} FPS", _fpsLabel);
         }
 
         private static void DrawOverlayDim(float viewW, float viewH, float alpha)
@@ -3353,6 +3375,15 @@ namespace ChaosDoom.Networking
             {
                 fontSize = 20,
                 alignment = TextAnchor.MiddleLeft
+            };
+
+            _fpsLabel = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                normal = { textColor = new Color(1f, 0.9f, 0.78f) }
             };
         }
 
