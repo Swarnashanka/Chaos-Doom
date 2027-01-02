@@ -1,3 +1,4 @@
+using ChaosDoom.Core.Simulation;
 using ChaosDoom.Runtime;
 using NUnit.Framework;
 using UnityEngine;
@@ -22,7 +23,8 @@ namespace ChaosDoom.Tests
             "chaos.controls.buttonOpacity",
             "chaos.controls.leftHanded",
             "chaos.hud.showFps",
-            "chaos.hud.keepAwake"
+            "chaos.hud.keepAwake",
+            "chaos.bots.difficulty"
         };
 
         private float[] _beforeFloats;
@@ -49,7 +51,8 @@ namespace ChaosDoom.Tests
                     if (Keys[i] == "chaos.graphicsPreset" ||
                         Keys[i].EndsWith("leftHanded", System.StringComparison.Ordinal) ||
                         Keys[i].EndsWith("showFps", System.StringComparison.Ordinal) ||
-                        Keys[i].EndsWith("keepAwake", System.StringComparison.Ordinal))
+                        Keys[i].EndsWith("keepAwake", System.StringComparison.Ordinal) ||
+                        Keys[i].EndsWith("difficulty", System.StringComparison.Ordinal))
                     {
                         _beforeInts[i] = PlayerPrefs.GetInt(Keys[i]);
                     }
@@ -94,7 +97,8 @@ namespace ChaosDoom.Tests
                 bool isInt = Keys[i] == "chaos.graphicsPreset" ||
                              Keys[i].EndsWith("leftHanded", System.StringComparison.Ordinal) ||
                              Keys[i].EndsWith("showFps", System.StringComparison.Ordinal) ||
-                             Keys[i].EndsWith("keepAwake", System.StringComparison.Ordinal);
+                             Keys[i].EndsWith("keepAwake", System.StringComparison.Ordinal) ||
+                             Keys[i].EndsWith("difficulty", System.StringComparison.Ordinal);
                 if (isInt) PlayerPrefs.SetInt(Keys[i], _beforeInts[i]);
                 else PlayerPrefs.SetFloat(Keys[i], _beforeFloats[i]);
             }
@@ -129,6 +133,7 @@ namespace ChaosDoom.Tests
             Assert.AreEqual(AppSettings.DefaultLeftHanded, AppSettings.LeftHanded);
             Assert.AreEqual(AppSettings.DefaultShowFps, AppSettings.ShowFps);
             Assert.AreEqual(AppSettings.DefaultKeepAwake, AppSettings.KeepAwake);
+            Assert.AreEqual(BotDifficulty.Normal, AppSettings.BotDifficulty);
         }
 
         [Test]
@@ -166,12 +171,14 @@ namespace ChaosDoom.Tests
             AppSettings.LeftHanded = true;
             AppSettings.ShowFps = true;
             AppSettings.KeepAwake = false;
+            AppSettings.BotDifficulty = BotDifficulty.Hard;
 
             Assert.IsTrue(PlayerPrefs.HasKey("chaos.audio.master"));
             Assert.AreEqual(0.75f, PlayerPrefs.GetFloat("chaos.audio.master"), 0.0001f);
             Assert.AreEqual(1, PlayerPrefs.GetInt("chaos.controls.leftHanded"));
             Assert.AreEqual(1, PlayerPrefs.GetInt("chaos.hud.showFps"));
             Assert.AreEqual(0, PlayerPrefs.GetInt("chaos.hud.keepAwake"));
+            Assert.AreEqual((int)BotDifficulty.Hard, PlayerPrefs.GetInt("chaos.bots.difficulty"));
 
             AppSettings.ReloadFromPlayerPrefs();
             Assert.AreEqual(0.75f, AppSettings.MasterVolume, 0.0001f);
@@ -183,6 +190,7 @@ namespace ChaosDoom.Tests
             Assert.IsTrue(AppSettings.LeftHanded);
             Assert.IsTrue(AppSettings.ShowFps);
             Assert.IsFalse(AppSettings.KeepAwake);
+            Assert.AreEqual(BotDifficulty.Hard, AppSettings.BotDifficulty);
         }
 
         [Test]
@@ -198,6 +206,7 @@ namespace ChaosDoom.Tests
             AppSettings.LeftHanded = true;
             AppSettings.ShowFps = true;
             AppSettings.KeepAwake = false;
+            AppSettings.BotDifficulty = BotDifficulty.Easy;
 
             AppSettings.ResetToDefaults();
 
@@ -211,6 +220,7 @@ namespace ChaosDoom.Tests
             Assert.AreEqual(AppSettings.DefaultLeftHanded, AppSettings.LeftHanded);
             Assert.AreEqual(AppSettings.DefaultShowFps, AppSettings.ShowFps);
             Assert.AreEqual(AppSettings.DefaultKeepAwake, AppSettings.KeepAwake);
+            Assert.AreEqual(BotDifficulty.Normal, AppSettings.BotDifficulty);
         }
 
         [Test]
@@ -220,6 +230,7 @@ namespace ChaosDoom.Tests
             PlayerPrefs.SetFloat("chaos.controls.aimSensitivity", -2f);
             PlayerPrefs.SetFloat("chaos.controls.buttonScale", 9f);
             PlayerPrefs.SetFloat("chaos.controls.buttonOpacity", 0.1f);
+            PlayerPrefs.SetInt("chaos.bots.difficulty", 99);
             PlayerPrefs.Save();
             AppSettings.ReloadFromPlayerPrefs();
 
@@ -227,6 +238,7 @@ namespace ChaosDoom.Tests
             Assert.AreEqual(AppSettings.MinAimSensitivity, AppSettings.AimSensitivity);
             Assert.AreEqual(AppSettings.MaxTouchButtonScale, AppSettings.TouchButtonScale);
             Assert.AreEqual(AppSettings.MinTouchButtonOpacity, AppSettings.TouchButtonOpacity);
+            Assert.AreEqual(BotDifficulty.Hard, AppSettings.BotDifficulty);
         }
     }
 }

@@ -51,6 +51,7 @@ namespace ChaosDoom.Runtime
         private bool _networkSessionActive;
         private bool _abortToMenuAfterBoot;
         private bool _ffaMode;
+        private BotDifficulty _botDifficulty = BotDifficulty.Normal;
         private string _localHeroId = "hero.rook";
         private int _scoreLimit;
         private float _durationSeconds = 300f;
@@ -1019,6 +1020,7 @@ namespace ChaosDoom.Runtime
             _pendingResume = false;
             _pendingRestart = false;
             _pendingExitToMenu = false;
+            _botDifficulty = AppSettings.BotDifficulty;
             _simulation = MatchRoster.CreateSimulation(
                 seed,
                 _heroes,
@@ -1767,7 +1769,7 @@ namespace ChaosDoom.Runtime
                 }
                 else
                 {
-                    _inputs.Add(SimpleBot.Decide(_simulation, combatant, _simulation.TickCount));
+                    _inputs.Add(SimpleBot.Decide(_simulation, combatant, _simulation.TickCount, _botDifficulty));
                 }
             }
 

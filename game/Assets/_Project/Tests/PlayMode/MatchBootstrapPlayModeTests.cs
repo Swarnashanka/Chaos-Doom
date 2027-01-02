@@ -377,6 +377,95 @@ namespace ChaosDoom.Tests
         }
 
         [UnityTest]
+        public IEnumerator Bootstrap_AllBotMatchAdvancesMovesAndFiresAtSelectedDifficulty()
+        {
+            yield return null;
+
+            foreach (MatchBootstrap existing in Object.FindObjectsByType<MatchBootstrap>(FindObjectsSortMode.None))
+            {
+                Object.Destroy(existing.gameObject);
+            }
+            foreach (MainMenuBootstrap existingMenu in Object.FindObjectsByType<MainMenuBootstrap>(FindObjectsSortMode.None))
+            {
+                Object.Destroy(existingMenu.gameObject);
+            }
+            yield return null;
+            yield return null;
+
+            AppSettings.Initialize();
+            BotDifficulty previousDifficulty = AppSettings.BotDifficulty;
+            var root = new GameObject("Test Bot Match");
+            root.SetActive(false);
+            MatchBootstrap match = root.AddComponent<MatchBootstrap>();
+            match.playerControlled = false;
+            AppSettings.BotDifficulty = BotDifficulty.Hard;
+            root.SetActive(true);
+
+            try
+            {
+                yield return WaitForSimulation(match);
+
+                MatchSimulation simulation = match.Simulation;
+                Assert.NotNull(simulation);
+                Assert.AreEqual(8, simulation.Combatants.Count);
+
+                FieldInfo difficultyField = typeof(MatchBootstrap).GetField(
+                    "_botDifficulty",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.NotNull(difficultyField, "MatchBootstrap should snapshot the selected bot tier.");
+                Assert.AreEqual(
+                    BotDifficulty.Hard,
+                    difficultyField!.GetValue(match),
+                    "The match should snapshot AppSettings.BotDifficulty when it starts.");
+
+                int startTick = simulation.TickCount;
+                float startX = simulation.Combatants[0].Position.X;
+                float startZ = simulation.Combatants[0].Position.Z;
+                float startHealth = simulation.Combatants[0].Health.CurrentHealth;
+                bool anyMoved = false;
+                bool anyHealthChanged = false;
+                float deadline = Time.realtimeSinceStartup + 10f;
+
+                while (simulation.TickCount < startTick + 45 && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    foreach (CombatantState combatant in simulation.Combatants)
+                    {
+                        Assert.IsTrue(float.IsFinite(combatant.Position.X)
+                                      && float.IsFinite(combatant.Position.Y)
+                                      && float.IsFinite(combatant.Position.Z),
+                            $"{combatant.Name} has a non-finite position after bot ticks.");
+                        Assert.IsTrue(float.IsFinite(combatant.Health.CurrentHealth));
+                        if (combatant.Position.X != combatant.SpawnPoint.X
+                            || combatant.Position.Z != combatant.SpawnPoint.Z)
+                        {
+                            anyMoved = true;
+                        }
+                    }
+
+                    CombatantState first = simulation.Combatants[0];
+                    if (first.Health.CurrentHealth != startHealth) anyHealthChanged = true;
+                }
+
+                Assert.Greater(
+                    simulation.TickCount,
+                    startTick,
+                    "An all-bot match should keep ticking in Play mode.");
+                bool anyMovedFromSnapshot = anyMoved
+                    || simulation.Combatants[0].Position.X != startX
+                    || simulation.Combatants[0].Position.Z != startZ;
+                Assert.IsTrue(
+                    anyMovedFromSnapshot || anyHealthChanged,
+                    "All-bot driving should move combatants or resolve damage within 1.5 s.");
+            }
+            finally
+            {
+                AppSettings.BotDifficulty = previousDifficulty;
+                Object.Destroy(root);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MainMenu_StartsSoloMatchPausesAndReturnsToMenu()
         {
             // Earlier tests in the same play session may have spawned a match.

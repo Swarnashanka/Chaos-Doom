@@ -641,9 +641,9 @@ Input → Server hit validation → DamageRequest
 ### 7.6 Bots
 
 - Bots use the same `PlayerMotor`, weapons, and abilities.
-- Behavior tree: seek objective, engage, retreat, use ability, reposition.
-- Server-only; no bot code on clients.
-- Difficulty changes reaction time, aim error, and decision frequency, not stats.
+- **Implemented Release 1 (`SimpleBot`):** deterministic rule-based engagement (nearest enemy, preferred range, strafe, burst fire, ability/pickup/weapon-swap decisions), `WorldGrid` detour/stuck navigation, height/pickup jetpacking, and spec-aware ability gating. Runs inside the authoritative simulation on offline client or LAN host; clients never simulate bots.
+- Difficulty tiers `BotDifficulty`/`BotProfile` (`Easy`/`Normal`/`Hard`) change aim wobble, cadence, range/targeting and pickup ranges, not hero stats or shared hero cooldowns. The offline/LAN host's persisted `AppSettings.BotDifficulty` (or `MatchSim --difficulty`) selects the tier.
+- The GDD behavior tree / reaction-delay timer is designed intent; Release 1 approximates reaction timing with burst/reposition/ability cadence and does not implement tactical cover selection or a Nightmare tier.
 - Bots are labeled and never used in ranked.
 
 ### 7.7 Match Modes
@@ -821,8 +821,8 @@ any scene, so the project is playable before an authored level exists.
 |---|---|
 | `ContentCatalog` | loads the shipped catalogs from `Assets/_Project/Data` in the editor or StreamingAssets in a player build; `Prepare()` copies archived StreamingAssets (Android/WebGL) to `persistentDataPath` with `UnityWebRequest` |
 | `HeroLoadoutFactory` | shared core factory that turns catalog rows into `CombatantState` with the role's weapon and full three-slot kit |
-| `MatchBootstrap` | builds a 4v4 TDM, reads local input for the first team-A hero, drives the other seven with `SimpleBot`, and ticks the authoritative simulation at 30 Hz |
-| `SimpleBot` | engine-independent bot decision function shared by `MatchSim` and Unity |
+| `MatchBootstrap` | builds a 4v4 TDM, reads local input for the first team-A hero, snapshots `AppSettings.BotDifficulty`, drives the other slots with `SimpleBot`, and ticks the authoritative simulation at 30 Hz |
+| `SimpleBot` / `BotDifficulty` | engine-independent deterministic bot decision function and immutable `BotProfile` tiers shared by `MatchSim`, offline play and LAN host |
 | `ContentBuildSync` | editor preprocessor that copies the authoring catalogs into StreamingAssets for player builds |
 
 The presentation layer only reads `MatchSimulation`: capsule position/rotation,

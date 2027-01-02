@@ -227,7 +227,7 @@ headless server. There is no duplicated gameplay logic.
 ## 14. Build & Test
 
 ```powershell
-# Run the rules and content tests (437 tests at time of writing)
+# Run the rules and content tests (447 tests at time of writing)
 dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj
 
 # Run the same core smoke tests inside Unity (EditMode)
@@ -288,6 +288,9 @@ dotnet run --project tools/MatchSim
 # Run 100 simulated matches and check pacing / side bias
 dotnet run --project tools/MatchSim -- --count 100
 
+# Run a batch at a specific offline bot tier (easy | normal | hard; default normal)
+dotnet run --project tools/MatchSim -- --count 100 --difficulty hard
+
 # Measure snapshot sizes and verify an input-log replay reproduces the hash
 dotnet run --project tools/MatchSim -- --netcode
 
@@ -341,20 +344,29 @@ commands above locally.
 `MatchSim` drives the authoritative `MatchSimulation` from `packages/com.chaosdoom.core`:
 a fixed 30 Hz loop that consumes `InputCommand` structs and produces movement,
 hitscan damage, abilities, kills, respawns, status effects, and a deterministic
-state hash. This is the exact loop Photon Fusion will feed once networking is
-installed. The bot AI is deliberately crude, so treat its numbers as smoke-test
-evidence that the rules hold together, not as shipping balance.
+state hash. This is the exact loop Photon Fusion feeds once networking is
+installed. Offline bots use deterministic three-tier `SimpleBot`/`BotProfile`
+rules (Easy/Normal/Hard; `--difficulty` selects a tier). Beyond approach,
+strafe and burst fire, bots probe `WorldGrid` obstacles and detour when
+blocked, jump/re-detour when stuck, steer to needed pickups while keeping aim
+on enemies, jetpack toward elevated targets or pickups, and gate abilities by
+target type, range, protection and blast radius. Measured 2027-01-02 over 300
+matches per tier: Easy 246.2 s average / 72.3% close, Normal 210.0 s / 77.3%
+close (600-match Normal side split 49/51), Hard 154.4 s / 70.7% close, 0%
+timeouts in every tier; close rates run slightly above the printed 60-70%
+advisory band because symmetric bots now produce fewer blowouts.
 
 `--netcode` captures the same loop through the replication layer. On the
-reference 8-player match it reports a **551-byte keyframe** and roughly
-**182-byte median deltas** (333-byte p95, 522-byte peak) per simulation tick.
+reference 8-player match it reports a **583-byte keyframe** and roughly
+**218-byte median deltas** (350-byte p95, 467-byte peak) per simulation tick.
 The measured 20 Hz reliable-data stream, one client, with a keyframe every
 three seconds, is:
 
-- keyframe: **659-byte average** (2-byte envelope + full snapshot from later match states)
-- delta: **204.8-byte average, 196-byte median, 354-byte p95, 525-byte peak**
-- bandwidth: **4,246 B/s (34.0 kbit/s) per client**
-- 4,830 packets, **0 rejected**, receiver reassembled to the last sent tick
+- keyframe: **663-byte average** across 68 packets
+- delta: **235.4-byte average, 224-byte median, 355-byte p95, 489-byte peak**
+- bandwidth: **4,848 B/s (38.8 kbit/s) per client**
+- 4,120 packets, **0 rejected**, receiver reassembled to the last sent tick;
+  replay hash **`0x8D75E566`** matches the live run
 
 It then replays the recorded input log against a fresh simulation and asserts
 every state hash matches. Snapshots, deltas, protocol framing, and replays live
@@ -440,7 +452,10 @@ auto-creates itself after the scene loads and shows the front-end menu over the
 Riftyard arena; pressing **PLAY** (or Enter) spawns `MatchBootstrap`, which reads
 the catalogs from `Assets/_Project/Data` and starts the selected mode
 (default 4v4 TDM; 16-player FFA when chosen in HOTSPOT LAN). The local
-player's selected hero is player-controlled; every other slot is a bot.
+player's selected hero is player-controlled; every other slot is a bot. Solo
+PLAY shows a **BOT EASY / NORMAL / HARD** selector on the mode strip; the
+choice persists in `PlayerPrefs` (`chaos.bots.difficulty`, default Normal) and
+is snapshotted when a match starts.
 
 - WASD move, Space jump, Left Shift jetpack, mouse aim/fire
 - Q / E / F cast Ability 1 / Ability 2 / Ultimate

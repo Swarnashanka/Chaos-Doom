@@ -1,7 +1,7 @@
 # Validation Report
 
 **Date:** 2027-01-02
-**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), **P0-5** (networked match flow, failure UX, rematch, host lobby), **P1-1** (Android release build hardening), and the build/runtime verification passes. **2027-01-02 P2-2 slice:** persistent player settings, unified Settings hub, touch layout preview/handedness/scaling/opacity, audio volume wiring, aim sensitivity, pause-menu SETTINGS, optional FPS overlay and Keep Screen Awake, tests and Android rebuilds. **2027-01-02 on-device follow-up:** authorized ZTE Z2352N (Android 13, 2400x1080) installed/launched the final signed APK; Settings hub categories, live touch preview, pause SETTINGS, persistence across force-stop/relaunch, Show FPS toggle/overlay, Keep Screen Awake window flag, Restore Defaults, touch look drag and both right-handed/left-handed stick zones were exercised. Remaining P2-2 scope (controller/rebinding, invert look, colorblind/contrast/text size, safe-area, localization, Show Ping) is tracked in `POST_MVP_PRODUCTION_ROADMAP.md`.
+**Scope:** Post-MVP audit + implementation tasks **P0-1** (network session teardown / return-to-menu), **P0-2** (networked touch controls + interim mobile HUD), **P0-4** (client-side prediction, reconciliation, remote interpolation), **P0-5** (networked match flow, failure UX, rematch, host lobby), **P1-1** (Android release build hardening), **P1-5** (offline bot quality, difficulty tiers and pacing), and the build/runtime verification passes. **2027-01-02 P1-5 slice:** deterministic `SimpleBot` navigation/stuck recovery, ability range/target gating, pickup steering/collection, Easy/Normal/Hard `BotProfile` tiers, persisted solo difficulty selector (`chaos.bots.difficulty`), MatchSim `--difficulty`, new `BotTests`, Unity EditMode/PlayMode bot smoke. **2027-01-02 P2-2 slice:** persistent player settings, unified Settings hub, touch layout preview/handedness/scaling/opacity, audio volume wiring, aim sensitivity, pause-menu SETTINGS, optional FPS overlay and Keep Screen Awake, tests and Android rebuilds. **2027-01-02 on-device follow-up:** authorized ZTE Z2352N (Android 13, 2400x1080) installed/launched the final signed APK; Settings hub categories, live touch preview, pause SETTINGS, persistence across force-stop/relaunch, Show FPS toggle/overlay, Keep Screen Awake window flag, Restore Defaults, touch look drag and both right-handed/left-handed stick zones were exercised. Remaining P2-2 scope (controller/rebinding, invert look, colorblind/contrast/text size, safe-area, localization, Show Ping) is tracked in `POST_MVP_PRODUCTION_ROADMAP.md`.
 **Rule:** Only record checks actually run; everything else is explicitly `UNVERIFIED`. Build/device facts are dated; see the P1-1 sections for the latest fresh release build and device limits.
 
 ---
@@ -36,6 +36,11 @@ Re-run after **P1-1** on 2027-01-01:
 ```
 Passed!  - Failed:     0, Passed:   437, Skipped:     0, Total:   437, Duration: 182 ms - ChaosDoom.Core.Tests.dll (net10.0)
 ```
+Latest after **P1-5** on 2027-01-02 (command `dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj -c Release --logger "console;verbosity=minimal"`):
+```
+Passed!  - Failed:     0, Passed:   447, Skipped:     0, Total:   447, Duration: 1 s - ChaosDoom.Core.Tests.dll (net10.0)
+```
+P1-5 added `tests/ChaosDoom.Core.Tests/BotTests.cs` (10 tests: profile tier monotonicity/parse/clamp, deterministic identical-state and short-match hashes, tier aim difference, mirrored team inputs, fire range/spawn protection, ability range/ally/ultimate gating, pickup steering + collection, obstacle detour without sticking, full catalog match completion with finite positions/health).
 Prior P0-4 result (2026-12-31):
 Passed!  - Failed:     0, Passed:   396, Skipped:     0, Total:   396, Duration: 269 ms - ChaosDoom.Core.Tests.dll (net10.0)
 ```
@@ -220,6 +225,38 @@ Results:
 - **Offline match / touch:** launched TDM 4v4 via PLAY; arena and HUD rendered (HEALTH 280/280, FUEL 100/100, MENU/SCORE, touch controls). FPS overlay read 19-27 FPS at Medium across sampled screenshots (single-device reading, not a benchmark). A horizontal drag in a free screen area rotated the camera; a left-zone stick swipe moved the player; after toggling LEFT-HANDED in pause and rematching, the stick ring/buttons were mirrored on the right/left and a right-zone stick swipe moved the player off the spawn platform. The match reached the result overlay (TEAM B WINS / REMATCH / MAIN MENU) and REMATCH restarted a fresh match (HEALTH 280/280).
 - **Still UNVERIFIED after this follow-up:** audible volume/TEST SOUND output, subjective touch feel/precision under scaling/mirroring/sensitivity, Keep Awake over a real timeout interval, on-device LAN/Fusion FPS overlay, controller support, Show Ping (deferred), two-phone hotspot LAN, min-spec Android 8/API 26 device, iOS, WebGL rebuild, long-session FPS/thermal/battery profiling. Evidence screenshots are under `C:\Users\swarn\AppData\Local\Temp\opencode\android-device-p22\` (01..35 PNG; not committed).
 
+### 2.9 P1-5 offline bot quality and difficulty/pacing (2027-01-02)
+
+Commands run from repo root on `main` at `94580e9` + working tree:
+```powershell
+dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj -c Release --logger "console;verbosity=minimal"
+dotnet run --project tools/MatchSim -c Release -- --count 300 --difficulty easy
+dotnet run --project tools/MatchSim -c Release -- --count 300 --difficulty normal
+dotnet run --project tools/MatchSim -c Release -- --count 300 --seed 1000 --difficulty normal
+dotnet run --project tools/MatchSim -c Release -- --count 300 --difficulty hard
+dotnet run --project tools/MatchSim -c Release -- --netcode
+dotnet run --project tools/BalanceReport/BalanceReport.csproj -c Release
+git diff --exit-code docs/generated/BalanceReport.md
+# Unity batchmode -runTests -testPlatform EditMode / PlayMode (-nographics, results/logs under %TEMP%)
+```
+Results:
+- **Core .NET:** **447/447 passed**, 0 failed, 0 skipped (10 new `BotTests`; see §2.1).
+- **MatchSim (300 matches each, seeds 20261208-20261507; Riftyard 4v4 TDM first to 30, 6:00 limit; Bots tier shown in header):**
+
+  | Tier | Avg duration | Median | Shortest / longest | Close (<=5) | Hit 6:00 | Team A / B |
+  |---|---|---|---|---|---|---|
+  | Easy | 246.2 s (4:06) | 246.7 s | 204.3 / 286.6 s | 72.3% (217/300) | 0.0% | 53.3% / 46.7% |
+  | Normal | 210.0 s (3:30) | 211.7 s | 171.4 / 234.5 s | 77.3% (232/300) | 0.0% | 47.0% / 53.0% |
+  | Hard | 154.4 s (2:34) | 154.7 s | 128.9 / 172.2 s | 70.7% (212/300) | 0.0% | 49.3% / 50.7% |
+
+  - Second Normal run on independent seeds `1000-1299`: 209.0 s avg, 209.9 s median, 175.3 / 237.6 s shortest/longest, 73.7% close (221/300), 0% timeouts, Team A/B **51.0% / 49.0%** (153/147). Combined Normal over 600 matches: **49.0% / 51.0%** side split, 209.5 s avg, 75.5% close. All runs completed without stuck rounds, timeouts or NaN.
+  - Difficulty ordering is monotonic as intended: Hard finishes fastest (tightest aim + fastest cadence), Normal in the middle, Easy slowest (widest aim wobble, slower bursts/cadence), with no timeouts in any tier. Close-match rate is 70.7-77.3%, slightly above MatchSim's printed 60-70% advisory target because improved symmetric bots produce fewer blowouts; side balance is tight (Normal 600-match 49/51) and no run hit the 6:00 limit.
+- **`MatchSim --netcode`:** 6,181 ticks (206.0 s); keyframe 583 B; delta avg 229.4 B / median 218 B / p95 350 B / peak 467 B; 4,120 packets at 20 Hz; keyframes 663 B avg / 68 packets; deltas avg 235.4 B / median 224 B / p95 355 B / peak 489 B; bandwidth 4,848 B/s (38.8 kbit/s) per client; receiver 68 keyframes / 4,052 deltas / 0 rejected; reassembly tick 6,180 / last sent 6,180 MATCH; input log 1,106,725 bytes; **replay hash `0x8D75E566` (live `0x8D75E566`) MATCH** (previous P0-5 hash was `0xE1973B8B`, changed by bot/gameplay tuning).
+- **BalanceReport:** regenerated (`Heroes: 20, weapons: 13, abilities: 60, ranks: 7`); `git diff --exit-code docs/generated/BalanceReport.md` exit 0 (not stale).
+- **Unity EditMode:** exit 0, `result=Passed total=47 passed=47 failed=0 skipped=0` (includes updated `AppSettingsTests` for `BotDifficulty` default/persist/reload/reset/clamp).
+- **Unity PlayMode:** exit 0, `result=Passed total=30 passed=27 failed=0 skipped=3` (3 pre-existing `[Explicit]` Fusion cloud skips; new `Bootstrap_AllBotMatchAdvancesMovesAndFiresAtSelectedDifficulty` passed — creates a fresh match with `playerControlled=false`, `AppSettings.BotDifficulty=Hard`, verifies the bootstrap snapshots Hard into `_botDifficulty`, simulation ticks/moves/resolves with finite positions/health, then restores the previous setting and destroys the test match). Initial Unity compile exposed `AppSettings` calling `BotDifficulty.Clamp` instead of `BotProfile.Clamp`; fixed and re-ran both suites. Unity's test run re-wrote `game/ProjectSettings/QualitySettings.asset` line endings; reverted before commit.
+- **Not run for P1-5:** Android APK/AAB rebuild and on-device difficulty-selector/bot behavior check; WebGL/Windows rebuilds. Last signed Android builds (2027-01-02 P2-2) and ZTE Z2352N device checks predate P1-5 code. **UNVERIFIED:** on-device bot difficulty UI/persistence/behavior, Android/WebGL/Windows rebuilds after P1-5, on-device bot performance/thermal/battery (especially 16-player FFA with grid navigation), and any subjective difficulty feel.
+
 ## 3. Code changes in this pass
 
 ### 3.1 P0-1 — network session teardown / return-to-menu
@@ -357,6 +394,33 @@ Results:
 - `MatchBootstrap` pause panel intentionally shows only the core fields listed above; Keep Awake and Restore Defaults live in the main Settings hub. No changes were made to `packages/com.chaosdoom.core`.
 - Modified/new C# files normalized to LF; new test files received Unity-generated `.meta` files; `game/ProjectSettings/ProjectSettings.asset` and `QualitySettings.asset` changes from test/build runs were reverted before commit.
 
+---
+
+### 3.8 P1-5 - offline bot quality, difficulty tiers and pacing (2027-01-02)
+
+| File | Change |
+|---|---|
+| `packages/com.chaosdoom.core/Runtime/Simulation/BotDifficulty.cs` (+ `.meta`) | New `BotDifficulty` enum (`Easy=0`, `Normal=1`, `Hard=2`), immutable `BotProfile` struct with `For(difficulty)`, `DisplayName` (`EASY`/`NORMAL`/`HARD`), `Describe`, `TryParseId`, `Clamp`. Tiers scale aim wobble (5.0/3.0/2.5°), burst period/active ticks (56/16, 60/14, 58/15), reposition window (36/30/26), preferred range factor (0.60/0.55/0.52), move/strafe scales (0.95/0.90, 1.00/1.00, 1.00/1.05), ability cadence periods (85/120/100, 75/110/90, 70/100/82 ticks), ability range gate (21/22/24 m) and pickup ranges (health/non-health 14/22, 16/22, 18/24 m). |
+| `packages/com.chaosdoom.core/Runtime/Simulation/SimpleBot.cs` | Rewrote steering/decision logic: 9-direction mirrored detour fan (0..±115°) probed at 1.2/2.4/3.8 m, near/far blocked prechecks, grounded stuck detection (`horizontalSpeed < 0.4`) with jump + wider-detour recovery, pickup steering that keeps enemy aim (health below max-restore, half-empty magazine/missing grenade, low fuel; low-health widens health pickup range), climb jump/jetpack for elevated pickups, jetpack when target is higher, spec-aware `CanUseAbility`/`HasAllyInRange` gating (protected target, `spec.Range` for Enemy, living ally in range for Ally, blast radius + 0.75 m for offensive area abilities, airborne requirement, `profile.AbilityRange`), resets `mirrorSign` yaw wobble for symmetry. Removed the dead low-health regroup branch. `Decide(..., BotDifficulty difficulty = BotDifficulty.Normal)` keeps source compatibility. No new per-tick collections. |
+| `tools/MatchSim/Program.cs` | Added `--difficulty easy|normal|hard` (aliases `recruit`/`standard`/`veteran`, unknown values fail clearly), prints `Bots: <tier>` in single/batch headers, threads the tier through `RunMatch`/`RunBatch`; `--netcode` remains default Normal. |
+| `game/Assets/_Project/Scripts/Runtime/AppSettings.cs` | Added `chaos.bots.difficulty` key, `DefaultBotDifficulty = Normal`, clamped `BotDifficulty` property with `PlayerPrefs.Save()`, load on `EnsureLoaded`, reset in `ResetToDefaults`; uses `BotProfile.Clamp` (fixed from an initial `BotDifficulty.Clamp` compile error caught by Unity). |
+| `game/Assets/_Project/Scripts/Runtime/MainMenuBootstrap.cs` | Solo mode strip grows to 124 px with a BOT EASY/NORMAL/HARD selector row (tier buttons write `AppSettings.BotDifficulty`); mode plate shows `BOTS <tier>`; added `ChaosDoom.Core.Simulation` using. |
+| `game/Assets/_Project/Scripts/Runtime/MatchBootstrap.cs` | Snapshots `AppSettings.BotDifficulty` into `_botDifficulty` in `StartMatch`; offline/FFA bot loop passes `_botDifficulty` to `SimpleBot.Decide`. |
+| `game/Assets/_Project/Scripts/Networking/FusionMatchSession.cs` | Host-authoritative LAN bot loop passes `AppSettings.BotDifficulty` to `SimpleBot.Decide` (same selector/persistence). |
+| `tests/ChaosDoom.Core.Tests/BotTests.cs` (new) | 10 tests covering bot profile monotonicity/parse/clamp, deterministic `Decide` and match hashes, difficulty aim difference, mirrored team inputs, fire range/spawn protection, ability range/ally/ultimate/area gating, pickup steering/collection, obstacle detour without sticking on a `WorldGrid`, and full catalog 4v4 match completion with finite state. |
+| `game/Assets/_Project/Tests/EditMode/AppSettingsTests.cs` | Added `chaos.bots.difficulty` key snapshot/restore and assertions for default Normal, Hard persistence/readback after reload, reset to Normal, and out-of-range persisted value clamped to Hard. |
+| `game/Assets/_Project/Tests/PlayMode/MatchBootstrapPlayModeTests.cs` | Added `Bootstrap_AllBotMatchAdvancesMovesAndFiresAtSelectedDifficulty`: fresh match with `playerControlled=false` and `AppSettings.BotDifficulty=Hard`; checks `_botDifficulty` snapshot, ticking/movement/damage, finite positions/health, and restores setting/destroys root. |
+| `README.md`, `docs/01_GDD_Core_Gameplay.md`, `docs/08_TDD_Technical_Architecture.md`, `docs/POST_MVP_PRODUCTION_ROADMAP.md`, `docs/VALIDATION_REPORT.md` | Documented bot tiers, solo selector, MatchSim `--difficulty`, measured pacing/side-bias, netcode replay numbers/hash, and GDD implementation deviations/UNVERIFIED items. |
+
+**P1-5 review notes**
+- GDD §11 describes four design tiers (Recruit/Standard/Veteran/Nightmare), 3-8° aim error and 180-450 ms reaction delay. Release 1 ships three selectable offline tiers (**Easy/Normal/Hard** covering Recruit/Standard/Veteran; Nightmare unimplemented), aim wobble **2.5-5.0°**, and models reaction/human pacing through burst/reposition/ability cadence rather than a separate input-latency timer. Ability cooldown inflation (+15% design) is not applied so bots obey the same shared hero rules as players.
+- Tactical cover selection is not implemented; bots use `WorldGrid` obstacle probes/detours, height-aware jetpacking/climb jumps, ability range/target gating and pickup steering. Close-match rate is above MatchSim's advisory 60-70% band (Normal 75.5% over 600 matches) but side balance is 49.0/51.0 and timeouts are 0%; the advisory text in MatchSim was left unchanged.
+- A temporary tuning sweep set Normal `strafeScale=1.3`; it was reverted to `1.0` so tier ordering stays monotonic (`Easy 0.90 < Normal 1.00 <= Hard 1.05`) before the final 300-match runs and tests.
+- `SimpleBot.Decide` remains deterministic for identical seed/state/tick/tier; deterministic wobble uses tick + slot phase and is mirrored by team. No per-tick list/array allocations were added (static offset tables, indexed loops). `BotProfile` is immutable; defaults stay `Normal`.
+- MatchSim still does not attach a `WorldGrid`/pickups to its reference Riftyard match; grid detour and pickup tests exercise explicit `WorldGrid`/`PickupState` setups in `BotTests`. Unity PlayMode exercises the baked Riftyard grid through the all-bot smoke.
+- LAN/Fusion rules stay host-authoritative: the host's bot loop uses the host's selected difficulty for vacant/offline slots; no protocol/snapshot change. `MatchSim --netcode` replay hash legitimately changed from `0xE1973B8B` to `0x8D75E566` because bot decisions changed; both live and replay match.
+- Not rebuilt/validated for P1-5: Android APK/AAB, WebGL, Windows standalone, on-device solo difficulty selector/bot behavior, on-device performance/thermal/battery with the new steering. Listed as UNVERIFIED in §4.
+
 ## 4. What is NOT verified (explicit gaps)
 
 | Item | Status |
@@ -381,7 +445,9 @@ Results:
 | P2-2 touch layout/sensitivity wiring | **VERIFIED in PlayMode tests + on device (layout/interaction)** - left-handed mirroring, button scaling/clamp, drag sensitivity scaling, mirrored stick zone (PlayMode 26 passed / 0 failed / 3 skipped); Settings live preview mirrored; offline HUD rendered scaled/mirrored controls with 100% opacity; touch look drag rotated camera; left-zone stick moved player right-handed and right-zone stick moved player left-handed. **UNVERIFIED:** subjective touch feel/precision under sensitivity/scale settings |
 | P2-2 audio/FPS/Keep Awake wiring | **VERIFIED on device for UI/FPS/KeepAwake (2027-01-02)** - Settings hub all 4 categories rendered and responded; Show FPS OFF/ON immediately removed/restored offline counter (19-27 FPS readings); Keep Screen Awake OFF/ON removed/restored `KEEP_SCREEN_ON` window flag; Restore Defaults reset Master/Music/SFX 50/25/100 -> 100/100/100, Show FPS OFF, Keep Awake ON; pause SETTINGS applied values live. **UNVERIFIED:** audible volume/TEST SOUND output and automated audio-gain test, on-device LAN FPS overlay |
 | P2-2 Android APK/AAB builds | **Build-side + device install/launch VERIFIED (2027-01-02)** - APK 101,958,289 bytes SHA-256 `0B4B9C35...D796D` (v2 signed, zipaligned, aapt2 checked); installed/launched on authorized ZTE Z2352N (Android 13, 2400x1080) and passed Settings/offline-match/persistence/KeepAwake/touch checks; AAB 102,311,928 bytes SHA-256 `A2B3AF05...A525` build-verified only (bundletool not re-run; no Play upload) |
-| Core `dotnet test` after final edits | **VERIFIED - 437 passed, 0 failed, 0 skipped** (927 ms re-run after P2-2, 2027-01-02; no core files changed) |
+| Core `dotnet test` after final edits | **VERIFIED - 447 passed, 0 failed, 0 skipped** (10 new P1-5 `BotTests`; latest release run 2027-01-02; P2-2 run was 437/437 before P1-5 core changes) |
+| P1-5 bot quality and difficulty tiers (`BotDifficulty`, `SimpleBot`, `MatchSim --difficulty`, solo selector, `AppSettings.BotDifficulty`) | **VERIFIED in core, MatchSim and Unity PlayMode (2027-01-02)** - 447/447 core tests; 10 `BotTests`; MatchSim 300 matches per tier (Easy 246.2 s/72.3% close/53.3-46.7, Normal 210.0 s/77.3%/47.0-53.0, Hard 154.4 s/70.7%/49.3-50.7), 0% timeouts; second Normal 300-seed run 209.0 s/73.7%/51.0-49.0 (combined 600: 49.0/51.0); `--netcode` replay hash `0x8D75E566` MATCH; BalanceReport diff clean; EditMode 47/47; PlayMode 27 passed/0 failed/3 skipped including `Bootstrap_AllBotMatchAdvancesMovesAndFiresAtSelectedDifficulty`. **UNVERIFIED:** on-device difficulty UI/persistence/bot behavior, Android/WebGL/Windows rebuild after P1-5, on-device bot performance/thermal/battery; tactical cover selection, GDD Nightmare tier and explicit reaction-delay timer not implemented. |
+| P1-5 Android APK/AAB rebuild | **NOT RUN / UNVERIFIED after P1-5** - last signed Android artifacts are the 2027-01-02 P2-2 builds, which predate `BotDifficulty`/`SimpleBot` changes. Unity Editor compiled and tested the P1-5 scripts; IL2CPP/device result remains unverified. |
 
 ---
 
@@ -459,3 +525,15 @@ Results:
   - KeepAwake: `dumpsys window windows` app attrs had `fl=KEEP_SCREEN_ON ...` ON -> OFF removed flag -> ON restored it.
   - Offline match touch: camera drag rotated view; left-zone stick moved player; LEFT-HAND + rematch mirrored layout and right-zone stick moved player; result overlay TEAM B WINS and REMATCH restarted match (screenshots 29-35).
   - All screenshots/logs remain under `Temp\opencode\android-device-p22\` (not committed); repo artifacts `game/Builds/Android/` are gitignored.
+
+**P1-5 commands/results (2027-01-02, working tree on top of `94580e9`):**
+- `dotnet test tests/ChaosDoom.Core.Tests/ChaosDoom.Core.Tests.csproj -c Release --logger "console;verbosity=minimal"` -> **Passed! Failed: 0, Passed: 447, Skipped: 0, Total: 447** (10 new `BotTests`).
+- `dotnet run --project tools/MatchSim -c Release -- --count 300 --difficulty easy` -> 246.2 s avg (4:06), 246.7 s median, 204.3/286.6 s shortest/longest, close 72.3% (217/300), hit limit 0.0%, Team A/B 53.3%/46.7%.
+- `dotnet run --project tools/MatchSim -c Release -- --count 300 --difficulty normal` -> 210.0 s avg (3:30), 211.7 s median, 171.4/234.5 s, close 77.3% (232/300), 0.0% limit, A/B 47.0%/53.0%.
+- `dotnet run --project tools/MatchSim -c Release -- --count 300 --seed 1000 --difficulty normal` -> 209.0 s avg, 209.9 s median, 175.3/237.6 s, close 73.7% (221/300), 0.0% limit, A/B 51.0%/49.0%; combined Normal 600 matches A/B 49.0%/51.0%.
+- `dotnet run --project tools/MatchSim -c Release -- --count 300 --difficulty hard` -> 154.4 s avg (2:34), 154.7 s median, 128.9/172.2 s, close 70.7% (212/300), 0.0% limit, A/B 49.3%/50.7%.
+- `dotnet run --project tools/MatchSim -c Release -- --netcode` -> 6,181 ticks (206.0 s); keyframe 583 B; delta avg 229.4 B/median 218 B/p95 350 B/peak 467 B; 4,120 packets; bandwidth 4,848 B/s (38.8 kbit/s) per client; receiver 68 keyframes/4,052 deltas/0 rejected; reassembly 6,180/6,180 MATCH; replay hash `0x8D75E566` (live `0x8D75E566`) MATCH.
+- `dotnet run --project tools/BalanceReport/BalanceReport.csproj -c Release` -> `Heroes: 20, weapons: 13, abilities: 60, ranks: 7`; `git diff --exit-code docs/generated/BalanceReport.md` -> exit 0.
+- Unity EditMode batch run -> exit 0, **total=47 passed=47 failed=0 skipped=0**.
+- Unity PlayMode batch run -> exit 0, **total=30 passed=27 failed=0 skipped=3** (3 pre-existing explicit Fusion cloud skips); new `Bootstrap_AllBotMatchAdvancesMovesAndFiresAtSelectedDifficulty` passed. Initial Unity compile failed with `CS0117: 'BotDifficulty' does not contain a definition for 'Clamp'` in `AppSettings.cs`; fixed to `BotProfile.Clamp`, rebuilt and both Unity suites passed.
+- `git checkout -- game/ProjectSettings/QualitySettings.asset` reverted line-ending-only churn from the Unity test run; no Android/WebGL/Windows rebuilds were run for P1-5, and on-device checks remain UNVERIFIED.

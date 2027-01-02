@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using ChaosDoom.Core.Content;
 using ChaosDoom.Core.Networking;
+using ChaosDoom.Core.Simulation;
 using UnityEngine;
 
 namespace ChaosDoom.Runtime
@@ -1406,8 +1407,8 @@ namespace ChaosDoom.Runtime
             float y = 126f;
             DrawHeroPlate(new Rect(x, y, contentW, 128f));
             y += 138f;
-            DrawModeStrip(new Rect(x, y, contentW, 78f));
-            y += 90f;
+            DrawModeStrip(new Rect(x, y, contentW, 124f));
+            y += 136f;
             if (DrawPlayButton(new Rect(x, y, contentW, 112f)))
             {
                 _pendingRole = "offline";
@@ -1580,6 +1581,29 @@ namespace ChaosDoom.Runtime
             {
                 _durationSeconds = NextDurationPreset(_durationSeconds);
             }
+
+            // Solo bot difficulty. The same deterministic SimpleBot rules run on
+            // both sides; the tier only scales aim error, cadence, movement and
+            // ability timing, never hero stats or match rules.
+            const float botHeight = 34f;
+            float botY = by + bh + 8f;
+            int firstTier = (int)BotDifficulty.Easy;
+            int lastTier = (int)BotDifficulty.Hard;
+            for (int tier = firstTier; tier <= lastTier; tier++)
+            {
+                BotDifficulty difficulty = (BotDifficulty)tier;
+                bool selected = AppSettings.BotDifficulty == difficulty;
+                var botRect = new Rect(
+                    rect.x + pad + (tier - firstTier) * (bw + gap),
+                    botY,
+                    bw,
+                    botHeight);
+                if (Button(botRect, "BOT  " + BotProfile.For(difficulty).DisplayName,
+                        selected ? _modeSelectedButton! : _modeButton!, SfxKind.UiToggle))
+                {
+                    AppSettings.BotDifficulty = difficulty;
+                }
+            }
         }
 
         private static float NextDurationPreset(float current)
@@ -1710,7 +1734,8 @@ namespace ChaosDoom.Runtime
             string modeLine = (SelectedGameModeId == "mode.ffa" ? "FFA 16P" : "TDM 4v4")
                 + "  /  " + MatchLaunchSettings.FormatDuration(_durationSeconds);
             GUI.Label(new Rect(rect.x + 18f, rect.y + 120f, rect.width - 130f, 18f), modeLine, _small);
-            GUI.Label(new Rect(rect.xMax - 112f, rect.y + 120f, 94f, 18f), "SOLO VS BOTS", _hintCyan!);
+            GUI.Label(new Rect(rect.xMax - 128f, rect.y + 120f, 112f, 18f),
+                "BOTS " + BotProfile.For(AppSettings.BotDifficulty).DisplayName, _hintCyan!);
         }
 
         private void DrawStat(float x, float y, float width, string label, string value, GUIStyle? valueStyle = null)

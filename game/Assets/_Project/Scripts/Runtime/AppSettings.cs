@@ -2,6 +2,7 @@
 using System;
 using ChaosDoom.Core.Content;
 using UnityEngine;
+using BotTier = ChaosDoom.Core.Simulation.BotDifficulty;
 
 namespace ChaosDoom.Runtime
 {
@@ -25,6 +26,7 @@ namespace ChaosDoom.Runtime
         private const string LeftHandedKey = "chaos.controls.leftHanded";
         private const string ShowFpsKey = "chaos.hud.showFps";
         private const string KeepAwakeKey = "chaos.hud.keepAwake";
+        private const string BotDifficultyKey = "chaos.bots.difficulty";
 
         public const float MinAimSensitivity = 0.4f;
         public const float MaxAimSensitivity = 2.5f;
@@ -41,6 +43,7 @@ namespace ChaosDoom.Runtime
         public const bool DefaultLeftHanded = false;
         public const bool DefaultShowFps = false;
         public const bool DefaultKeepAwake = true;
+        public const BotTier DefaultBotDifficulty = BotTier.Normal;
 
         private static bool _initialized;
         private static bool _prefsLoaded;
@@ -53,6 +56,7 @@ namespace ChaosDoom.Runtime
         private static bool _leftHanded = DefaultLeftHanded;
         private static bool _showFps = DefaultShowFps;
         private static bool _keepAwake = DefaultKeepAwake;
+        private static BotTier _botDifficulty = DefaultBotDifficulty;
 
         public static GraphicsPreset Graphics
         {
@@ -165,6 +169,18 @@ namespace ChaosDoom.Runtime
             }
         }
 
+        public static BotTier BotDifficulty
+        {
+            get { EnsureLoaded(); return _botDifficulty; }
+            set
+            {
+                EnsureLoaded();
+                _botDifficulty = ChaosDoom.Core.Simulation.BotProfile.Clamp((int)value);
+                PlayerPrefs.SetInt(BotDifficultyKey, (int)_botDifficulty);
+                PlayerPrefs.Save();
+            }
+        }
+
         public static bool KeepAwake
         {
             get { EnsureLoaded(); return _keepAwake; }
@@ -214,6 +230,8 @@ namespace ChaosDoom.Runtime
             _leftHanded = PlayerPrefs.GetInt(LeftHandedKey, DefaultLeftHanded ? 1 : 0) != 0;
             _showFps = PlayerPrefs.GetInt(ShowFpsKey, DefaultShowFps ? 1 : 0) != 0;
             _keepAwake = PlayerPrefs.GetInt(KeepAwakeKey, DefaultKeepAwake ? 1 : 0) != 0;
+            _botDifficulty = ChaosDoom.Core.Simulation.BotProfile.Clamp(
+                PlayerPrefs.GetInt(BotDifficultyKey, (int)DefaultBotDifficulty));
         }
 
         /// <summary>Forces a re-read of PlayerPrefs; used by tests after direct prefs edits.</summary>
@@ -249,6 +267,7 @@ namespace ChaosDoom.Runtime
             LeftHanded = DefaultLeftHanded;
             ShowFps = DefaultShowFps;
             KeepAwake = DefaultKeepAwake;
+            BotDifficulty = DefaultBotDifficulty;
         }
 
         /// <summary>

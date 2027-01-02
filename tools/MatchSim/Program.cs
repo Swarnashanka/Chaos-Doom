@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json;
 using ChaosDoom.Core.Abilities;
 using ChaosDoom.Core.Content;
@@ -27,6 +27,7 @@ string[] alternates = { "Magmara", "Volt", "Shade", "Oasis" };
 
 int count = ReadIntArg("--count", 1);
 int firstSeed = ReadIntArg("--seed", 20261208);
+BotDifficulty difficulty = ParseDifficulty(ReadStringArg("--difficulty"));
 bool verbose = count == 1;
 
 bool mirror = HasFlag("--mirror") || (count > 1 && !HasFlag("--roster"));
@@ -49,15 +50,15 @@ if (HasFlag("--netcode"))
 
 if (count > 1)
 {
-    RunBatch(count, firstSeed);
+    RunBatch(count, firstSeed, difficulty);
     return;
 }
 
 Console.WriteLine("CHAOS DOOM - headless match simulation (authoritative MatchSimulation)");
-Console.WriteLine("Map: Riftyard | Mode: Team Deathmatch | 4v4 | first to 30 | 6:00 limit");
+Console.WriteLine($"Map: Riftyard | Mode: Team Deathmatch | 4v4 | first to 30 | 6:00 limit | Bots: {difficulty}");
 Console.WriteLine();
 
-MatchReport report = RunMatch(firstSeed, echoKills: true);
+MatchReport report = RunMatch(firstSeed, echoKills: true, difficulty);
 PrintSingle(report);
 return;
 
@@ -76,7 +77,7 @@ MatchSimulation CreateMatch(int seed)
     return simulation;
 }
 
-MatchReport RunMatch(int seed, bool echoKills)
+MatchReport RunMatch(int seed, bool echoKills, BotDifficulty botDifficulty)
 {
     MatchSimulation simulation = CreateMatch(seed);
 
@@ -100,7 +101,7 @@ MatchReport RunMatch(int seed, bool echoKills)
         var inputs = new InputCommand[simulation.Combatants.Count];
         for (int i = 0; i < simulation.Combatants.Count; i++)
         {
-            inputs[i] = SimpleBot.Decide(simulation, simulation.Combatants[i], simulation.TickCount);
+            inputs[i] = SimpleBot.Decide(simulation, simulation.Combatants[i], simulation.TickCount, botDifficulty);
         }
 
         simulation.Tick(inputs);
@@ -205,10 +206,10 @@ void RunNetcode(int seed)
     Console.WriteLine("Keyframes are sent on join/resync; deltas are the per-packet replication cost.");
 }
 
-void RunBatch(int matches, int seed)
+void RunBatch(int matches, int seed, BotDifficulty botDifficulty)
 {
     var reports = new List<MatchReport>(matches);
-    for (int i = 0; i < matches; i++) reports.Add(RunMatch(seed + i, echoKills: false));
+    for (int i = 0; i < matches; i++) reports.Add(RunMatch(seed + i, echoKills: false, botDifficulty));
 
     var durations = reports.Select(r => r.DurationSeconds).OrderBy(d => d).ToList();
     int teamAWins = reports.Count(r => r.Winner == TdmMatch.TeamA);
@@ -218,7 +219,7 @@ void RunBatch(int matches, int seed)
     int timeLimit = reports.Count(r => !r.ScoreLimitReached);
 
     Console.WriteLine($"CHAOS DOOM - {matches} simulated TDM matches on the authoritative sim (seeds {seed}-{seed + matches - 1})");
-    Console.WriteLine("Map: Riftyard | Mode: Team Deathmatch | 4v4 | first to 30 | 6:00 limit");
+    Console.WriteLine($"Map: Riftyard | Mode: Team Deathmatch | 4v4 | first to 30 | 6:00 limit | Bots: {botDifficulty}");
     Console.WriteLine();
     Console.WriteLine($"Average duration  : {durations.Average():0.0} s ({FormatClock(durations.Average())})");
     Console.WriteLine($"Median duration   : {durations[durations.Count / 2]:0.0} s ({FormatClock(durations[durations.Count / 2])})");
@@ -288,6 +289,18 @@ static string FormatClock(double seconds)
 {
     int total = (int)Math.Round(seconds);
     return $"{total / 60}:{total % 60:00}";
+}
+
+static BotDifficulty ParseDifficulty(string? value)
+{
+    if (string.IsNullOrWhiteSpace(value)) return BotDifficulty.Normal;
+    return value.Trim().ToLowerInvariant() switch
+    {
+        "easy" or "recruit" => BotDifficulty.Easy,
+        "hard" or "veteran" => BotDifficulty.Hard,
+        "normal" or "standard" => BotDifficulty.Normal,
+        _ => throw new InvalidOperationException($"Unknown --difficulty value '{value}' (use easy, normal or hard).")
+    };
 }
 
 static bool HasFlag(string name) =>

@@ -562,6 +562,8 @@ Full weapon stats are in [02 — Combat & Weapons](02_Combat_Weapons.md). Summar
 - Bots never appear in ranked. Ranked matches shrink from 4v4 to 3v3 only if a player disconnects and does not return; the match is scored with a 25% RP reduction for the shorthanded team if they lose.
 - Bots are labeled with a small icon; no deceptive bot accounts.
 
+**Release 1 implementation notes (2027-01-02):** Offline play ships three deterministic selectable tiers — **Easy**, **Normal** and **Hard** — covering Recruit/Standard/Veteran; **Nightmare is not implemented**. `BotDifficulty`/`BotProfile` and `SimpleBot` scale aim wobble (5.0°/3.0°/2.5°), burst and reposition cadence, preferred engagement range, move/strafe scale, ability cadence/reach (ability periods 85/120/100, 75/110/90, 70/100/82 ticks; range gate 21/22/24 m) and pickup search range (health/non-health 14/22, 16/22, 18/24 m). Reaction delay is approximated through burst/reposition/ability cadence windows instead of a separate 180–450 ms input-delay timer; aim wobble is 2.5–5.0° (narrower than the 3–8° design band above); the +15% ability cooldown inflation is not applied because bots use the same shared hero rules and cooldowns as players. Bots navigate `WorldGrid` with deterministic detour probes and stuck recovery, use jetpack/climb jumps for height and elevated pickups, steer to needed pickups while keeping aim on enemies, and gate casts by target type, range, spawn protection and blast radius. Tactical cover selection is not implemented. The selected solo tier is persisted locally (`chaos.bots.difficulty`, default Normal); `MatchSim --difficulty easy|normal|hard` runs the same rules headlessly.
+
 ---
 
 ## 12. Onboarding

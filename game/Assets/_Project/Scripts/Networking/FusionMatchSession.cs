@@ -1279,7 +1279,7 @@ namespace ChaosDoom.Networking
                 }
                 else
                 {
-                    _inputs.Add(SimpleBot.Decide(_simulation, combatant, _simulation.TickCount));
+                    _inputs.Add(SimpleBot.Decide(_simulation, combatant, _simulation.TickCount, AppSettings.BotDifficulty));
                 }
             }
 
